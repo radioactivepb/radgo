@@ -6,12 +6,14 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 	"git.radon.win/radon/radgo/radui/internal/render"
 )
 
 // What End's function copies has the corners cut, and the canvas goes on with
 // all of its pixels.
 func TestCutCorners(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestCutCorners(t) })()
 	d := open(t)
 	p := New(d, 1<<20)
 	defer p.Close()

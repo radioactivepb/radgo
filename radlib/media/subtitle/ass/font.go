@@ -616,9 +616,12 @@ func (s *fontSet) find(family string, bold int32, italic bool, c rune) *fontFile
 		}
 	}
 	for _, o := range s.own {
-		if c == 0 || o.sf.GlyphIndex(c) != 0 {
-			return o.open()
+		if v := likeness(o.weight, o.italic, bold, italic); v < best && (c == 0 || o.sf.GlyphIndex(c) != 0) {
+			own, best = o, v
 		}
+	}
+	if own != nil {
+		return own.open()
 	}
 	if c == 0 && len(sys.fonts) > 0 {
 		return s.load(sys.fonts[0], bold)

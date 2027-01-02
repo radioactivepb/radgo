@@ -2,6 +2,7 @@ package paint
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"runtime"
 	"sync/atomic"
@@ -497,6 +498,19 @@ void mainImage(out vec4 c, in vec2 p) {
 	runtime.KeepAlive(light)
 }
 
+// longLoop has a ration, as its loop could take many turns. It takes few, or
+// the processor would be at it for seconds.
+var longLoop = []effect.Layer{{Source: `
+uniform int more;
+void mainImage(out vec4 c, in vec2 p) {
+	float x = 0.0;
+	for (int i = 0; i < 3000; i++) {
+		if (i >= 20 + more) break;
+		x += 1.0;
+	}
+	c = vec4(x / 20.0, fract(iTime), 0.0, 1.0);
+}`}}
+
 // The card only gets an effect with long loops once its speed is known. Until
 // then the ration would be for the slowest of cards, and a good one would leave
 // out pixels that it has the time for.
@@ -505,12 +519,7 @@ func TestEffectWaitsForSpeed(t *testing.T) {
 	defer p.Close()
 	c := newCanvas(t, p, 300, 200)
 	defer c.Close()
-	w := newTwin(t, []effect.Layer{{Source: `
-void mainImage(out vec4 c, in vec2 p) {
-	float x = 0.0;
-	for (int i = 0; i < 3000; i++) x += 1.0;
-	c = vec4(x / 3000.0, fract(iTime), 0.0, 1.0);
-}`}})
+	w := newTwin(t, longLoop)
 	w.onCard(t, c)
 	p.mu.Lock()
 	known, unit, size, by := p.programs.speed.known, p.programs.speed.unit, p.programs.speed.size, p.programs.speed.by
@@ -526,11 +535,98 @@ void mainImage(out vec4 c, in vec2 p) {
 		w.draw(t, c)
 		w.compare(t, c, 2)
 	}
-	for x := range p.programs.all {
-		if n := x.Took().Short; n > 0 {
-			t.Errorf("%d pixels were left out", n)
+	if n := left(p); n > 0 {
+		t.Errorf("%d pixels were left out", n)
+	}
+}
+
+// clocked is a card that says something else of how long its programs took.
+type clocked struct {
+	device.Device
+	says func(shade.Took) shade.Took
+}
+
+type clockedProgram struct {
+	device.Program
+	d *clocked
+}
+
+func (p clockedProgram) Took() shade.Took { return p.d.says(p.Program.Took()) }
+
+func (d *clocked) NewProgram(code []byte, f device.Format) (device.Program, error) {
+	x, err := d.Device.NewProgram(code, f)
+	if err != nil {
+		return nil, err
+	}
+	return clockedProgram{x, d}, nil
+}
+
+func (d *clocked) Submit(f *device.Frame) (device.Ticket, error) {
+	for _, o := range f.Ops {
+		if o.Run != nil {
+			o.Run.Program = o.Run.Program.(clockedProgram).Program
 		}
 	}
+	return d.Device.Submit(f)
+}
+
+// A card whose speed can't be found out gets the effect all the same, after
+// some tries.
+func TestEffectNoSpeed(t *testing.T) {
+	d := openPrograms(t).(*noRead)
+	d.Device = &clocked{d.Device, func(shade.Took) shade.Took { return shade.Took{} }}
+	p := New(d, 1<<20)
+	defer p.Close()
+	p.programs.speed.runs = speedMost - 10 // a second is enough to wait
+	c := newCanvas(t, p, 300, 200)
+	defer c.Close()
+	w := newTwin(t, longLoop)
+	w.onCard(t, c)
+	p.mu.Lock()
+	s := p.programs.speed
+	p.mu.Unlock()
+	if s.known != 0 || s.runs != speedMost {
+		t.Errorf("the card has the effect after %d runs, and has said the time of %d", s.runs, s.known)
+	}
+	w.step()
+	w.draw(t, c)
+	w.compare(t, c, 2)
+}
+
+// seem has the card look as if a unit of work took it so long.
+func seem(p *Painter, unit float64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.programs.speed.unit = unit
+}
+
+// left returns how many pixels were left out of effects when that was last
+// counted.
+func left(p *Painter) (n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for x := range p.programs.all {
+		if x.program != nil {
+			n += x.program.Took().Short
+		}
+	}
+	return n
+}
+
+// uneven takes 20 turns, and once it is on so many for four pixels. That is a
+// lot for the processor, so it is only on when the card has the effect.
+func uneven(turns int) []effect.Layer {
+	return []effect.Layer{{Source: fmt.Sprintf(`
+uniform float on;
+void mainImage(out vec4 c, in vec2 p) {
+	bool inside = on > 0.5 && distance(p, iResolution.xy * 0.5) < 1.0;
+	float x = 0.0;
+	for (int i = 0; i < %[1]d; i++) {
+		if (i >= 20 && !inside) break;
+		x += 1.0;
+	}
+	c = vec4(x / %[1]d.0, fract(iTime), 0.0, 1.0);
+}`, turns)}}
 }
 
 // A few pixels may need a lot. They get it, though it takes some frames until
@@ -540,19 +636,16 @@ func TestEffectUneven(t *testing.T) {
 	defer p.Close()
 	c := newCanvas(t, p, 300, 200)
 	defer c.Close()
-	w := newTwin(t, []effect.Layer{{Source: `
-void mainImage(out vec4 c, in vec2 p) {
-	bool inside = distance(p, iResolution.xy * 0.5) < 4.0;
-	float x = 0.0;
-	for (int i = 0; i < 30000; i++) {
-		if (i >= 20 && !inside) break;
-		x += 1.0;
-	}
-	c = vec4(x / 30000.0, fract(iTime), 0.0, 1.0);
-}`}})
+	w := newTwin(t, uneven(30000))
 	w.onCard(t, c)
+	// On a slower card that begins with it, the ration is too small for them.
+	w.card.Release()
+	w.cpu.Reset()
+	seem(p, 1e-10)
+	w.onCard(t, c)
+	_, _ = w.card.Set("on", 1), w.cpu.Set("on", 1)
 	frames, good := 0, 0
-	for ; good < 20; frames++ { // once they are there, they stay
+	for ; good < 5; frames++ { // once they are there, they stay
 		w.step()
 		w.draw(t, c)
 		want := w.cpu.Render(ew, eh)
@@ -560,11 +653,65 @@ void mainImage(out vec4 c, in vec2 p) {
 		switch {
 		case n == 0:
 			good++
-		case good > 0 || n > 60 || frames > 30:
+		case good > 0 || n > 4 || frames > 30:
 			t.Fatalf("frame %d: %d pixels differ, %s", frames, n, worst)
 		}
 	}
-	t.Logf("after %d frames", frames-good)
+	if t.Logf("after %d frames", frames-good); frames == good {
+		t.Error("no pixel was short")
+	}
+}
+
+// Something else kept the card busy when its speed was found out, so an effect
+// has fewer pixels than it could. That is put right later on.
+func TestEffectDisturbed(t *testing.T) {
+	// Once it is measured, the card is as fast as a good one.
+	var fast atomic.Bool
+	d := openPrograms(t).(*noRead)
+	d.Device = &clocked{d.Device, func(t shade.Took) shade.Took {
+		if fast.Load() {
+			t.Time = max(t.Time/100, 1)
+		}
+		return t
+	}}
+	p := New(d, 1<<20)
+	defer p.Close()
+	c := newCanvas(t, p, 300, 200)
+	defer c.Close()
+	w := newTwin(t, uneven(50000))
+	w.onCard(t, c)
+	short := func() int {
+		w.card.Step(time.Second / 50)
+		w.draw(t, c)
+		return left(p)
+	}
+	// The effect begins anew, or it would know better.
+	w.card.Release()
+	const slow = 1e-10 // no card is thought to be slower
+	seem(p, slow)
+	fast.Store(true)
+	w.onCard(t, c)
+	_ = w.card.Set("on", 1)
+	for end := time.Now().Add(time.Minute); short() == 0; {
+		if time.Now().After(end) {
+			t.Fatal("no pixel is short on a card that seems slow")
+		}
+	}
+	p.mu.Lock()
+	p.programs.speed.began = time.Now().Add(-speedAgain)
+	p.mu.Unlock()
+	for end := time.Now().Add(time.Minute); short() > 0; {
+		if time.Now().After(end) {
+			t.Fatal("pixels are still short")
+		}
+		if plates(p) == 0 {
+			t.Fatal("the processor draws the effect")
+		}
+	}
+	if unit := p.Speed(); unit > slow*0.7 {
+		t.Errorf("a unit still takes %v, after %v", unit, slow)
+	}
+	runtime.KeepAlive(w)
 }
 
 // forget clears what is held against programs.
@@ -696,6 +843,70 @@ func TestEffectSuspects(t *testing.T) {
 		t.Error("the card draws the one that it was lost over twice")
 	}
 	runtime.KeepAlive(ws)
+}
+
+// An effect that rests is no reason for the others to wait, whether its picture
+// is the processor's or the card's.
+func TestEffectRestsOnTrial(t *testing.T) {
+	forget(t)
+	rest, play := newTwin(t, feedback), newTwin(t, timed)
+	begun := func() (*Painter, *Canvas) {
+		p := New(openPrograms(t), 1<<20)
+		return p, newCanvas(t, p, 300, 200)
+	}
+	p, c := begun()
+	defer func() { c.Close(); p.Close() }()
+	loser, ok := p.dev.(*noRead).Device.(interface{ Lose(error) })
+	if !ok {
+		t.Skip("this device can't be lost")
+	}
+	// draw draws both, and returns which of them the card has drawn anew. The
+	// frame stays open until the next one.
+	open := false
+	draw := func() (on [2]bool) {
+		t.Helper()
+		if open {
+			end(t, c)
+		}
+		begin(t, c)
+		open = true
+		for i, w := range []*twin{rest, play} {
+			n := len(c.ran)
+			w.card.Draw(c, gfx.Rect{X: 10, Y: 20, W: ew, H: eh})
+			on[i] = len(c.ran) > n
+		}
+		return on
+	}
+	until := func(what string, good func() bool) {
+		t.Helper()
+		for start := time.Now(); !good(); time.Sleep(5 * time.Millisecond) {
+			if time.Since(start) > 20*time.Second {
+				t.Fatalf("%s: the card never draws it", what)
+			}
+		}
+	}
+	both := func() bool {
+		rest.step()
+		play.step()
+		return draw() == [2]bool{true, true}
+	}
+	until("at first", both)
+	loser.Lose(errors.New("on purpose"))
+	if _, err := c.End(nil); err == nil {
+		t.Fatal("no error")
+	}
+	c.Close()
+	p.Close()
+	p, c = begun()
+	open = false
+	playing := func() bool { play.step(); return draw()[1] }
+
+	rest.step()
+	until("beside one of the processor", playing)
+	play.card.Release() // isn't seen for a moment
+	until("the other one", func() bool { rest.step(); return draw()[0] })
+	until("beside one of the card", playing)
+	end(t, c)
 }
 
 // A loss long after the last one, or after an effect has shown that it is good,

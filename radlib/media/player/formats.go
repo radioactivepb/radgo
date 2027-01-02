@@ -136,7 +136,7 @@ var soundTracks = map[string]func(d media.Demuxer, id int) (audio.Decoder, error
 		return decoder(speex.NewTrackReader(d, id, nil))
 	},
 	"A_WAVPACK4": func(d media.Demuxer, id int) (audio.Decoder, error) {
-		return decoder(wavpack.NewTrackReader(d, id))
+		return decoder(wavpack.NewTrackReader(d, id, nil))
 	},
 }
 

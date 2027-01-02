@@ -616,7 +616,10 @@ func (s *state) readEndTags() (int64, error) {
 		if err != nil {
 			return 0, err
 		}
-		if string(b[:3]) == "TAG" {
+		// A file that ends in an APEv2 footer has no ID3v1, whatever
+		// stands 128 bytes from its end: a short file with a new APE tag
+		// can have "TAG" of its audio there.
+		if string(b[:3]) == "TAG" && string(b[96:104]) != "APETAGEX" {
 			v1, err = s.parseID3v1(b)
 			if err != nil {
 				return 0, err

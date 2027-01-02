@@ -29,6 +29,16 @@ var validate = sync.OnceFunc(func() {
 	}
 })
 
+// reusedFD reports whether a message of the validation layer is about memory
+// whose file descriptor has the number that a semaphore's had. The layer notes
+// the number when a frame's semaphore is exported and doesn't see that it is
+// closed. So it takes memory that another process sends under this number
+// for something of no bytes, which isn't an image's.
+func reusedFD(s string) bool {
+	return strings.Contains(s, "VkMemoryAllocateInfo-allocationSize-01742") && strings.Contains(s, "allocationSize (0)") ||
+		strings.Contains(s, "VkMemoryDedicatedAllocateInfo-image-01878") && strings.Contains(s, "was not created with a dedicated image")
+}
+
 // remotely has the tests draw through a helper, as on Windows and macOS.
 var remotely = os.Getenv("RADUI_GPU_REMOTE") != ""
 
@@ -39,6 +49,9 @@ func openDevice(name string, checked bool, log func(string)) (device.Device, err
 	filter := func(s string) {
 		if strings.Contains(s, "VkImageViewCreateInfo-None-02273") && strings.Contains(s, "VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT") {
 			return // see open in the tests of the package vulkan
+		}
+		if reusedFD(s) {
+			return
 		}
 		if strings.Contains(s, "VUID") || strings.Contains(s, "Validation") {
 			log(s)

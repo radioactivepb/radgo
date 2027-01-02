@@ -297,8 +297,10 @@ func (l *layout) embed() {
 	start := 0
 	for i := range l.g {
 		r := l.g[i].r
-		if r == drawingRune && l.g[i].isDrawing {
-			b.WriteRune(drawingRune)
+		if bidi.LookupClass(r) == bidi.ON {
+			// A neutral that isn't a bracket: VSFilter knows no pairs of
+			// them, and scripts are written for that.
+			b.WriteByte('!')
 		} else {
 			b.WriteRune(r)
 		}
@@ -336,7 +338,7 @@ func (l *layout) reorder() {
 			base = l.paragraph(i)
 		}
 		for j := len(lv) - 1; j >= 0; j-- {
-			if r := l.g[ord[j]].r; r != ' ' && r != '\n' && r != 0xa0 && !ignorable(r) {
+			if !trailing(l.g[ord[j]].r) {
 				break
 			}
 			lv[j] = base
@@ -357,6 +359,17 @@ func (l *layout) reorder() {
 			}
 		}
 	}
+}
+
+// trailing reports whether r goes to the end of the line with the white space
+// there, as rule L1 of Unicode's bidirectional algorithm has it.
+func trailing(r rune) bool {
+	switch bidi.LookupClass(r) {
+	case bidi.WS, bidi.S, bidi.B, bidi.BN, bidi.LRE, bidi.RLE, bidi.LRO, bidi.RLO, bidi.PDF,
+		bidi.LRI, bidi.RLI, bidi.FSI, bidi.PDI:
+		return true
+	}
+	return false
 }
 
 // paragraph is the base direction around the character i: that of the first
@@ -890,7 +903,7 @@ func (l *layout) bounds() box {
 func (l *layout) shear() {
 	y := int32(0)
 	for i, o := range l.order {
-		if l.g[i].brk != 0 || !l.whole && l.g[i].run {
+		if l.g[i].brk != 0 || l.g[i].run {
 			y = 0
 		}
 		g := &l.g[o]

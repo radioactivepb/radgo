@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 var (
@@ -22,8 +24,9 @@ var (
 	ErrForeign = errors.New("dlna: an address that doesn't belong to the device")
 	// ErrTooLarge is matched by the error for an answer over a limit.
 	ErrTooLarge = errors.New("dlna: too large")
-	// ErrUnsupported is matched by the error for what a device can't do.
-	ErrUnsupported = errors.New("dlna: the device can't do this")
+	// ErrUnsupported is matched by the error for what a device can't do. It
+	// matches errors.ErrUnsupported.
+	ErrUnsupported = errs.Unsupported("dlna: the device can't do this")
 	// ErrNotDevice is matched by the error for a description that has no
 	// media server, or no renderer, as asked.
 	ErrNotDevice = errors.New("dlna: not such a device")

@@ -35,7 +35,7 @@ release notes, `team/` the role texts, `archive/` older plans and hand-offs.
 API gathers on a branch named for the next minor, such as `v1.4`; `main` is
 merged into it after each release.
 
-Forgejo is the home. The token is in `RADON_GIT_TOKEN`; use it through a
+Forgejo is the home. The token is in `FJ_TOKEN`; use it through a
 credential helper and never put it in a URL, file or log. If it is missing
 or the host is blocked, tell Josh. A blobless clone is much faster. Fetches
 can reset when many workers fetch at once; retry.

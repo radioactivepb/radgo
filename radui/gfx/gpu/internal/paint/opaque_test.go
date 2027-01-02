@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 )
 
 // A row knows of the pixels that a plain list of them would, or of fewer if
@@ -61,6 +62,7 @@ func TestOpaqueRow(t *testing.T) {
 
 // Whatever is drawn, a canvas takes no pixel for opaque that isn't.
 func TestOpaqueArea(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestOpaqueArea(t) })()
 	const w, h = 200, 150
 	p := New(open(t), 1<<26)
 	defer p.Close()
@@ -130,6 +132,7 @@ func TestOpaqueArea(t *testing.T) {
 // Text on a canvas that can be seen through looks as on a Surface: in
 // colour on what is opaque, in grey elsewhere, and both in one glyph.
 func TestTextOnPanels(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestTextOnPanels(t) })()
 	const w, h = 200, 150
 	d := open(t)
 	p := New(d, 1<<26)

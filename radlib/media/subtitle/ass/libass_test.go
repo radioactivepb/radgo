@@ -102,6 +102,14 @@ var libassCases = []struct {
 	{"layout", 0, "PlayResX: 640\nPlayResY: 360\nLayoutResX: 1920\nLayoutResY: 1080\n", []string{`{\an5\frx50\blur9}Layout`}},
 	{"kerning", 0, "PlayResX: 640\nPlayResY: 360\nKerning: yes\n", []string{`AVAVA To`}},
 	{"sign", 0, "", []string{`{\an5\pos(320,180)\fs80\b1\bord8\3c&H2020A0&\shad0\blur1.5\frz7\frx20\fax-0.1\c&HE0F0FF&}TYPE SET`}},
+	{"brackets", 0, "", []string{`שלום (12)`, `{\an8}مرحبا(12) fi(12)`}},
+	{"only spaces", 0, "", []string{`Back||0|{\an5}  `, `Nothing above`}},
+	{"near the eye", 0, "PlayResY: 360\n", []string{`{\an3\fry52.7}(12) é a-b   wavy{\ybord1.2}(12) \N overjumps!over`}},
+	{"change edges", 300, "", []string{`Other||0|{\be9\t(0,1000,\be1)}jumps!`}},
+	{"shear whole", 0, "", []string{`{\an5\fay0.3\fe-1}one {\u1}two {\u0}three`}},
+	{"spacing", 0, "", []string{`{\an6\fscx80\fsp3\b1\fs40}quick wavy letters so far`}},
+	{"hard spaces", 0, "", []string{`{\an6\pos(540,250)\fe-1}مرحبا wavy (12) \h jumps!   שלום jumps!`}},
+	{"no such font", 0, "", []string{`{\an5\fnNone\b1}Bold`}},
 }
 
 const (

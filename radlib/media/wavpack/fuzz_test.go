@@ -9,6 +9,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/wavpack"
 )
 
@@ -97,8 +98,9 @@ func FuzzDecode(f *testing.F) {
 
 // packets is a track whose packets are cut out of a byte string.
 type packets struct {
-	rest []byte
-	n    int
+	rest  []byte
+	extra []byte // the Additional of each packet, cut the same way
+	n     int
 }
 
 func (p *packets) Tracks() []media.Track {
@@ -114,7 +116,12 @@ func (p *packets) ReadPacket() (media.Packet, error) {
 	p.rest = p.rest[2+n:]
 	p.n++
 	// 64 ms is the length of a block of the test files.
-	return media.Packet{Track: 1, PTS: int64(p.n-1) * 64, Data: data, Pos: -1}, nil
+	next := media.Packet{Track: 1, PTS: int64(p.n-1) * 64, Data: data, Pos: -1}
+	if len(p.extra) >= 2 {
+		n = min(int(binary.LittleEndian.Uint16(p.extra)), len(p.extra)-2)
+		next.Additional, p.extra = p.extra[2:2+n], p.extra[2+n:]
+	}
+	return next, nil
 }
 
 func FuzzTrack(f *testing.F) {
@@ -146,10 +153,25 @@ func FuzzTrack(f *testing.F) {
 				track = append(track, one...)
 			}
 		}
-		f.Add(track, int64(700))
+		f.Add(track, []byte(nil), int64(700))
 	}
-	f.Fuzz(func(t *testing.T, b []byte, seek int64) {
-		r, err := wavpack.NewTrackReader(&packets{rest: b}, 0)
+	// A hybrid track with its correction.
+	d, err := matroska.NewReader(bytes.NewReader(read(f, "hybrid.mka")))
+	if err != nil {
+		f.Fatal(err)
+	}
+	var track, extra []byte
+	for {
+		p, err := d.ReadPacket()
+		if err != nil {
+			break
+		}
+		track = append(binary.LittleEndian.AppendUint16(track, uint16(len(p.Data))), p.Data...)
+		extra = append(binary.LittleEndian.AppendUint16(extra, uint16(len(p.Additional))), p.Additional...)
+	}
+	f.Add(track, extra, int64(1500))
+	f.Fuzz(func(t *testing.T, b, extra []byte, seek int64) {
+		r, err := wavpack.NewTrackReader(&packets{rest: b, extra: extra}, 0)
 		if err != nil {
 			return
 		}

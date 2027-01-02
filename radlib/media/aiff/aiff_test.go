@@ -343,7 +343,7 @@ func TestHeaders(t *testing.T) {
 		{"no bits", form(false, comm(1, 4, 0, 8000, ""), s), ErrUnsupported},
 		{"33 bits", form(false, comm(1, 4, 33, 8000, ""), s), ErrUnsupported},
 		{"raw of 16 bits", form(true, comm(1, 4, 16, 8000, "raw "), s), ErrUnsupported},
-		{"G.722", form(true, comm(1, 4, 16, 8000, "G722"), s), ErrUnsupported},
+		{"G.722 in stereo", form(true, comm(2, 4, 16, 8000, "G722"), s), ErrUnsupported},
 		{"MACE", form(true, comm(1, 4, 8, 8000, "MAC3"), s), ErrUnsupported},
 		{"too many chunks", form(false, c, bytes.Repeat(chunk("JUNK", nil), maxChunks)), ErrTooLarge},
 	} {

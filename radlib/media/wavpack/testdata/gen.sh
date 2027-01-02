@@ -31,3 +31,4 @@ wv six "$tmp/six.wav"
 wv hybrid -b3 -c --blocksize=1000 "$tmp/s16.wav"
 ffmpeg -v error -y -i "$tmp/s16.wav" -c:a wavpack -bitexact ff.wv
 ffmpeg -v error -y -i s16.wv -c copy -bitexact s16.mka
+mkvmerge -q -o hybrid.mka hybrid.wv # with the correction of hybrid.wvc

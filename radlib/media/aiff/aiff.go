@@ -4,7 +4,9 @@
 //
 // Reader decodes PCM of 8, 16, 24 and 32 bits, big-endian as in AIFF or
 // little-endian ("sowt"), floating point of 32 and 64 bits ("fl32",
-// "fl64"), A-law, mu-law and Apple's IMA ADPCM ("ima4"). It is an audio.Decoder and an audio.IntSource
+// "fl64"), A-law, mu-law, Apple's IMA ADPCM ("ima4") and, with one channel,
+// G.722 ("G722", of 1988: patents on it have run out), whose seeks are exact
+// because the decoder's state is kept at places passed. It is an audio.Decoder and an audio.IntSource
 // of package media/audio, so everything that takes an audio.Source can play
 // or convert it. Of the other chunks it uses the channel layout; names,
 // markers, loops and ID3 tags are skipped. There is no writer.
@@ -76,6 +78,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/audio"
 	"git.radon.win/radon/radgo/radlib/media/internal/adpcm"
 	"git.radon.win/radon/radgo/radlib/media/internal/corechan"
+	"git.radon.win/radon/radgo/radlib/media/internal/g72x"
 )
 
 // Errors returned, possibly wrapped.
@@ -154,7 +157,10 @@ type Reader struct {
 	// "ima4": r is blocks, which reads the file's input. A block holds 64
 	// frames.
 	blocks *adpcm.Stream
-	data   int64 // bytes of blocks, or -1
+	data   int64 // bytes of blocks or of codes, or -1
+	// "G722": r is phone, which reads the file's input. A byte holds two
+	// frames.
+	phone *g72x.Stream
 }
 
 // A block of "ima4".
@@ -197,8 +203,13 @@ func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 	data := h.data // bytes of samples, or -1
 	// What the COMM chunk counts, and its bytes: frames, or blocks of "ima4".
 	unit := int64(d.align)
-	if h.ima {
+	switch {
+	case h.ima:
 		unit = imaBytes * int64(d.f.Channels)
+	case h.g722:
+		// Whether COMM counts the samples or the bytes is not clear, so
+		// the bytes of the chunk say, and COMM only cuts what is more.
+		unit = 1
 	}
 	if opt != nil && opt.IgnoreSize {
 		data = -1
@@ -215,6 +226,13 @@ func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 		}
 	}
 	switch {
+	case h.g722:
+		d.data = data
+		d.phone, _ = g72x.New(d.r, 0, g72x.LowFirst, data)
+		d.r = d.phone
+		if data >= 0 {
+			d.frames = g72x.Frames(0, data)
+		}
 	case h.ima:
 		dec, err := adpcm.New(adpcm.QT, d.f.Channels, 0, nil)
 		if err != nil {
@@ -245,6 +263,7 @@ type header struct {
 	data   int64 // their bytes, or -1 when not known
 	frames int64 // as the COMM chunk says
 	ima    bool  // the compression is "ima4"
+	g722   bool  // the compression is "G722"
 }
 
 func (h *header) full(b []byte) error {
@@ -441,6 +460,16 @@ func (h *header) setFormat(d *Reader, b []byte, kind string) error {
 	case "ima4":
 		h.ima = true
 		d.enc, d.f.BitsPerSample = encS16LE, 16
+	case "G722":
+		if channels != 1 {
+			return fmt.Errorf("%w: G.722 with %d channels", ErrUnsupported, channels)
+		}
+		h.g722 = true
+		d.enc, d.f.BitsPerSample = encS16LE, 16
+		// Telephone protocols count G.722 as 8000 Hz; it is 16000.
+		if d.f.SampleRate == 8000 {
+			d.f.SampleRate = 16000
+		}
 	default:
 		return fmt.Errorf("%w: compression %q", ErrUnsupported, kind)
 	}
@@ -481,6 +510,16 @@ func (d *Reader) SeekFrame(frame int64) error {
 	}
 	frame = min(frame, d.frames)
 	d.off, d.end = 0, 0
+	if d.phone != nil {
+		// The decoder says from which byte on it has to go again.
+		at := d.phone.Rewind(frame, d.data)
+		if _, err := d.rs.Seek(d.start+at, io.SeekStart); err != nil {
+			d.err = fmt.Errorf("aiff: %w", err)
+			return d.err
+		}
+		d.err = nil
+		return nil
+	}
 	at := frame * int64(d.align)
 	if d.blocks != nil {
 		at = frame / imaFrames * imaBytes * int64(d.f.Channels)

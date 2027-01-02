@@ -260,7 +260,7 @@ With macOS 14.2 or later the sound is taken away from the speakers, from its fir
 
 macOS asks the user for permission the first time. CaptureProgram waits for the answer, or until ctx ends. After a No the error matches fs.ErrPermission, as seen on macOS 15 and 26; should another version not tell, the Capture gives silence. The program is heard as before either way. The user finds the setting in System Settings, Privacy & Security, "Screen & System Audio Recording". An app needs the text that explains why it asks, NSAudioCaptureUsageDescription, in its Info.plist (app/pack's Plist option); without it there is no question and the answer is No. For a program in a terminal the terminal is asked about.
 
-The capture is of two channels; other Formats are made from those.
+The capture is of two channels; other Formats are made from those. Stereo keeps its level on an output with more channels; a program that plays on many of them at once can come louder than each was.
 
 Elsewhere, and on an older macOS, the error matches errors.ErrUnsupported. ctx is used while setting up only.
 

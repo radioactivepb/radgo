@@ -221,12 +221,18 @@ func (m *fieldMsg) access(n *a11y.Node) {
 	case n.Description == "":
 		n.Description = m.text
 	default:
-		sep := ". "
-		if r, _ := utf8.DecodeLastRuneInString(m.text); strings.ContainsRune(".!?:;\u3002\uFF01\uFF1F", r) {
-			sep = " "
-		}
-		n.Description = m.text + sep + n.Description
+		n.Description = joinTexts(m.text, n.Description)
 	}
+}
+
+// joinTexts puts two texts a screen reader reads one after the other, a
+// being a sentence.
+func joinTexts(a, b string) string {
+	sep := ". "
+	if r, _ := utf8.DecodeLastRuneInString(a); strings.ContainsRune(".!?:;\u3002\uFF01\uFF1F", r) {
+		sep = " "
+	}
+	return a + sep + b
 }
 
 // fieldMessager is a widget whose accessible node carries a field

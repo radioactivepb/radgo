@@ -68,7 +68,7 @@ func Form(pairs ...any) *Grid {
 				continue
 			}
 			if field.formDesc == "" {
-				field.formDesc = string(v)
+				field.formDesc, field.formHelp = string(v), true
 			}
 			line := NewParagraph(string(v))
 			line.Muted, line.Role = true, TypeSmall

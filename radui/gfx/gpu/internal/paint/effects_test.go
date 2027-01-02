@@ -1,6 +1,7 @@
 package paint
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"testing"
@@ -40,7 +41,7 @@ func drawEffects(t *testing.T) {
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
 	defer c.Close()
-	seeds := uint64(1500)
+	seeds := 1500
 	if testing.Short() {
 		seeds = 80
 	}
@@ -51,8 +52,14 @@ func drawEffects(t *testing.T) {
 	names := [...]string{"blurs of full size", "large blurs", "colour filters", "mixed chains", "shadows"}
 	limits := [...]int{3, 4, 1, 4, 3}
 	var most, bad, total [len(names)]int
-	for seed := range seeds {
-		g := newGen(seed, w, h)
+	type picture struct {
+		draw  func(x gfx.Canvas)
+		want  *gfx.Surface
+		class int
+		about string
+	}
+	for seed, x := range ahead(seeds, func(seed int) picture {
+		g := newGen(uint64(seed), w, h)
 		below, content := g.picture(w, h, 6), g.picture(w, h, 3)
 		f := g.filter()
 		sigma := g.sigma()
@@ -97,12 +104,6 @@ func drawEffects(t *testing.T) {
 				x.Restore()
 			}
 		}
-		want := gfx.NewSurface(w, h)
-		draw(want)
-		begin(t, c)
-		draw(c)
-		end(t, c)
-		got := read(t, c)
 		var steps []gfx.FilterStep
 		switch kind {
 		case 0:
@@ -134,16 +135,24 @@ func drawEffects(t *testing.T) {
 		case large:
 			class = 1
 		}
-		n, worst := difference(got, want, limits[class])
-		total[class] += w * h
-		bad[class] += n
+		want := gfx.NewSurface(w, h)
+		draw(want)
+		return picture{draw, want, class, fmt.Sprintf("kind %d sigma %v f %v inner %v clips %d mode %d alpha %v", kind, sigma, f, inner, clips, mode, alpha)}
+	}) {
+		begin(t, c)
+		x.draw(c)
+		end(t, c)
+		got := read(t, c)
+		n, worst := difference(got, x.want, limits[x.class])
+		total[x.class] += w * h
+		bad[x.class] += n
 		off := 0
-		for i := range want.Pix {
-			off = max(off, int(got.Pix[i])-int(want.Pix[i]), int(want.Pix[i])-int(got.Pix[i]))
+		for i := range x.want.Pix {
+			off = max(off, int(got.Pix[i])-int(x.want.Pix[i]), int(x.want.Pix[i])-int(got.Pix[i]))
 		}
-		most[class] = max(most[class], off)
+		most[x.class] = max(most[x.class], off)
 		if n > w*h/50 {
-			t.Logf("seed %d, kind %d, %s: %d pixels, %s\n\tsigma %v f %v inner %v clips %d mode %d alpha %v", seed, kind, names[class], n, worst, sigma, f, inner, clips, mode, alpha)
+			t.Logf("seed %d, %s: %d pixels, %s\n\t%s", seed, names[x.class], n, worst, x.about)
 		}
 	}
 	for i, name := range names {
@@ -307,16 +316,16 @@ func drawEffectEdges(t *testing.T) {
 		}
 	}
 	bad, total, most := 0, 0, 0
-	for i, f := range cases {
-		want := gfx.NewSurface(w, h)
+	draw := func(x gfx.Canvas, i int) {
+		x.Clear(gfx.Color{})
+		x.DrawImage(img, all)
+		x.Save()
+		cases[i](x)
+		x.Restore()
+	}
+	for i, want := range ahead(len(cases), func(i int) *gfx.Surface { s := gfx.NewSurface(w, h); draw(s, i); return s }) {
 		begin(t, c)
-		for _, x := range []gfx.Canvas{want, c} {
-			x.Clear(gfx.Color{})
-			x.DrawImage(img, all)
-			x.Save()
-			f(x)
-			x.Restore()
-		}
+		draw(c, i)
 		end(t, c)
 		got := read(t, c)
 		if n, worst := difference(got, want, 8); n > 0 {

@@ -215,12 +215,16 @@ func (e *Effect) dropPictures() {
 // no use. Those of the processor stay until the card has all of its own.
 func (e *Effect) renderByCard(s shade.Stage, size image.Point) error {
 	c := e.card
-	now, speed := time.Now(), c.shop.Speed()
+	now, speed, lacks := time.Now(), c.shop.Speed(), false
 	for i := range c.layers {
 		l := &c.layers[i]
 		l.said = l.program.Took()
 		l.cost.speed = speed
 		l.cost.took(l.said, l.work, c.part, now)
+		lacks = lacks || l.cost.need > 0
+	}
+	if lacks {
+		s.Measure() // the card may be faster than it seemed
 	}
 	size = c.pace.size(size, e.pixels, func(size image.Point) time.Duration {
 		t := 0.0

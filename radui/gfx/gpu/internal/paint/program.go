@@ -430,16 +430,20 @@ func (c *Canvas) ShowPicture(p shade.Picture, dst gfx.Rect) {
 
 // speed finds out how fast the card is, by having it draw a picture of which the
 // work is known. What an effect may do in a frame depends on that.
+//
+// Something else can keep the card busy just then, and it looks slower than it
+// is. So the effects that don't have enough have it timed again now and then.
 type speed struct {
-	by    *making
-	on    shade.Picture
-	size  int // of the picture, in both directions
-	runs  int
-	began time.Time // the last run
-	waits bool      // for the time of that one
-	known int       // the runs that the card has said the time of
-	count int       // of the last of them
-	unit  float64   // seconds for a unit of work
+	by      *making
+	on      shade.Picture
+	size    int // of the picture, in both directions
+	runs    int
+	began   time.Time // the last run
+	waits   bool      // for the time of that one
+	known   int       // the runs that the card has said the time of
+	count   int       // of the last of them
+	unit    float64   // seconds for a unit of work, in the fastest run
+	settled bool      // it was known once, or given up
 }
 
 const (
@@ -453,6 +457,8 @@ const (
 	speedLarge = 1024
 	// speedMost is how often it is tried, if the card doesn't say a time.
 	speedMost = 60
+	// speedAgain is how long after the last run it may be timed again.
+	speedAgain = 10 * time.Second
 )
 
 const working = `void mainImage(out vec4 c, in vec2 p) {
@@ -461,35 +467,38 @@ const working = `void mainImage(out vec4 c, in vec2 p) {
 	c = vec4(v);
 }`
 
+// over reports whether nothing is left to be timed.
+func (s *speed) over() bool { return s.known >= speedRuns || s.runs >= speedMost }
+
 // Measure implements shade.Stage.
 func (c *Canvas) Measure() bool {
 	p := c.p
 	p.Speed() // takes in what is new
 	s := &p.programs.speed
 	p.mu.Lock()
-	by, on, runs, known, wait := s.by, s.on, s.runs, s.known, s.waits && time.Since(s.began) < time.Second/10
+	by := s.by
 	p.mu.Unlock()
 	if by == nil {
 		return false
 	}
-	if known >= speedRuns || runs >= speedMost || by.Err() != nil {
-		p.mu.Lock()
-		on, s.on = s.on, nil
-		p.mu.Unlock()
-		if on != nil {
-			on.Free()
-		}
-		return true
+	broken, ready := by.Err() != nil, by.Ready() && c.ready()
+	p.mu.Lock()
+	since := time.Since(s.began)
+	s.settled = s.settled || broken || s.over()
+	settled := s.settled
+	if settled && s.over() && since > speedAgain {
+		s.known, s.runs = 0, 0
 	}
 	// One after the other, or the card would only say the time of some.
-	if !by.Ready() || !c.ready() || wait {
-		return false
+	if !ready || s.over() || s.waits && since < time.Second/10 {
+		p.mu.Unlock()
+		return settled
 	}
-	p.mu.Lock()
 	s.began, s.waits = time.Now(), true
 	s.runs++
 	s.size = max(s.size, speedSmall)
-	size := s.size
+	on, size := s.on, s.size
+	s.on = nil
 	p.mu.Unlock()
 	if on != nil {
 		if w, _ := on.Size(); w != size {
@@ -500,20 +509,16 @@ func (c *Canvas) Measure() bool {
 	if on == nil {
 		var err error
 		if on, err = p.NewPicture(size, size, shade.Bytes); err != nil {
-			p.mu.Lock()
-			s.on = nil
-			p.mu.Unlock()
-			return false // there is no room now
+			return settled // there is no room now
 		}
-		p.mu.Lock()
-		s.on = on
-		p.mu.Unlock()
 	}
-	w, h := on.Size()
+	p.mu.Lock()
+	s.on = on
+	p.mu.Unlock()
 	// As many numbers as by has: its text uses none. With a ration it is
 	// timed each time, and this one is just enough.
-	c.RunProgram(by, on, nil, 0, []uint32{bits(float64(w)), bits(float64(h)), uint32(by.work), 0})
-	return false
+	c.RunProgram(by, on, nil, 0, []uint32{bits(float64(size)), bits(float64(size)), uint32(by.work), 0})
+	return settled
 }
 
 // Speed implements shade.Shop.
@@ -526,7 +531,6 @@ func (p *Painter) Speed() float64 {
 	}
 	t := by.Took()
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	s := &p.programs.speed
 	if t.Count != s.count && t.Pixels > 0 {
 		s.count, s.waits = t.Count, false
@@ -539,7 +543,17 @@ func (p *Painter) Speed() float64 {
 			s.unit = unit
 		}
 	}
-	return s.unit
+	unit, on := s.unit, s.on
+	if s.over() || time.Since(s.began) > time.Second { // nobody asks any more
+		s.on = nil
+	} else {
+		on = nil
+	}
+	p.mu.Unlock()
+	if on != nil {
+		on.Free()
+	}
+	return unit
 }
 
 // settlePrograms is a part of settle.

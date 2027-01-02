@@ -30,6 +30,8 @@ type Stage interface {
 	// Measure has the frame find out what Shop.Speed returns, as far as that is
 	// still to be done. It reports false until the speed is known, or can't be.
 	// A program with a ration waits for that, or it might get too little.
+	// Afterwards it has the speed found out again, at most every few seconds: it
+	// was too low if something else kept the card busy.
 	Measure() bool
 	// RunProgram draws all of a picture with a program that is ready. The textures
 	// and numbers are those of [Program.Samplers] and [Program.Block]; bit i

@@ -431,7 +431,7 @@ void mainImage(out vec4 c, in vec2 p) {
 		if (i >= n) break;
 		x = fract(x * 1.37 + 0.11);
 	}
-	c = vec4(x * 0.01, iTime, 0.0, 1.0);
+	c = vec4(x * 0.01, fract(iTime), 0.0, 1.0);
 }`})
 	if err != nil {
 		t.Fatal(err)

@@ -242,6 +242,8 @@ func (d *Device) readTimes(done uint64) (err error) {
 				took = time.Duration((p.timed.SendFloat("GPUEndTime") - p.timed.SendFloat("GPUStartTime")) * float64(time.Second))
 			case statusError:
 				err = nsError(p.timed.Send("error"), "the card gave a program up")
+			default:
+				return // the frame is done, and Metal says so a moment later
 			}
 			if took < 0 || took > time.Minute { // nonsense
 				took = 0

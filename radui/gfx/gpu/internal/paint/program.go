@@ -493,7 +493,7 @@ func (p *Painter) Speed() float64 {
 	s := &p.programs.speed
 	if t.Count != s.count && t.Pixels > 0 {
 		s.count = t.Count
-		unit := t.Time.Seconds() / float64(t.Pixels*by.work)
+		unit := t.Time.Seconds() / (float64(t.Pixels) * float64(by.work))
 		if s.unit == 0 || unit < s.unit {
 			s.unit = unit
 		}

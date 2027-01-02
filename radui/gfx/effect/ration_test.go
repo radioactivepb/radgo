@@ -17,16 +17,16 @@ type fakeCard struct {
 func (f *fakeCard) draw(pixels, ration int, need func(i int) int) shade.Took {
 	f.count++
 	t := shade.Took{Pixels: pixels, Ration: ration, Count: f.count}
-	n := 0
+	n := 0.0
 	for i := range pixels {
 		k := need(i)
 		if k > ration {
 			k = ration
 			t.Short++
 		}
-		n += k + f.work.Base
+		n += float64(k + f.work.Base)
 	}
-	t.Time = time.Duration(float64(n) * f.unit * float64(time.Second))
+	t.Time = time.Duration(n * f.unit * float64(time.Second))
 	return t
 }
 
@@ -52,7 +52,7 @@ func TestRation(t *testing.T) {
 			short, frames := 0, 0
 			for ; frames < 50; frames++ {
 				r := c.ration(work, pixels, 1)
-				if most := float64(pixels*(r+work.Base)) * unit; r != shade.Enough && most > rare.Seconds()*1.01 || what == "even" && r != shade.Enough && most > sure.Seconds()*1.01 {
+				if most := float64(pixels) * float64(r+work.Base) * unit; r != shade.Enough && most > rare.Seconds()*1.01 || what == "even" && r != shade.Enough && most > sure.Seconds()*1.01 {
 					t.Fatalf("%s, %s: after %d frames a ration of %d, with which one takes %v s", name, what, frames, r, most)
 				}
 				took := card.draw(pixels, r, need)
@@ -69,7 +69,7 @@ func TestRation(t *testing.T) {
 			if s := c.takes(pixels, 1); s < 10*shade.Budget.Seconds() {
 				t.Errorf("%s, %s: %v s are expected after %+v", name, what, s, took)
 			}
-			if r := c.ration(work, pixels, 1); r != shade.Enough && float64(pixels*r)*unit > sure.Seconds()*1.01 {
+			if r := c.ration(work, pixels, 1); r != shade.Enough && float64(pixels)*float64(r)*unit > sure.Seconds()*1.01 {
 				t.Errorf("%s, %s: a ration of %d after %+v", name, what, r, took)
 			}
 		}

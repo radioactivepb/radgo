@@ -1374,6 +1374,9 @@ func (k *treeAccKeys[N]) row(flat []treeRow[N], key int) int {
 // Access describes the Tabs to assistive technology (Accessible).
 func (t *Tabs) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTabList
+	if t.upright() {
+		c.Node.States |= a11y.Vertical
+	}
 	for i, title := range t.titles {
 		b := gfx.Rect{H: t.headerH()} // not laid out yet
 		if i+1 < len(t.tabX) {

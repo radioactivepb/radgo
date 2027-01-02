@@ -12,8 +12,18 @@ import (
 // Left and Right do while the tab row has focus. In a right-to-left
 // subtree (Base.SetDirection) the first tab is at the right and Left
 // moves to the next one. Make one with NewTabs.
+//
+// Side moves the tabs from above the pages to below them or to a side.
+// At a side they are a column of titles, and Up and Down switch instead
+// of Left and Right.
 type Tabs struct {
 	Base
+	// Side is where the tabs are: TabsTop, the zero value, TabsBottom,
+	// TabsStart or TabsEnd. Set it before the Tabs is shown, or call
+	// Relayout after.
+	//
+	// Experimental: new in 1.5, may change in a minor release.
+	Side   TabSide
 	titles []string
 	sel    int
 	// OnChange, if set, is called with the page the user switches to
@@ -28,6 +38,22 @@ type Tabs struct {
 	fade     motion // the shown page fading in (Root.Transitions)
 	fading   Widget // the page fade is on
 }
+
+// TabSide is where Tabs puts its tabs.
+//
+// Experimental: new in 1.5, may change in a minor release.
+type TabSide uint8
+
+// The sides: above the pages, below them, or beside them, at the side
+// where lines start (left, or right in a right-to-left layout) or end.
+//
+// Experimental: new in 1.5, may change in a minor release.
+const (
+	TabsTop TabSide = iota
+	TabsBottom
+	TabsStart
+	TabsEnd
+)
 
 // NewTabs returns an empty tab view.
 func NewTabs() *Tabs {
@@ -102,6 +128,49 @@ func (t *Tabs) change(i int) {
 
 func (t *Tabs) headerH() float64 { return t.Theme().ControlHeight + 4 }
 
+// upright reports tabs at a side: a column, not a row.
+func (t *Tabs) upright() bool { return t.Side == TabsStart || t.Side == TabsEnd }
+
+// columnW is the width of the column of tabs at a side.
+func (t *Tabs) columnW() float64 {
+	w := 0.0
+	for _, l := range t.layouts() {
+		w = max(w, l.Width)
+	}
+	return w + 2*t.Theme().Padding + 8
+}
+
+// header is where the tabs are: the row or column and its separator.
+func (t *Tabs) header() gfx.Rect {
+	W, H := t.rect.W, t.rect.H
+	switch {
+	case t.upright():
+		cw := t.columnW()
+		if (t.Side == TabsStart) != t.rtl() {
+			return gfx.Rect{W: cw, H: H}
+		}
+		return gfx.Rect{X: W - cw, W: cw, H: H}
+	case t.Side == TabsBottom:
+		return gfx.Rect{Y: H - t.headerH(), W: W, H: t.headerH()}
+	}
+	return gfx.Rect{W: W, H: t.headerH()}
+}
+
+// line is a strip along the header's edge next to the pages, thick
+// pixels wide.
+func (t *Tabs) line(thick float64) gfx.Rect {
+	r := t.header()
+	switch {
+	case t.upright() && r.X == 0:
+		return gfx.Rect{X: r.W - thick, W: thick, H: r.H}
+	case t.upright():
+		return gfx.Rect{X: r.X, W: thick, H: r.H}
+	case t.Side == TabsBottom:
+		return gfx.Rect{Y: r.Y, W: r.W, H: thick}
+	}
+	return gfx.Rect{Y: r.H - thick, W: r.W, H: thick}
+}
+
 func (t *Tabs) layouts() []*text.Layout {
 	if len(t.lays) != len(t.titles) {
 		t.lays = t.lays[:0]
@@ -119,6 +188,15 @@ func (t *Tabs) ThemeChanged() { t.lays = nil }
 func (t *Tabs) Measure(c Constraints) Size {
 	h := t.headerH()
 	var s Size
+	if t.upright() {
+		cw := t.columnW()
+		for _, ch := range t.children {
+			cs := MeasureChild(ch, Constraints{MaxW: max(0, c.MaxW-cw), MaxH: c.MaxH})
+			s.W, s.H = max(s.W, cs.W), max(s.H, cs.H)
+		}
+		rows := float64(len(t.titles))*h + 4
+		return c.Clamp(Size{s.W + cw, max(s.H, rows)})
+	}
 	for _, ch := range t.children {
 		cs := MeasureChild(ch, Constraints{MaxW: c.MaxW, MaxH: max(0, c.MaxH-h)})
 		s.W, s.H = max(s.W, cs.W), max(s.H, cs.H)
@@ -132,16 +210,29 @@ func (t *Tabs) Measure(c Constraints) Size {
 
 // Arrange places the Tabs's children in its bounds (Widget).
 func (t *Tabs) Arrange() {
-	h := t.headerH()
+	h, hdr := t.headerH(), t.header()
+	page := gfx.Rect{Y: h, W: t.rect.W, H: max(0, t.rect.H-h)}
+	switch {
+	case t.upright() && hdr.X == 0:
+		page = gfx.Rect{X: hdr.W, W: max(0, t.rect.W-hdr.W), H: t.rect.H}
+	case t.upright():
+		page = gfx.Rect{W: max(0, hdr.X), H: t.rect.H}
+	case t.Side == TabsBottom:
+		page.Y = 0
+	}
 	for _, ch := range t.children {
-		ch.WidgetBase().SetRect(gfx.Rect{Y: h, W: t.rect.W, H: max(0, t.rect.H-h)})
+		ch.WidgetBase().SetRect(page)
 	}
 	th := t.Theme()
 	t.tabX = t.tabX[:0]
 	x := 4.0
 	for _, l := range t.layouts() {
 		t.tabX = append(t.tabX, x)
-		x += l.Width + 2*th.Padding + 4
+		if t.upright() {
+			x += h
+		} else {
+			x += l.Width + 2*th.Padding + 4
+		}
 	}
 	t.tabX = append(t.tabX, x)
 }
@@ -158,10 +249,15 @@ func (t *Tabs) tabAt(p gfx.Point) int {
 
 // tabHitRect returns the part of the header that belongs to tab i: the
 // full header height, and the tab plus the 4 pixel gap after it (to its
-// right, or to its left when mirrored in a right-to-left subtree). Hit
-// testing and the tab's accessibility node both use it.
+// right, or to its left when mirrored in a right-to-left subtree), or,
+// at a side, the column's width and the gap below. Hit testing and the
+// tab's accessibility node both use it.
 func (t *Tabs) tabHitRect(i int) gfx.Rect {
-	r := gfx.Rect{X: t.tabX[i], W: t.tabX[i+1] - t.tabX[i], H: t.headerH()}
+	hdr := t.header()
+	if t.upright() {
+		return gfx.Rect{X: hdr.X, Y: t.tabX[i], W: hdr.W, H: t.tabX[i+1] - t.tabX[i]}
+	}
+	r := gfx.Rect{X: t.tabX[i], Y: hdr.Y, W: t.tabX[i+1] - t.tabX[i], H: t.headerH()}
 	if t.rtl() {
 		r = mirrorX(r, t.rect.W)
 	}
@@ -171,7 +267,15 @@ func (t *Tabs) tabHitRect(i int) gfx.Rect {
 // tabRect returns tab i's header rectangle, mirrored in a right-to-left
 // subtree. The 4 pixel gap before the next tab is not part of it.
 func (t *Tabs) tabRect(i int) gfx.Rect {
-	r := gfx.Rect{X: t.tabX[i], Y: 2, W: t.tabX[i+1] - t.tabX[i] - 4, H: t.headerH() - 3}
+	if t.upright() {
+		hdr := t.header()
+		return gfx.Rect{X: hdr.X + 4, Y: t.tabX[i], W: hdr.W - 8, H: t.tabX[i+1] - t.tabX[i] - 4}
+	}
+	y := 2.0
+	if t.Side == TabsBottom {
+		y = t.header().Y + 1
+	}
+	r := gfx.Rect{X: t.tabX[i], Y: y, W: t.tabX[i+1] - t.tabX[i] - 4, H: t.headerH() - 3}
 	if t.rtl() {
 		r = mirrorX(r, t.rect.W)
 	}
@@ -184,8 +288,7 @@ func (t *Tabs) Overflows() bool { return true }
 // Paint draws the Tabs (Widget).
 func (t *Tabs) Paint(p *Painter) {
 	th := p.Theme
-	h := t.headerH()
-	p.Fill(gfx.Rect{Y: h - 1, W: t.rect.W, H: 1}, th.Border)
+	p.Fill(t.line(1), th.Border)
 	lays := t.layouts()
 	for i := 0; i < len(lays) && i+1 < len(t.tabX); i++ {
 		r := t.tabRect(i)
@@ -193,7 +296,13 @@ func (t *Tabs) Paint(p *Painter) {
 		switch {
 		case i == t.sel:
 			col = th.Text
-			p.Fill(gfx.Rect{X: r.X + 4, Y: h - 3, W: r.W - 8, H: 3}, th.Accent)
+			mark := t.line(3)
+			if t.upright() {
+				mark.Y, mark.H = r.Y+4, r.H-8
+			} else {
+				mark.X, mark.W = r.X+4, r.W-8
+			}
+			p.Fill(mark, th.Accent)
 		case i == t.hoverTab:
 			p.FillRound(r.Inset(2), th.Radius, th.Hover)
 			col = th.Text
@@ -201,7 +310,14 @@ func (t *Tabs) Paint(p *Painter) {
 		if t.Disabled() {
 			col = th.TextDisabled
 		}
-		p.DrawLayout(lays[i], r.X+(r.W-lays[i].Width)/2, r.Y+(r.H-lays[i].Height)/2, col)
+		x := r.X + (r.W-lays[i].Width)/2
+		switch {
+		case t.upright() && t.rtl():
+			x = r.X + r.W - (th.Padding - 4) - lays[i].Width
+		case t.upright():
+			x = r.X + th.Padding - 4
+		}
+		p.DrawLayout(lays[i], x, r.Y+(r.H-lays[i].Height)/2, col)
 		if i == t.sel && t.focused && t.Root().WindowFocused() {
 			p.FocusRing(r.Inset(3), th.Radius)
 		}
@@ -249,9 +365,9 @@ func (t *Tabs) Event(e Event) bool {
 			t.change((t.sel + 1) % n)
 		case e.Key == window.KeyTab && m == window.ModCtrl|window.ModShift, e.Key == window.KeyPageUp && m == window.ModCtrl:
 			t.change((t.sel - 1 + n) % n)
-		case key == window.KeyRight && m == 0 && t.focused:
+		case (key == window.KeyRight && !t.upright() || key == window.KeyDown && t.upright()) && m == 0 && t.focused:
 			t.change(min(t.sel+1, n-1))
-		case key == window.KeyLeft && m == 0 && t.focused:
+		case (key == window.KeyLeft && !t.upright() || key == window.KeyUp && t.upright()) && m == 0 && t.focused:
 			t.change(max(t.sel-1, 0))
 		default:
 			return false

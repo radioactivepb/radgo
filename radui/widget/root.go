@@ -476,7 +476,7 @@ type Root struct {
 	accDetached []uint64 // nodes of widgets that left since the last build
 
 	// Tables' cells (accessscroll.go).
-	accCells      bool              // make nodes for them (Windows, macOS)
+	accCells      bool              // make nodes for them (every system)
 	accMore       bool              // make nodes for rows just out of view (macOS)
 	accCellTables map[uint32]*Table // the high half of a cell's ID to its table
 

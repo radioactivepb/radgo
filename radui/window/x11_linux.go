@@ -63,7 +63,7 @@ type x11Backend struct {
 
 	// Keyboard.
 	keys       x11Keymap
-	compose    *compose.State
+	compose    composer
 	detectable bool // XKB sends repeats without fake releases
 	kbFocus    *x11Window
 	keysDown   []uint8 // keycodes pressed while focused
@@ -286,9 +286,7 @@ func (b *x11Backend) init() error {
 	if err := b.loadKeymap(); err != nil {
 		return err
 	}
-	if t, err := compose.Load(); err == nil {
-		b.compose = t.NewState()
-	}
+	b.compose.load()
 	// Xft.dpi lives on the root window; watch it for changes, and the
 	// root's size and RRSetMonitor (a root ConfigureNotify) for the
 	// monitors.

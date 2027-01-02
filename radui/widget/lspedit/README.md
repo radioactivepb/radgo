@@ -75,7 +75,7 @@ A Workspace, and so Servers, tells its server that snippets are taken (lsp.Optio
 
 ### Status
 
-Experimental: new in 0.3, checked against gopls and clangd only. The API may change in a minor release. Folding, inlay hints, code lenses, snippets, pulled diagnostics and symbols are new in 0.6.
+Experimental: its API was read for the compatibility promise in 1.5, and what had to change has changed. It stays Experimental until programs have used that form for a release, as package lsp does. Tested with gopls 0.25 and clangd 18 on Linux, and with no other server.
 
 ## Index
 
@@ -390,8 +390,8 @@ type Options struct {
     // EditFolders are the folders in which rename and code actions may
     // change files that no editor holds (lsp.ApplyFile). A workspace
     // edit that touches any other file is refused as a whole, with a
-    // toast, and so is one that touches a file in a .git, .hg or .svn
-    // folder, wherever it is. Nil refuses every file that is not open.
+    // toast, and so is one that touches a file in a .git, .hg, .svn or
+    // .jj folder, wherever it is. Nil refuses every file that is not open.
     EditFolders []string
     // NoHover turns off hover text; diagnostics still show when the
     // pointer rests on them. NoSignatureHelp turns off signature help.
@@ -538,7 +538,7 @@ func main() {
 	servers := lspedit.NewServers(h.Root(), []lsp.ServerConfig{
 		{Command: "gopls", Languages: map[string]string{".go": "go"}, RootMarkers: []string{"go.mod", ".git"}},
 	}, &lspedit.ServersOptions{
-		Allow: func(command, root string) bool { return false },
+		Allow: func(cfg *lsp.ServerConfig, root string) bool { return false },
 	})
 	defer servers.Close(context.Background())
 
@@ -574,26 +574,27 @@ true lspedit: the language server was not allowed to start
 
 ServersOptions configures Servers. The zero value (or nil) is valid.
 
+The callbacks are told which server it is about: cfg is its entry in the table that NewServers was given (a copy: do not change it), and root the project's folder, or "" for files outside a project.
+
 ```go
 type ServersOptions struct {
     // OnStatus, if set, is told on the UI goroutine when a server's state
-    // changes, as WorkspaceOptions.OnStatus is. command and root say which
-    // server; root is "" for files outside a project. It is also called
-    // from inside Open, before Open returns.
-    OnStatus func(command, root string, s Status, detail string)
+    // changes, as WorkspaceOptions.OnStatus is. It is also called from
+    // inside Open, before Open returns.
+    OnStatus func(cfg *lsp.ServerConfig, root string, s Status, detail string)
     // Allow, if set, is asked on the UI goroutine before a server is
     // started for a project. A server runs code that the project chooses
     // (build scripts, plugins), so a program that opens files from
     // strangers should not allow every one. It cannot wait for a dialog:
     // to ask the user, return false, and when they agree (Root.Confirm)
     // call Open again with Allow saying true. Nil allows every project.
-    Allow func(command, root string) bool
+    Allow func(cfg *lsp.ServerConfig, root string) bool
     // Configure, if set, changes a server's options before each start:
     // InitializationOptions, Settings, ClientName, OnMessage and so on.
     // Snippets and PullDiagnostics are set already, as the bindings handle
     // both; clear them to turn them off. Leave OnApplyEdit alone. It runs
     // off the UI goroutine, and for several servers at once.
-    Configure func(command, root string, opt *lsp.Options)
+    Configure func(cfg *lsp.ServerConfig, root string, opt *lsp.Options)
 }
 ```
 
@@ -862,8 +863,8 @@ type WorkspaceOptions struct {
     // EditFolders are the folders in which rename, code actions and the
     // server's own edits (workspace/applyEdit) may change files that no
     // editor holds; they replace each Binding's Options.EditFolders.
-    // Nil refuses every file that is not open. Files in .git, .hg and
-    // .svn folders are never changed (see the package comment).
+    // Nil refuses every file that is not open. Files in .git, .hg,
+    // .svn and .jj folders are never changed (see the package comment).
     EditFolders []string
 }
 ```

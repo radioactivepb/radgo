@@ -78,6 +78,12 @@ func userDesktop() *fontconfig.Desktop {
 }
 
 func init() {
+	deskfont.Warm = func() {
+		if usesFontconfig(runtime.GOOS) {
+			langLetters("en")
+			userDesktop()
+		}
+	}
 	deskfont.Monospace = func() string {
 		if d := userDesktop(); d != nil {
 			return d.Monospace.Family

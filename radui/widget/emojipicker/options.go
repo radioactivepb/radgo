@@ -56,10 +56,20 @@ func (o *Options) maxRecent() int {
 	return o.MaxRecent
 }
 
-// annotations returns o.Annotations or English.
-func (o *Options) annotations() *emoji.Annotations {
-	if o == nil || o.Annotations == nil {
+// names returns the annotations in use. English ones, which take about two
+// megabytes, are read when something first needs a name, not with the
+// picker: many programs have one that is never opened.
+func (p *Picker) names() *emoji.Annotations {
+	if p.ann == nil {
 		return emoji.English()
 	}
-	return o.Annotations
+	return p.ann
+}
+
+// annLocale is names().Locale() without reading them.
+func (p *Picker) annLocale() string {
+	if p.ann == nil {
+		return "en"
+	}
+	return p.ann.Locale()
 }

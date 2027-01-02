@@ -491,7 +491,7 @@ func TestSetAnnotationsAndStrings(t *testing.T) {
 		t.Fatal("Strings")
 	}
 	p.SetAnnotations(nil)
-	if p.ann != emoji.English() {
+	if p.names() != emoji.English() || p.annLocale() != p.names().Locale() {
 		t.Fatal("nil annotations")
 	}
 }
@@ -781,5 +781,16 @@ func TestCompositePartSwapped(t *testing.T) {
 	h.Press(window.KeyEnter, 0)
 	if w.field.Text() == "" || h.Focused().Widget() != widget.Widget(w.field) {
 		t.Fatalf("text %q, focus on %q", w.field.Text(), focusedName(h))
+	}
+}
+
+// TestNamesLater: a picker that nobody opens doesn't read the names.
+func TestNamesLater(t *testing.T) {
+	p := New(nil)
+	if p.ann != nil {
+		t.Error("New took the English names")
+	}
+	if p.str != New(&Options{Annotations: emoji.English()}).str {
+		t.Error("the texts differ from those with the English names")
 	}
 }

@@ -1,6 +1,7 @@
 package message
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/intlplain"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/intl/datetime"
 	"git.radon.win/radon/radgo/radlib/intl/locale"
@@ -76,9 +78,22 @@ type Formatter struct {
 
 	mu    sync.Mutex
 	nums  map[string]*number.Formatter
-	dts   map[string]*datetime.Formatter
+	dts   map[string]timeFormatter
 	zones map[string]*time.Location // loaded IANA zones by name; nil = not loadable
+
+	from sources
 }
+
+// sources make a Formatter's number and date formatters: all that New gives
+// them, or fewer (see internal/intlplain).
+type sources struct {
+	number func(tag string, o number.Options) (*number.Formatter, error)
+	date   func(tag, kind, style, zone string) (timeFormatter, error) // nil without dates
+}
+
+// timeFormatter is a *datetime.Formatter. Only newDate refers to those, so
+// that the linker can leave package datetime out.
+type timeFormatter interface{ Format(t time.Time) string }
 
 // Options configure a Formatter. The zero value formats strictly.
 type Options struct {
@@ -90,11 +105,29 @@ type Options struct {
 // New returns a Formatter for a BCP 47 locale such as "en-US" or "pt-BR".
 // It takes its options by value, as the other intl packages' New do.
 func New(tag string, o Options) (*Formatter, error) {
+	return newFormatter(tag, o, sources{number.New, newDate})
+}
+
+func init() {
+	intlplain.Message = func(tag string, opts any) (any, error) {
+		plain := func(tag string, o number.Options) (*number.Formatter, error) {
+			f, err := intlplain.Number(tag, o)
+			if err != nil {
+				return nil, err
+			}
+			return f.(*number.Formatter), nil
+		}
+		return newFormatter(tag, opts.(Options), sources{number: plain})
+	}
+}
+
+func newFormatter(tag string, o Options, from sources) (*Formatter, error) {
 	t, err := locale.Parse(tag)
 	if err != nil {
 		return nil, err
 	}
-	f := &Formatter{tag: t.String(), lenient: o.Lenient, nums: map[string]*number.Formatter{}, dts: map[string]*datetime.Formatter{}, zones: map[string]*time.Location{}}
+	f := &Formatter{tag: t.String(), lenient: o.Lenient, from: from,
+		nums: map[string]*number.Formatter{}, dts: map[string]timeFormatter{}, zones: map[string]*time.Location{}}
 	f.card, f.ord = plural.Cardinal(f.tag), plural.Ordinal(f.tag)
 	// Fail early on a locale the number data does not know.
 	if _, err := f.numberFormatter(""); err != nil {
@@ -140,7 +173,7 @@ func (f *Formatter) numberFormatter(style string) (*number.Formatter, error) {
 	if err != nil {
 		return nil, err
 	}
-	nf, err := number.New(f.tag, o)
+	nf, err := f.from.number(f.tag, o)
 	if err != nil {
 		return nil, err
 	}
@@ -150,13 +183,27 @@ func (f *Formatter) numberFormatter(style string) (*number.Formatter, error) {
 	return nf, nil
 }
 
-func (f *Formatter) dateFormatter(kind, style, zone string) (*datetime.Formatter, error) {
+func (f *Formatter) dateFormatter(kind, style, zone string) (timeFormatter, error) {
 	key := kind + "\x00" + style + "\x00" + zone
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if df, ok := f.dts[key]; ok {
 		return df, nil
 	}
+	if f.from.date == nil {
+		return nil, errors.New("no dates and times here")
+	}
+	df, err := f.from.date(f.tag, kind, style, zone)
+	if err != nil {
+		return nil, err
+	}
+	if len(f.dts) < maxCached {
+		f.dts[key] = df
+	}
+	return df, nil
+}
+
+func newDate(tag, kind, style, zone string) (timeFormatter, error) {
 	var o datetime.Options
 	if kind == "datetime" {
 		o = datetime.Options{DateStyle: "short", TimeStyle: "short"}
@@ -170,12 +217,9 @@ func (f *Formatter) dateFormatter(kind, style, zone string) (*datetime.Formatter
 		}
 	}
 	o.TimeZone = zone
-	df, err := datetime.New(f.tag, o)
+	df, err := datetime.New(tag, o)
 	if err != nil {
 		return nil, err
-	}
-	if len(f.dts) < maxCached {
-		f.dts[key] = df
 	}
 	return df, nil
 }

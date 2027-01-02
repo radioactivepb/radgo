@@ -10,6 +10,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/radlib/text/highlight/internal/lazyhook"
 	"git.radon.win/radon/radgo/radlib/text/regex"
 )
 
@@ -54,6 +55,11 @@ func (r *Registry) Add(data []byte) (scopeName string, err error) {
 	if err != nil {
 		return "", err
 	}
+	r.add(g)
+	return g.scopeName, nil
+}
+
+func (r *Registry) add(g *rawGrammar) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.raws[g.scopeName]; !ok {
@@ -64,7 +70,30 @@ func (r *Registry) Add(data []byte) (scopeName string, err error) {
 	for _, t := range g.injectTo {
 		r.addInjectionLocked(t, g.scopeName)
 	}
-	return g.scopeName, nil
+}
+
+func init() {
+	lazyhook.Add = func(registry any, g lazyhook.Grammar) {
+		registry.(*Registry).add(&rawGrammar{scopeName: g.Scope, firstLineMatch: g.FirstLine, fileTypes: g.FileTypes, source: g.Source})
+	}
+}
+
+// parsed returns the grammar for a scope name, nil for none, and parses it
+// first where that is still to do. r.mu is held.
+func (r *Registry) parsed(scope string) *rawGrammar {
+	g := r.raws[scope]
+	if g == nil || g.source == nil {
+		return g
+	}
+	data, err := g.source()
+	if err == nil {
+		g, err = parseGrammar(data)
+	}
+	if err != nil {
+		panic("highlight: grammar for " + scope + ": " + err.Error())
+	}
+	r.raws[scope] = g
+	return g
 }
 
 // AddInjection makes the grammar with scope name injector inject its
@@ -109,7 +138,7 @@ func (r *Registry) Scopes() []string {
 func (r *Registry) lookup(scope string) *rawGrammar {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.raws[scope]
+	return r.parsed(scope)
 }
 
 // Grammar returns the compiled grammar for a scope name.
@@ -119,7 +148,7 @@ func (r *Registry) Grammar(scopeName string) (*Grammar, error) {
 	if g := r.grammars[scopeName]; g != nil {
 		return g, nil
 	}
-	raw := r.raws[scopeName]
+	raw := r.parsed(scopeName)
 	if raw == nil {
 		return nil, ErrNoGrammar
 	}

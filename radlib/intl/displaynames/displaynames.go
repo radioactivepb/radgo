@@ -27,7 +27,7 @@ import (
 //go:embed data/names.txt.gz
 var namesGz []byte
 
-var data = cldrdata.New(namesGz)
+var data = cldrdata.New(&namesGz)
 
 // Options mirror Intl.DisplayNames's. Type is required.
 type Options struct {

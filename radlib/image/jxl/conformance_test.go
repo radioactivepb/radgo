@@ -85,7 +85,7 @@ func readNPY(name string) (*npy, error) {
 func compareReference(t *testing.T, data []byte, ref *npy, report func(i int, rms, peak float64)) (err error) {
 	defer catch(&err)
 	_, h, r := open(data)
-	d := newDecoder(h, r, 1<<28, 1<<36)
+	d := newDecoder(h, r, 1<<28, 1<<30)
 	buf := make([]byte, ref.w*ref.h*ref.channels*4)
 	for i := range ref.frames {
 		if _, err := ref.f.Read(buf); err != nil {

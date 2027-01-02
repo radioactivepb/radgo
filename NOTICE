@@ -64,6 +64,8 @@ Package map
                format; see its PROVENANCE.md)  BSD-3-Clause (section 31)
   radlib/media/speex  libspeex (codebooks and the arithmetic of the decoder;
                see its PROVENANCE.md)  BSD-3-Clause (section 32)
+  radlib/image/jxl  libjxl (the decoder, translated in large parts)
+               BSD-3-Clause (section 33)
   radlib/media/vorbis  floor1_inverse_dB_table of the Vorbis I specification
                (Xiph.Org), numbers only, no code, no notice required
   radlib/image/svg  resvg test files and subsets of Noto Sans, M PLUS 1p
@@ -1312,6 +1314,19 @@ https://gitlab.xiph.org/xiph/speex
 
 It is licensed under the three-clause BSD licence; the full text is in
 LICENSES/BSD-3-Clause-Speex.txt.
+
+33. libjxl (radlib/image/jxl)
+-----------------------------
+
+radlib/image/jxl is for large parts a translation of the decoder of libjxl, the
+reference implementation of JPEG XL, into Go: its tables and arithmetic, and
+the order in which it reads things. radlib/image/jxl/PROVENANCE.md lists what
+comes from where. https://github.com/libjxl/libjxl
+
+    Copyright (c) the JPEG XL Project Authors. All rights reserved.
+
+It is licensed under the three-clause BSD licence; the full text is in
+LICENSES/BSD-3-Clause-libjxl.txt.
 
 
 Part 2: radui

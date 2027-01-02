@@ -1,4 +1,57 @@
-// Package jxl decodes JPEG XL images (ISO/IEC 18181).
+// Package jxl decodes JPEG XL images (ISO/IEC 18181): still pictures and
+// animations, lossy and lossless, with up to 16 bits for each color, and the
+// original JPEG file of a picture that was packed from one.
+//
+//	import _ "git.radon.win/radon/radgo/radlib/image/jxl" // registers "jxl"
+//
+//	m, _, err := image.Decode(f)
+//
+// A Decoder gives more: metadata with Parse, the frames of an animation with
+// DecodeAll, and the JPEG with JPEG.
+//
+// # What is decoded
+//
+// Everything that libjxl's encoder writes and the official conformance files
+// hold, in a container or bare: modular and VarDCT pictures, progressive
+// passes, patches, splines, noise, upsampling, both smoothing filters, blending
+// and reference frames, spot colors, and metadata packed with Brotli. Lossless
+// pictures come out exactly as they went in. Lossy ones are within the
+// tolerance of the conformance tests, usually within 1/65535 of what libjxl
+// gives; where that adds a dither pattern to 8 bits, this package rounds.
+//
+// The colors are those of Info.ColorPrimaries, Info.TransferCharacteristics
+// and Info.ICC and are not converted to those of a screen: image/colorspace
+// and image/icc do that. HDR pictures keep their PQ or HLG curve. A picture that
+// has an ICC profile and was stored in XYB, as lossy ones are, comes out in
+// sRGB. Pictures of floating point numbers get 16 bits.
+//
+// The inks of a CMYK picture become RGB by multiplying with black, which is
+// close to, but not, what its profile says. Depth, thermal and other extra
+// channels are left out. Numbers below 0 and above 1 are cut off. There is no
+// encoder, and a file has to be in memory as a whole.
+//
+// Orientation is applied, so that of the Exif data has to be ignored, as the
+// standard says.
+//
+// # Untrusted files
+//
+// Sizes are checked against Decoder.MaxPixels and MaxTotalPixels before memory
+// is taken, and all that a picture can ask for besides its pixels (channels,
+// patches, splines, tables, metadata, the parts of a JPEG) has a bound that
+// grows with them. Damaged data gives an error and no picture.
+//
+// # Patents
+//
+// JPEG XL was made to be used without royalties. Google grants its patents for
+// the reference implementation, libjxl, which large parts of this package are
+// translated from; whether that covers a translation is not said there. Microsoft
+// has a patent on a way of entropy coding (US 11,234,023) that some think
+// touches the format. This is no legal advice.
+//
+// # Status
+//
+// Experimental: new in 1.5; may change in any release (API.md, "Stability and
+// experimental packages").
 package jxl
 
 import (

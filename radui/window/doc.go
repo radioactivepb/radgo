@@ -437,8 +437,9 @@
 // its bytes without a file on disk. A single virtual file with the name of
 // a picture, from any source, is offered under the type that name stands
 // for (image/png, image/jpeg, image/gif, image/webp, image/avif,
-// image/bmp, image/svg+xml or image/tiff), whatever its bytes are, and a
-// JPEG, GIF or WebP as image/png too, converted when the app takes that.
+// image/jxl, image/bmp, image/svg+xml or image/tiff), whatever its bytes
+// are, and a JPEG, GIF or WebP as image/png too, converted when the app
+// takes that.
 //
 // Other virtual files (attachments and messages from a mail app, files in
 // a zip folder) are offered as text/uri-list. A drop writes them to a

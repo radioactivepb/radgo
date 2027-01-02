@@ -1059,6 +1059,41 @@ field Picture.Work int64
 type Space uint8
 func (s Space) String() string
 
+== radlib/image/jxl (experimental)
+const DefaultMaxPixels = 1 << 25
+const DefaultMaxTotalPixels = 1 << 27
+var ErrFormat = errors.New("jxl: invalid data")
+var ErrNoJPEG = errors.New("jxl: not made of a JPEG")
+var ErrTooLarge = errors.New("jxl: image too large")
+var ErrUnsupported = errs.Unsupported("jxl: unsupported feature")
+func Decode(r io.Reader) (image.Image, error)
+func DecodeConfig(r io.Reader) (c image.Config, err error)
+type Decoder struct
+func (d *Decoder) DecodeAll(data []byte) (a *anim.Animation, i *Info, err error)
+func (d *Decoder) DecodeImage(data []byte) (m image.Image, i *Info, err error)
+func (d *Decoder) JPEG(data []byte) (file []byte, err error)
+field Decoder.MaxPixels int
+field Decoder.MaxTotalPixels int
+func (d *Decoder) Parse(data []byte) (i *Info, err error)
+type Info struct
+field Info.Animated bool
+field Info.BitDepth int
+field Info.ColorPrimaries int
+field Info.EXIF []byte
+field Info.Float bool
+field Info.HasAlpha bool
+field Info.HasJPEG bool
+field Info.Height int
+field Info.ICC []byte
+field Info.LoopCount int
+field Info.Monochrome bool
+field Info.Orientation int
+field Info.PeakNits float32
+field Info.Premultiplied bool
+field Info.TransferCharacteristics int
+field Info.Width int
+field Info.XMP []byte
+
 == radlib/image/meta
 const CommentBlock Blocks
 const EXIFBlock Blocks

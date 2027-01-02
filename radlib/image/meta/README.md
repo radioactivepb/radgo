@@ -14,7 +14,7 @@ s := m.Summary()
 fmt.Println(s.Title, s.Keywords, s.Taken, s.Latitude, s.Longitude)
 ```
 
-Read understands JPEG, PNG, WebP, TIFF (and TIFF\-based camera raw files), HEIF/HEIC/AVIF and GIF. The raw blocks are kept in Metadata for callers that want every tag: parse them with image/exif, image/xmp and image/iptc, or use the Parse methods. Rewrite and Strip handle JPEG, PNG and WebP. Pixel dimensions are not part of the metadata: use image.DecodeConfig.
+Read understands JPEG, PNG, WebP, TIFF (and TIFF\-based camera raw files), HEIF/HEIC/AVIF, JPEG XL and GIF. The raw blocks are kept in Metadata for callers that want every tag: parse them with image/exif, image/xmp and image/iptc, or use the Parse methods. Rewrite and Strip handle JPEG, PNG and WebP. Pixel dimensions are not part of the metadata: use image.DecodeConfig.
 
 ### Status
 
@@ -207,7 +207,7 @@ Metadata is the metadata found in a file, as raw blocks.
 
 ```go
 type Metadata struct {
-    // Format is "jpeg", "png", "webp", "tiff", "heif" or "gif".
+    // Format is "jpeg", "png", "webp", "tiff", "heif", "jxl" or "gif".
     Format string
     // EXIF is the TIFF structure of the EXIF data (from "II" or "MM").
     EXIF []byte
@@ -218,7 +218,8 @@ type Metadata struct {
     XMPExtension []byte
     // IPTC is the IPTC-IIM stream.
     IPTC []byte
-    // ICC is the embedded colour profile.
+    // ICC is the embedded colour profile. That of a JPEG XL file is part of
+    // the coded picture: image/jxl gives it.
     ICC []byte
 }
 ```

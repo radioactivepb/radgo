@@ -201,7 +201,12 @@ func (c *colorEncoding) encoder(intensity float64, luminance vec3) func(*[3][]fl
 		return func(rgb *[3][]float32) {
 			for x := range rgb[0] {
 				y := luminance[0]*float64(rgb[0][x]) + luminance[1]*float64(rgb[1][x]) + luminance[2]*float64(rgb[2][x])
-				ratio := float32(min(math.Pow(max(y, 0), exponent), 1e9))
+				ratio := float32(0) // darker than black
+				if y > 0 {
+					// In the dark the power has no bound, and would make light of
+					// what are errors.
+					ratio = float32(math.Pow(max(y, 1e-6), exponent))
+				}
 				for c := range rgb {
 					rgb[c][x] *= ratio
 				}

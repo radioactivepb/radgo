@@ -74,6 +74,9 @@ func (d *waylandDisplay) NewWindow(s *wayland.Surface, o render.WindowOptions) (
 
 type waylandChain struct{ *present.Chain }
 
+// Rest is for wideChain. To be told of the screen costs nothing.
+func (waylandChain) Rest() {}
+
 func (c waylandChain) Renew(card device.Device) { c.Chain.Renew(card.(present.Card)) }
 
 func (c waylandChain) Next(size image.Point) (picture, error) {

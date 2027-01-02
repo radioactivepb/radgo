@@ -17,7 +17,7 @@ import (
 // protocol changes with everything below that the app and the helper have to
 // agree on. They are two runs of one program, unless that was updated while
 // the app was running.
-const protocol = 5
+const protocol = 6
 
 // Op says what a message is.
 type Op uint32
@@ -34,6 +34,7 @@ const (
 	opProgram                   // a new program; sayProgram follows some time
 	opFreeProgram               // a program
 	opTell                      // the number of a frame: say it when that one is drawn
+	opPrepare                   // one of the things that targets of a format need; answered: whether there are more
 )
 
 // What the helper says.

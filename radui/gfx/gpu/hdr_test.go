@@ -41,9 +41,12 @@ type cinema struct {
 	asked int // how often the window wanted to be drawn again
 }
 
-func newCinema(f *fixture) *cinema {
+func newCinema(f *fixture) *cinema { return newCinemaAt(f, image.Rect(6, 11, 130, 92)) }
+
+// newCinemaAt returns one whose border is around at.
+func newCinemaAt(f *fixture, at image.Rectangle) *cinema {
 	t := f.t
-	x := &cinema{inFrame: newInFrame(f, image.Pt(140, 100), image.Rect(6, 11, 130, 92), 3), t: t, film: highlight(t), where: image.Rect(70, 30, 110, 60)}
+	x := &cinema{inFrame: newInFrame(f, image.Pt(140, 100), at, 3), t: t, film: highlight(t), where: image.Rect(70, 30, 110, 60)}
 	if !x.s.card.Info().Has(device.RGBA16F) {
 		t.Skip("the card can't draw on floats")
 	}
@@ -126,9 +129,19 @@ func (x *cinema) later() {
 // A film gets its light, and nothing else in the window changes: not while it
 // shows, nor in the frames where that begins and ends.
 func TestHDR(t *testing.T) {
+	t.Run("encoded", func(t *testing.T) { testHDR(t, false) })
+	t.Run("plain", func(t *testing.T) { testHDR(t, true) })
+}
+
+func testHDR(t *testing.T, plain bool) {
 	f := newFixture(t, 3)
 	x := newCinema(f)
+	if plain {
+		x.s.Close()
+		x = newCinemaAt(f, image.Rect(0, 0, 140, 100))
+	}
 	defer x.s.Close()
+	x.c.plain = plain
 	x.frame(true)
 	if x.wide() || x.s.HDR() || x.light() != 255 {
 		t.Fatal("HDR on a screen that can't")
@@ -144,6 +157,12 @@ func TestHDR(t *testing.T) {
 		}
 	}
 	n := x.c.turns
+	if made := x.s.hdr.encoded != nil; made == plain {
+		t.Errorf("a texture for what is encoded: %v", made)
+	}
+	if x.c.rests > 0 {
+		t.Error("the chain may forget of HDR, but the film goes on")
+	}
 
 	// It ends. A frame that draws a part doesn't say so, but the next whole
 	// one does.
@@ -168,11 +187,24 @@ func TestHDR(t *testing.T) {
 	if x.wide() || x.s.hdr.encoded != nil || x.c.turns != n+1 {
 		t.Errorf("without a film the window stays wide; %d changes", x.c.turns-n)
 	}
+	if x.c.rests != 1 {
+		t.Errorf("the chain was told %d times that the film is over", x.c.rests)
+	}
 	for range 4 {
 		x.later()
 		if x.s.Again() || !x.frame(false) {
 			t.Error("a window without a film is drawn again")
 		}
+	}
+
+	// And one that never got its light.
+	x.c.headroom = 1
+	x.frame(true)
+	if x.s.whole = false; x.c.rests != 1 {
+		t.Error("the chain may forget of HDR when a film begins")
+	}
+	if x.frame(false); x.c.rests != 2 || x.c.turns != n+1 {
+		t.Errorf("told %d times that films are over; %d changes", x.c.rests, x.c.turns-n)
 	}
 }
 

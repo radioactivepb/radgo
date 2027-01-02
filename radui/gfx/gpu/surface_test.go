@@ -178,6 +178,8 @@ type testChain struct {
 	headroom float64
 	wide     bool
 	turns    int // how often wide changed
+	rests    int
+	plain    bool // wide pictures have the numbers of the canvas
 }
 
 // A testChain is a wideChain. Without a headroom it can't have wide pictures.
@@ -185,7 +187,12 @@ func (c *testChain) Headroom() float64 { return c.headroom }
 
 func (c *testChain) SetWide(wide bool) { c.wide = wide; c.turns++ }
 
+func (c *testChain) Rest() { c.rests++ }
+
 func (c *testChain) Encoding() device.Encoding {
+	if c.plain {
+		return device.Encoding{}
+	}
 	return device.Encoding{Output: device.LinearSRGB, Curve: device.Gamma22, White: 1}
 }
 

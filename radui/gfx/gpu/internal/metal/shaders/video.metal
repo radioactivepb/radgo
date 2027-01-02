@@ -93,6 +93,13 @@ fragment float4 video(Corner in [[stage_in]], const device uint *words [[buffer(
 		float3 light = float3(look(words, t, rgb.r), look(words, t, rgb.g), look(words, t, rgb.b)) * gain;
 		uint m = t + 3072;
 		rgb = float3(dot(row(words, m).xyz, light), dot(row(words, m + 3).xyz, light), dot(row(words, m + 6).xyz, light));
+		uint curve = words[p + 44];
+		if (curve != 0) { // brighter than white, for a target of floats
+			float3 v = abs(rgb);
+			if (curve == 1) v = select(1.055f * pow(v, float3(1 / 2.4f)) - 0.055f, 12.92f * v, v <= 0.0031308f);
+			else v = pow(v, float3(1 / 2.2f));
+			return float4(sign(rgb) * v, 1) * (float(scale(uint4(coverage(words, atlas, px)), opacity(px.flags)).x) / 255);
+		}
 		rgb = sqrt(clamp(rgb, 0.0f, 1.0f)) * 1023;
 		rgb = float3(look(words, t + 2048, rgb.r), look(words, t + 2048, rgb.g), look(words, t + 2048, rgb.b));
 	}

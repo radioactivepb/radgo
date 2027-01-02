@@ -36,6 +36,12 @@ func Wanted() bool {
 	return err == nil && err2 == nil
 }
 
+// preparer is a card that can ready itself for targets of a format, step by
+// step: frames come in between.
+type preparer interface {
+	PrepareOne(f device.Format, n int) (more bool, err error)
+}
+
 // Server is the helper's side.
 type Server struct {
 	sys      System
@@ -243,6 +249,16 @@ func (s *Server) do(o order) error {
 			return errors.New("a read of nothing")
 		}
 		s.answer(s.dev.Read(t, area, m.bytes(), area.Dx()*t.Format().Size()), nil)
+	case opPrepare:
+		f, n := device.Format(r.U32()), r.Int()
+		d, ok := s.dev.(preparer)
+		more, err := false, error(nil)
+		if ok {
+			more, err = d.PrepareOne(f, n)
+		}
+		var b Body
+		b.Bool(more)
+		s.answer(err, b)
 	case opTell:
 		n := r.U64()
 		s.mu.Lock()

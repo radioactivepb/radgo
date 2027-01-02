@@ -5,6 +5,7 @@ package gpu
 import (
 	"errors"
 	"image"
+	"math"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/objc"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device/devicetest"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/metal"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/remote"
 	"git.radon.win/radon/radgo/radui/internal/render"
@@ -87,7 +89,7 @@ func TestDisplayOff(t *testing.T) {
 		t.Setenv("RADUI_GPU", s)
 		d := New(nil).WindowRenderer().Cocoa(func() {})
 		for range 2 {
-			w, err := d.NewWindow(func(uintptr) { t.Error("shown") }, render.WindowOptions{})
+			w, err := d.NewWindow(&fakeLayer{}, render.WindowOptions{})
 			if w != nil || !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "turned off by RADUI_GPU") {
 				t.Errorf("NewWindow = %v, %v", w, err)
 			}
@@ -101,8 +103,20 @@ type cocoaWindow struct {
 	*fixture
 	*surface
 	chain *cocoaChain
-	shown []uintptr // surfaces, by frames
+	fakeLayer
 }
+
+// fakeLayer is a render.Layer.
+type fakeLayer struct {
+	shown     []uintptr // surfaces, by frames
+	now, most float64
+	bright    bool
+	brights   int // how often that changed
+}
+
+func (l *fakeLayer) Show(s uintptr)                { l.shown = append(l.shown, s) }
+func (l *fakeLayer) Headroom() (now, most float64) { return l.now, l.most }
+func (l *fakeLayer) SetBright(on bool)             { l.bright = on; l.brights++ }
 
 func newCocoaWindow(t *testing.T) *cocoaWindow {
 	t.Helper()
@@ -115,7 +129,7 @@ func newCocoaWindow(t *testing.T) *cocoaWindow {
 	s, err := f.d.newWindow(render.WindowOptions{}, func(card device.Device) (chain, error) {
 		w.chain = &cocoaChain{
 			card: card.(*testCard).Device.(cocoaCard), wake: f.d.wake, later: &later{wake: f.d.wake},
-			show: func(s uintptr) { w.shown = append(w.shown, s) },
+			layer: &w.fakeLayer,
 		}
 		return w.chain, nil
 	})
@@ -231,6 +245,89 @@ func TestCocoaChain(t *testing.T) {
 	}
 }
 
+// A film gets surfaces of floats once the screen is brighter than white, which
+// it isn't before the layer wants that. The layer no longer does when the film
+// is over.
+func TestCocoaHDR(t *testing.T) {
+	w := newCocoaWindow(t)
+	size := image.Pt(64, 48)
+	film := highlight(t)
+	frame := func(hdr bool) {
+		t.Helper()
+		w.ready(size)
+		w.whole = false // as when the app draws all
+		c := begin(t, w.surface, size, image.Rectangle{Max: size})
+		c.Clear(gfx.RGB(10, 128, 255))
+		if hdr {
+			film.Draw(c, gfx.Rect{X: 32, W: 32, H: 48})
+		}
+		end(t, w.surface, nil, nil)
+	}
+	// look compares the window's colour, and returns how bright the film is.
+	look := func(wide bool) float64 {
+		t.Helper()
+		p := w.pixels()
+		at := 24*p.Stride + 4*5
+		if !wide {
+			if c := p.Pix[at:][:4]; w.chain.last.wide || c[0] != 255 || c[1] != 128 || c[2] != 10 || c[3] != 255 {
+				t.Fatalf("the window has %v, wide: %v", c, w.chain.last.wide)
+			}
+			return 0
+		}
+		at = 24*p.Stride + 8*5
+		v := devicetest.Floats(p.Pix[at:][:8])
+		for i, want := range []float64{10, 128, 255, 255} {
+			if math.Abs(v[i]*255-want) > 0.1 {
+				t.Errorf("the window has %v", v)
+				break
+			}
+		}
+		if w.hdr.encoded != nil {
+			t.Error("a texture for what needs no encoding")
+		}
+		return devicetest.Floats(p.Pix[24*p.Stride+8*48:][:8])[0]
+	}
+
+	w.now, w.most = 1, 1.1 // hardly more than white: not worth it
+	frame(true)
+	frame(true)
+	if look(false); w.brights > 0 {
+		t.Error("the layer wants more than white, but there is none")
+	}
+	w.most = 8
+	frame(true)
+	if look(false); !w.bright || w.brights != 1 {
+		t.Error("the layer doesn't say what it wants")
+	}
+	w.now = 4
+	for late := time.Now().Add(20 * time.Second); !w.hdr.wide; time.Sleep(time.Millisecond) {
+		if frame(true); time.Now().After(late) {
+			t.Fatal("no surface of floats")
+		}
+	}
+	if got := look(true); got < 1.2 || got > 2 || !w.HDR() {
+		t.Errorf("the film has %v, HDR is %v", got, w.HDR())
+	}
+	frame(false)
+	if look(true); !w.bright {
+		t.Error("the layer changes at once")
+	}
+	w.hdr.changed = w.hdr.changed.Add(-hdrStay)
+	frame(false)
+	if look(false); w.bright || w.brights != 2 {
+		t.Errorf("the film is over, the layer wants more than white: %v, %d changes", w.bright, w.brights)
+	}
+
+	frame(true)
+	w.surface.Close()
+	if w.bright {
+		t.Error("the layer stays so after Close")
+	}
+	if c := (&cocoaChain{layer: &fakeLayer{}}); c.Headroom() != 0 {
+		t.Error("HDR on a layer that can't")
+	}
+}
+
 // A screen that keeps all surfaces is waited for, but not for ever.
 func TestCocoaChainFull(t *testing.T) {
 	w := newCocoaWindow(t)
@@ -284,7 +381,7 @@ func asks(t *testing.T, card *metal.Device, windows int) int {
 	size := image.Pt(64, 48)
 	var cs []*cocoaChain
 	for range windows {
-		c := &cocoaChain{card: card, wake: wake, later: after, show: func(uintptr) {}}
+		c := &cocoaChain{card: card, wake: wake, later: after, layer: &fakeLayer{}}
 		defer c.Close()
 		for range maxPictures {
 			p, err := c.newPicture(size)

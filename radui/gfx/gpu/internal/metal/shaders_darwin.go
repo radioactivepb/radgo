@@ -17,7 +17,7 @@ var sources embed.FS
 // shaderNames are the names of the files, and of the functions in them.
 var shaderNames = [device.NumShaders]string{
 	device.Paint: "paint", device.Composite: "composite", device.PaintLCD: "paint_lcd", device.Effects: "effects",
-	device.Video: "video",
+	device.Video: "video", device.Encode: "encode",
 }
 
 // functions are the two functions of a shader.
@@ -120,10 +120,11 @@ func newPipeline(dev objc.ID, fs functions, k pipelineKey) (p objc.ID, err error
 	return p, nil
 }
 
-// usualPipelines are the pipelines of all that package paint draws. Open
-// makes them: it runs in the background, while a frame that waits for a
-// pipeline holds up the app.
-func usualPipelines() []pipelineKey {
+// usualPipelines are the pipelines of all that package paint draws on targets
+// of a format. Open makes those for BGRA8: it runs in the background, while a
+// frame that waits for a pipeline holds up the app. [Device.PrepareOne] makes the
+// others.
+func usualPipelines(f device.Format) []pipelineKey {
 	const none, src, dst = device.Zero, device.SrcAlpha, device.DstAlpha
 	const one, noSrc, noDst = device.One, device.OneMinusSrcAlpha, device.OneMinusDstAlpha
 	var ks []pipelineKey
@@ -132,9 +133,39 @@ func usualPipelines() []pipelineKey {
 		{Src: noDst, Dst: one}, {Src: none, Dst: src}, {Src: none, Dst: noSrc}, {Src: noDst, Dst: src},
 		{Src: noDst, Dst: noSrc}, {Src: one, Dst: one},
 	} {
-		ks = append(ks, pipelineKey{device.Paint, b, device.BGRA8})
+		ks = append(ks, pipelineKey{device.Paint, b, f})
 	}
-	return append(ks, pipelineKey{device.Composite, device.Replace, device.BGRA8}, pipelineKey{device.Effects, device.Replace, device.BGRA8},
-		pipelineKey{device.Video, device.Over, device.BGRA8},
-		pipelineKey{device.PaintLCD, device.Blend{Src: one, Dst: device.OneMinusSrc1Color}, device.BGRA8})
+	if f == device.RGBA16F {
+		ks = append(ks, pipelineKey{device.Encode, device.Replace, f})
+	}
+	return append(ks, pipelineKey{device.Composite, device.Replace, f}, pipelineKey{device.Effects, device.Replace, f},
+		pipelineKey{device.Video, device.Over, f},
+		pipelineKey{device.PaintLCD, device.Blend{Src: one, Dst: device.OneMinusSrc1Color}, f})
+}
+
+// PrepareOne makes the nth of the pipelines for targets of a format, and
+// reports whether there are more.
+func (d *Device) PrepareOne(f device.Format, n int) (more bool, err error) {
+	ks := usualPipelines(f)
+	if n < 0 || n >= len(ks) || !d.info.Has(f) {
+		return false, errors.New("metal: no such pipeline")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.Err(); err != nil {
+		return false, err
+	}
+	_, err = d.pipeline(ks[n])
+	return n+1 < len(ks), err
+}
+
+// Prepare makes all of them. Frames can be drawn meanwhile.
+func (d *Device) Prepare(f device.Format) error {
+	for n, more := 0, true; more; n++ {
+		var err error
+		if more, err = d.PrepareOne(f, n); err != nil {
+			return err
+		}
+	}
+	return nil
 }

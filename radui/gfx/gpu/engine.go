@@ -299,7 +299,7 @@ func (s *surface) Begin(size image.Point, content image.Rectangle) (render.Canva
 	if content != s.content {
 		s.whole = false
 	}
-	if err := s.setLight(size); err != nil {
+	if err := s.setLight(); err != nil {
 		return nil, s.problem(err)
 	}
 	if err := s.canvas.Begin(); err != nil {
@@ -336,6 +336,15 @@ func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 			damage = append(damage, strips...)
 		}
 	}
+	encode := s.hdr.wide && !s.plain()
+	if encode {
+		if err := s.newEncoded(s.size); err != nil {
+			s.canvas.End(nil)
+			return s.problem(err)
+		}
+	} else {
+		s.freeEncoded()
+	}
 	s.canvas.Cut(s.corners)
 	t, err := s.canvas.End(func(f *device.Frame) {
 		parts := []device.Part{{Texture: s.canvas.Texture(), From: image.Rectangle{Max: s.content.Size()}, At: s.content.Min}}
@@ -353,7 +362,7 @@ func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 			}
 			parts = append(parts, device.Part{Texture: x, From: from, At: r.Min})
 		}
-		if s.hdr.wide {
+		if encode {
 			parts = s.encode(f, damage, parts)
 		}
 		s.chain.Copy(f, p, damage, parts...)

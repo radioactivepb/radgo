@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/objc"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
 // The system's compiler takes the shaders, and makes a pipeline of each with
@@ -23,9 +24,6 @@ func TestShaders(t *testing.T) {
 	})
 	fs := make([]functions, len(shaderNames))
 	for i, name := range shaderNames {
-		if name == "" {
-			continue
-		}
 		start := time.Now()
 		if fs[i], err = compile(dev, name); err != nil {
 			t.Error(err)
@@ -37,14 +35,14 @@ func TestShaders(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	for _, k := range usualPipelines() {
+	for _, k := range append(usualPipelines(device.BGRA8), usualPipelines(device.RGBA16F)...) {
 		start := time.Now()
 		p, err := newPipeline(dev, fs[k.shader], k)
 		if err != nil {
 			t.Error(err)
 			continue
 		}
-		t.Logf("%s %v: %v", shaderNames[k.shader], k.blend, time.Since(start))
+		t.Logf("%s %v %v: %v", shaderNames[k.shader], k.blend, k.format, time.Since(start))
 		p.Release()
 	}
 }

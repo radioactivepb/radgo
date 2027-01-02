@@ -29,6 +29,9 @@ type wideChain interface {
 	SetWide(wide bool)
 	// Encoding says which numbers a wide picture has.
 	Encoding() device.Encoding
+	// Rest says that the window has no HDR video any more, until Headroom is
+	// called again.
+	Rest()
 }
 
 const (
@@ -126,7 +129,7 @@ func (s *surface) hdrChange(size image.Point) {
 	}
 	now := time.Now()
 	switch {
-	case wide && !h.wide:
+	case wide && !h.wide && h.chain.Encoding().Output != device.AsIs:
 		if err := s.newEncoded(size); err != nil {
 			h.refused = true // the film looks as on any screen
 			return
@@ -139,6 +142,9 @@ func (s *surface) hdrChange(size image.Point) {
 	if wide != h.wide {
 		h.wide, h.changed = wide, now
 		h.chain.SetWide(wide)
+		if !wide && !h.film {
+			h.chain.Rest()
+		}
 	}
 	h.light, h.lit = paint.Light{Headroom: headroom, Curve: h.chain.Encoding().Curve}, now
 	h.asked, s.whole = false, false
@@ -164,8 +170,8 @@ func (s *surface) HDR() bool {
 
 var _ render.ChangingWindow = (*surface)(nil)
 
-// setLight has the canvas be one for the next frame, which has the size.
-func (s *surface) setLight(size image.Point) error {
+// setLight has the canvas be one for the next frame.
+func (s *surface) setLight() error {
 	h := &s.hdr
 	if !h.wide {
 		return s.canvas.SetLight(nil)
@@ -174,7 +180,7 @@ func (s *surface) setLight(size image.Point) error {
 	if err := s.canvas.SetLight(&l); err != nil {
 		h.refused = true // but the picture is a wide one, and can be all the same
 	}
-	return s.newEncoded(size)
+	return nil
 }
 
 // drawn notes what a frame that was shown has told. Film says that it drew
@@ -187,6 +193,9 @@ func (h *hdr) drawn(film, kept bool) {
 		}
 		h.film, h.blind, h.known = true, false, time.Now()
 	case !kept:
+		if h.film && !h.wide {
+			h.chain.Rest()
+		}
 		h.film, h.blind, h.refused = false, false, false
 	case h.film:
 		h.blind = true
@@ -214,6 +223,12 @@ func (s *surface) freeEncoded() {
 		s.hdr.encoded.Free()
 		s.hdr.encoded = nil
 	}
+}
+
+// plain reports whether the numbers of the canvas are those that the screen
+// gets, so that there is nothing to encode. A border has other ones.
+func (s *surface) plain() bool {
+	return s.hdr.chain.Encoding().Output == device.AsIs && s.canvas.Format() == device.RGBA16F && s.content == image.Rectangle{Max: s.size}
 }
 
 // encode adds to f that the parts are encoded where there is damage, and

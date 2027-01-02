@@ -100,7 +100,7 @@ func newPicture(d *remote.Device, w, h int) (*picture, error) {
 	if err != nil {
 		return nil, err
 	}
-	x, err := d.NewShared(s.Ref, w, h)
+	x, err := d.NewShared(device.BGRA8, s.Ref, w, h)
 	if err != nil {
 		s.Release()
 		return nil, err
@@ -111,6 +111,38 @@ func newPicture(d *remote.Device, w, h int) (*picture, error) {
 func (p *picture) free() {
 	p.tex.Free()
 	p.Release()
+}
+
+// A helper takes IOSurfaces of floats too, and makes what drawing on them
+// needs while frames go on.
+func TestWidePicture(t *testing.T) {
+	d := open(t, "")
+	done := make(chan error, 1)
+	go func() { done <- d.Prepare(device.RGBA16F) }()
+	s, err := darwin.NewWideSurface(70, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, err := d.NewShared(device.RGBA16F, s.Ref, 70, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &picture{s, x}
+	defer p.free()
+	k, err := p.fill(d, 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !k.Wait(10 * time.Second) {
+		t.Fatal("the frame isn't drawn")
+	}
+	p.check(t, 60)
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	if err := d.Err(); err != nil {
+		t.Error(err)
+	}
 }
 
 // fill has all bytes of the picture be c, and waits until the driver has the
@@ -140,7 +172,8 @@ func (p *picture) check(t *testing.T, c byte) {
 	}
 	defer p.Unlock()
 	for y := range p.H {
-		if row := pix[y*p.Stride:][:4*p.W]; !bytes.Equal(row, bytes.Repeat([]byte{c}, 4*p.W)) {
+		n := p.W * p.tex.Format().Size()
+		if row := pix[y*p.Stride:][:n]; !bytes.Equal(row, bytes.Repeat([]byte{c}, n)) {
 			t.Fatalf("row %d is wrong: it begins with %v, want %d", y, row[:4], c)
 		}
 	}
@@ -186,7 +219,7 @@ func TestPictures(t *testing.T) {
 	if n := ports(t); n > before+20 {
 		t.Errorf("%d Mach ports after 200 pictures, %d after 50", n, before)
 	}
-	if _, err := d.NewShared(0, 10, 10); err == nil {
+	if _, err := d.NewShared(device.BGRA8, 0, 10, 10); err == nil {
 		t.Error("NewShared without a surface")
 	}
 	if p, err := newPicture(d, 10, 10); err != nil {

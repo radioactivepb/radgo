@@ -1,6 +1,7 @@
 package darwin
 
 import (
+	"encoding/binary"
 	"errors"
 	"runtime"
 	"unsafe"
@@ -36,12 +37,25 @@ type Surface struct {
 // NewSurface creates a w×h BGRA surface (w and h in pixels). The caller
 // owns it and frees it with Release. It returns an error for a size that
 // is not positive or when the system cannot create the surface.
-func NewSurface(w, h int) (*Surface, error) {
+func NewSurface(w, h int) (*Surface, error) { return newSurface(w, h, 4, "BGRA", "kCGColorSpaceSRGB") }
+
+// NewWideSurface creates a surface like NewSurface, but with numbers of 16
+// bits that have a fraction: red, green, blue and alpha, premultiplied, 8 bytes
+// for each pixel. They stand for the same colours as the bytes of NewSurface
+// divided by 255, and go on above 1 for what is brighter than white, and below 0
+// for colours outside of sRGB.
+//
+// Experimental: new in 1.5.
+func NewWideSurface(w, h int) (*Surface, error) {
+	return newSurface(w, h, 8, "RGhA", "kCGColorSpaceExtendedSRGB")
+}
+
+func newSurface(w, h, pixel int, format, space string) (*Surface, error) {
 	if w <= 0 || h <= 0 {
 		return nil, errors.New("darwin: empty surface")
 	}
 	keys := []string{"IOSurfaceWidth", "IOSurfaceHeight", "IOSurfaceBytesPerElement", "IOSurfacePixelFormat"}
-	vals := []int32{int32(w), int32(h), 4, 0x42475241} // 'BGRA'
+	vals := []int32{int32(w), int32(h), int32(pixel), int32(binary.BigEndian.Uint32([]byte(format)))}
 	dict := ffi.Call(Func("CFDictionaryCreateMutable"), 0, 0,
 		Symbol("kCFTypeDictionaryKeyCallBacks"), Symbol("kCFTypeDictionaryValueCallBacks"))
 	if dict == 0 {
@@ -61,16 +75,16 @@ func NewSurface(w, h int) (*Surface, error) {
 	if ref == 0 {
 		return nil, errors.New("darwin: IOSurfaceCreate failed")
 	}
-	setSRGB(ref)
+	setColorSpace(ref, space)
 	stride := int(ffi.Call(Func("IOSurfaceGetBytesPerRow"), ref))
 	return &Surface{Ref: ref, W: w, H: h, Stride: stride}, nil
 }
 
-// setSRGB marks the pixels of the IOSurface ref as sRGB. Without a colour
+// setColorSpace says what the pixels of the IOSurface ref mean. Without a colour
 // space the window server shows them in the display's own, which on the
 // wide-gamut displays of Macs makes every colour too strong.
-func setSRGB(ref uintptr) {
-	key, name := Global("kIOSurfaceColorSpace"), Global("kCGColorSpaceSRGB")
+func setColorSpace(ref uintptr, space string) {
+	key, name := Global("kIOSurfaceColorSpace"), Global(space)
 	create, list, set := Func("CGColorSpaceCreateWithName"), Func("CGColorSpaceCopyPropertyList"), Func("IOSurfaceSetValue")
 	if key == 0 || name == 0 || create == 0 || list == 0 || set == 0 {
 		return

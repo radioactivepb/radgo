@@ -19,6 +19,9 @@ import (
 type cocoaRender struct {
 	windowRender
 	alpha bool // r's content can be see-through; it stays so
+
+	bright bool      // the layer wants to show what is brighter than white
+	usual  darwin.ID // what its preferredDynamicRange was before
 }
 
 func (cw *cocoaWindow) rendering() *windowRender { return &cw.gpu.windowRender }
@@ -47,7 +50,7 @@ func (cw *cocoaWindow) newRender() (render.Window, error) {
 	}
 	g := &cw.gpu
 	g.alpha = g.alpha || cw.w.translucent
-	return d.NewWindow(func(s uintptr) { cw.showContents(s, false) }, render.WindowOptions{Translucent: g.alpha})
+	return d.NewWindow(cocoaLayer{cw}, render.WindowOptions{Translucent: g.alpha})
 }
 
 func (cw *cocoaWindow) renderLayout() (size image.Point, content image.Rectangle) {
@@ -157,6 +160,57 @@ func (cw *cocoaWindow) showContents(s uintptr, again bool) {
 	tx.Send("commit")
 	if changed {
 		cw.win.Send("invalidateShadow") // it follows the pixels of a window that isn't opaque
+	}
+}
+
+// cocoaLayer is a window's layer for its Renderer.
+type cocoaLayer struct{ cw *cocoaWindow }
+
+func (l cocoaLayer) Show(s uintptr) { l.cw.showContents(s, false) }
+
+func (l cocoaLayer) Headroom() (now, most float64) {
+	defer darwin.PoolPop(darwin.PoolPush())
+	can := func(o darwin.ID, name string) bool { return o.SendBool("respondsToSelector:", darwin.Sel(name)) }
+	if !can(l.cw.layer, "setPreferredDynamicRange:") && !can(l.cw.layer, "setWantsExtendedDynamicRangeContent:") {
+		return 0, 0 // before macOS 14
+	}
+	s := l.cw.win.Send("screen")
+	if s == 0 {
+		return 1, 1
+	}
+	return s.SendFloat("maximumExtendedDynamicRangeColorComponentValue"), s.SendFloat("maximumPotentialExtendedDynamicRangeColorComponentValue")
+}
+
+func (l cocoaLayer) SetBright(on bool) {
+	if g := &l.cw.gpu; g.bright != on {
+		g.bright = on
+		l.cw.applyBright()
+	}
+}
+
+// applyBright has the layer be as SetBright said.
+func (cw *cocoaWindow) applyBright() {
+	defer darwin.PoolPop(darwin.PoolPush())
+	l, g := cw.layer, &cw.gpu
+	can := func(name string) bool { return l.SendBool("respondsToSelector:", darwin.Sel(name)) }
+	tx := darwin.Class("CATransaction")
+	tx.Send("begin")
+	tx.Send("setDisableActions:", true)
+	defer tx.Send("commit")
+	if high := darwin.Global("CADynamicRangeHigh"); high != 0 && can("setPreferredDynamicRange:") { // from macOS 26 on
+		if g.usual == 0 {
+			g.usual = l.Send("preferredDynamicRange") // a constant
+		}
+		if !g.bright {
+			high = g.usual
+		}
+		l.Send("setPreferredDynamicRange:", high)
+	} else if can("setWantsExtendedDynamicRangeContent:") {
+		l.Send("setWantsExtendedDynamicRangeContent:", g.bright)
+	}
+	// The Renderer has made the picture fit for the screen.
+	if never := darwin.Global("CAToneMapModeNever"); never != 0 && g.bright && can("setToneMapMode:") { // from macOS 15 on
+		l.Send("setToneMapMode:", never)
 	}
 }
 

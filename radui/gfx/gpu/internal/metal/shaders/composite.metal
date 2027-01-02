@@ -77,19 +77,32 @@ inline uint4 blend(uint4 src, uint4 dst, uint mode) {
 	return r;
 }
 
+// kept says how much of what is below stays, for what is brighter than white:
+// blend knows nothing of it.
+inline float kept(uint mode, float a) {
+	switch (mode) {
+	case 1: case 2: case 3: return 0;
+	case 5: case 10: return 1;
+	case 6: case 8: return a;
+	}
+	return 1 - a;
+}
+
 fragment float4 composite(Corner in [[stage_in]], const device uint *words [[buffer(0)]],
 	texture2d<float, access::read> atlas0 [[texture(0)]], texture2d<float, access::read> atlas1 [[texture(1)]],
 	texture2d<float, access::read> atlas2 [[texture(2)]], texture2d<float, access::read> atlas3 [[texture(3)]],
 	texture2d<float, access::read> image [[texture(4)]], texture2d<float, access::read> below [[texture(5)]]) {
 	Pixel px = pixelOf(in);
 	Atlas atlas = {atlas0, atlas1, atlas2, atlas3};
-	uint k = coverage(words, atlas, px);
+	uint k = coverage(words, atlas, px), mode = (px.flags >> 16) & 31u;
 	if (k == 0) {
 		discard_fragment(); // another rectangle may have it
 		return float4(0);
 	}
-	uint4 dst = fetch(below, halves(px.data.w) + px.at);
-	uint4 c = blend(scale(fetch(image, halves(px.data.z) + px.at), opacity(px.flags)), dst, (px.flags >> 16) & 31u);
+	float4 light = below.read(uint2(halves(px.data.w) + px.at));
+	uint4 src = scale(fetch(image, halves(px.data.z) + px.at), opacity(px.flags)), dst = fetch(below, halves(px.data.w) + px.at);
+	uint4 c = blend(src, dst, mode);
 	if (k != 255) c = scale(c, k) + scale(dst, 255 - k);
-	return float4(c) / 255;
+	// The second part is 0 but on a texture of floats.
+	return float4(c) / 255 + (light - clamp(light, 0.0f, 1.0f)) * mix(1.0f, kept(mode, float(src.a) / 255), float(k) / 255);
 }

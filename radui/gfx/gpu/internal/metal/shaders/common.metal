@@ -56,8 +56,9 @@ inline Pixel pixelOf(Corner in) {
 
 inline int2 halves(uint v) { return int2(int(v & 0xffffu), int(v >> 16)); }
 
-// A read outside of a texture returns zeros.
-inline uint4 fetch(texture2d<float, access::read> t, int2 p) { return uint4(t.read(uint2(p)) * 255 + 0.5f); }
+// A read outside of a texture returns zeros. Only a texture of floats has more
+// than 1 or less than 0: an HDR window's.
+inline uint4 fetch(texture2d<float, access::read> t, int2 p) { return uint4(clamp(t.read(uint2(p)), 0.0f, 1.0f) * 255 + 0.5f); }
 
 // scale returns v*k/255, rounded.
 inline uint4 scale(uint4 v, uint k) {

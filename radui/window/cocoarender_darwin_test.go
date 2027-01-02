@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -126,7 +127,7 @@ func (d *cocoaFakeDisplay) Close() {
 	}
 }
 
-func (d *cocoaFakeDisplay) NewWindow(show func(uintptr), o render.WindowOptions) (render.Window, error) {
+func (d *cocoaFakeDisplay) NewWindow(l render.Layer, o render.WindowOptions) (render.Window, error) {
 	if d.closes > 0 {
 		d.r.t.Error("NewWindow on a closed display")
 	}
@@ -136,7 +137,7 @@ func (d *cocoaFakeDisplay) NewWindow(show func(uintptr), o render.WindowOptions)
 	if d.r.opening {
 		return nil, nil
 	}
-	w := &cocoaFakeWindow{d: d, show: show, options: o}
+	w := &cocoaFakeWindow{d: d, layer: l, options: o}
 	d.windows = append(d.windows, w)
 	return w, nil
 }
@@ -148,7 +149,7 @@ type cocoaFakeEnd struct {
 
 type cocoaFakeWindow struct {
 	d       *cocoaFakeDisplay
-	show    func(uintptr)
+	layer   render.Layer
 	options render.WindowOptions
 	shown   *darwin.Surface // of the last frame, until Close
 
@@ -251,7 +252,7 @@ func (w *cocoaFakeWindow) End(damage []image.Rectangle, border *gfx.Surface) err
 	}
 	gfx.NewSurfaceFrom(pix, s.W, s.H, s.Stride).CopyFrom(w.canvas.Surface, 0, 0, s.W, s.H, 0, 0)
 	s.Unlock()
-	w.show(s.Ref)
+	w.layer.Show(s.Ref)
 	w.release() // the layer keeps what it shows
 	w.shown = s
 	return nil
@@ -1168,4 +1169,60 @@ func TestCocoaRenderEventMask(t *testing.T) {
 	if waiting != paced {
 		t.Errorf("eventMask %#x while waiting for a picture, want %#x", waiting, paced)
 	}
+}
+
+// The layer wants to show more than white while its Renderer says so, and does
+// so again when blur gives the window another layer.
+func TestCocoaRenderBright(t *testing.T) {
+	cocoaRenderOnMain(t, func(f *cocoaRenderFixture) {
+		f.begin()
+		f.present()
+		l := f.window().layer
+		now, most := l.Headroom()
+		t.Logf("the screen has %v times the light of white now, %v at most", now, most)
+		can := func(name string) bool {
+			return f.cw.layer.SendBool("respondsToSelector:", darwin.Sel(name))
+		}
+		wants := func() string {
+			s := ""
+			if can("preferredDynamicRange") {
+				s = f.cw.layer.Send("preferredDynamicRange").GoString()
+			} else if f.cw.layer.SendBool("wantsExtendedDynamicRangeContent") {
+				s = "bright"
+			}
+			if can("toneMapMode") {
+				s += " " + f.cw.layer.Send("toneMapMode").GoString()
+			}
+			return s
+		}
+		if !can("wantsExtendedDynamicRangeContent") {
+			if now != 0 || most != 0 {
+				t.Error("a layer that can't show more than white says it can")
+			}
+			l.SetBright(true) // does nothing
+			return
+		}
+		if now < 1 || most < 1 {
+			t.Error("the screen is darker than white")
+		}
+		before := wants()
+		l.SetBright(true)
+		on := wants()
+		t.Logf("layer: %q, then %q", before, on)
+		if on == before || can("toneMapMode") && !strings.HasSuffix(on, "ever") {
+			t.Errorf("the layer has %q, before %q", on, before)
+		}
+		f.w.SetTranslucent(true)
+		f.w.SetBlur(true)
+		f.begin()
+		f.present()
+		if got := wants(); got != on {
+			t.Errorf("with blur the layer has %q", got)
+		}
+		l = f.window().layer
+		l.SetBright(false)
+		if got := wants(); strings.Fields(got + " -")[0] != strings.Fields(before + " -")[0] {
+			t.Errorf("the layer has %q, before %q", got, before)
+		}
+	})
 }

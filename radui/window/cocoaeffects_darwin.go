@@ -103,6 +103,9 @@ func (cw *cocoaWindow) addEffectView() {
 	if l := cw.view.Send("layer"); l != cw.layer {
 		cw.layer = l
 		l.Send("setContentsGravity:", darwin.String("topLeft"))
+		if cw.gpu.bright {
+			cw.applyBright()
+		}
 	}
 }
 

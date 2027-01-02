@@ -15,7 +15,8 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/mach"
 )
 
-// opShared is a texture's number, the token of an IOSurface and its size.
+// opShared is a texture's number, the token of an IOSurface, its format and
+// its size.
 const opShared = FirstSystem
 
 const opPlanes = FirstSystem + 1
@@ -42,8 +43,8 @@ const scheduledLimit = time.Second
 
 // NewShared returns a texture with the memory of an IOSurface, which the
 // helper gets to see. It can be copied to and from, not drawn on.
-func (d *Device) NewShared(surface uintptr, w, h int) (device.Texture, error) {
-	if w <= 0 || h <= 0 || w > d.info.MaxTexture || h > d.info.MaxTexture {
+func (d *Device) NewShared(f device.Format, surface uintptr, w, h int) (device.Texture, error) {
+	if w <= 0 || h <= 0 || w > d.info.MaxTexture || h > d.info.MaxTexture || !d.info.Has(f) {
 		return nil, fmt.Errorf("remote: a picture of %d x %d", w, h)
 	}
 	right, err := portOf(surface)
@@ -56,7 +57,7 @@ func (d *Device) NewShared(surface uintptr, w, h int) (device.Texture, error) {
 	if d.err != nil {
 		return nil, d.err
 	}
-	t := d.newTexture(device.BGRA8, image.Pt(w, h), false)
+	t := d.newTexture(f, image.Pt(w, h), false)
 	token, err := d.pass(right)
 	if err != nil {
 		return nil, err
@@ -64,6 +65,7 @@ func (d *Device) NewShared(surface uintptr, w, h int) (device.Texture, error) {
 	var b Body
 	b.U32(t.id)
 	b.U64(token)
+	b.U32(uint32(f))
 	b.Int(w, h)
 	if err := d.callTexture(opShared, b, t); err != nil {
 		return nil, err
@@ -94,9 +96,9 @@ func OrderShared(s *Server, op Op, r *Reader, _ *Body) error {
 	if op == opPlanes {
 		return s.planes(r)
 	}
-	id, token, w, h := r.U32(), r.U64(), r.Int(), r.Int()
+	id, token, f, w, h := r.U32(), r.U64(), device.Format(r.U32()), r.Int(), r.Int()
 	d, ok := s.dev.(interface {
-		NewShared(surface uintptr, w, h int) (device.Texture, error)
+		NewShared(f device.Format, surface uintptr, w, h int) (device.Texture, error)
 	})
 	if op != opShared || !ok {
 		return fmt.Errorf("remote: what does %d mean", op)
@@ -106,7 +108,7 @@ func OrderShared(s *Server, op Op, r *Reader, _ *Body) error {
 		return err
 	}
 	defer ffi.Call(objc.Func("CFRelease"), surface) // the texture holds it
-	t, err := d.NewShared(surface, w, h)
+	t, err := d.NewShared(f, surface, w, h)
 	if err != nil {
 		return err
 	}

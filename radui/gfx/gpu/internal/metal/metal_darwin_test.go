@@ -834,22 +834,30 @@ func TestStatusLags(t *testing.T) {
 
 // A picture that is copied to an IOSurface arrives there.
 func TestShared(t *testing.T) {
+	t.Run("bytes", func(t *testing.T) { testShared(t, device.BGRA8, darwin.NewSurface) })
+	t.Run("floats", func(t *testing.T) { testShared(t, device.RGBA16F, darwin.NewWideSurface) })
+}
+
+func testShared(t *testing.T, format device.Format, create func(w, h int) (*darwin.Surface, error)) {
 	d := open(t)
+	if err := d.Prepare(format); err != nil {
+		t.Error(err)
+	}
 	if err := darwin.Load(); err != nil {
 		t.Fatal(err)
 	}
 	const w, h = 301, 77
-	s, err := darwin.NewSurface(w, h)
+	s, err := create(w, h)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Release()
-	shared, err := d.NewShared(s.Ref, w, h)
+	shared, err := d.NewShared(format, s.Ref, w, h)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer shared.Free()
-	x := texture2(t, d, device.BGRA8, w, h, true)
+	x := texture2(t, d, format, w, h, true)
 	f := newFrame(t, d)
 	up := f.Upload(x, whole(x), false)
 	rnd := rand.New(rand.NewPCG(3, 4))
@@ -873,8 +881,9 @@ func TestShared(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Unlock()
+	n := format.Size()
 	for y := range h {
-		if !bytes.Equal(pix[y*s.Stride:][:4*w], want[y*4*w:][:4*w]) {
+		if !bytes.Equal(pix[y*s.Stride:][:n*w], want[y*n*w:][:n*w]) {
 			t.Fatalf("row %d differs", y)
 		}
 	}

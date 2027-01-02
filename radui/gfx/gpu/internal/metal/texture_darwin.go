@@ -59,15 +59,15 @@ func (d *Device) newTexture(f device.Format, w, h int, target bool) (*texture, e
 	})
 }
 
-// NewShared returns a texture with the memory of an IOSurface, which has 4
-// bytes a pixel, blue first. It can be copied to and from, not drawn on.
-func (d *Device) NewShared(surface uintptr, w, h int) (device.Texture, error) {
+// NewShared returns a texture with the memory of an IOSurface, whose pixels are
+// those of the format. It can be copied to and from, not drawn on.
+func (d *Device) NewShared(f device.Format, surface uintptr, w, h int) (device.Texture, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.Err(); err != nil {
 		return nil, err
 	}
-	t, err := d.makeTexture(device.BGRA8, w, h, false, func(desc objc.ID) objc.ID {
+	t, err := d.makeTexture(f, w, h, false, func(desc objc.ID) objc.ID {
 		return d.card.Send("newTextureWithDescriptor:iosurface:plane:", desc, surface, 0)
 	})
 	if err != nil {

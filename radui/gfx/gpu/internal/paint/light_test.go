@@ -158,10 +158,7 @@ func TestEncodeKeepsColours(t *testing.T) {
 		v, worst := encoded(t, c, e), 0.
 		for i := 0; i < len(v); i += 4 {
 			at := s.Pix[i/4/w*s.Stride+i/4%w*4:]
-			got := [3]float64{v[i] * 255, v[i+1] * 255, v[i+2] * 255}
-			if e.Output != device.AsIs {
-				got = devicetest.Shown(e, v[i:])
-			}
+			got := devicetest.Shown(e, v[i:])
 			for k, x := range got {
 				off := math.Abs(x - float64(at[2-k]))
 				if at[0] == at[1] && at[1] == at[2] {

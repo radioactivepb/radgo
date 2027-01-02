@@ -534,6 +534,23 @@ func (d *Device) NewTexture(f device.Format, w, h int, target bool) (device.Text
 	return t, nil
 }
 
+// Prepare has the helper make what drawing on targets of a format needs, which
+// the first frame would wait for otherwise. Other goroutines can draw
+// meanwhile.
+func (d *Device) Prepare(f device.Format) error {
+	for n, more := 0, true; more; n++ {
+		var b Body
+		b.U32(uint32(f))
+		b.Int(n)
+		r, err := d.call(opPrepare, b)
+		if err != nil {
+			return err
+		}
+		more = r.Bool()
+	}
+	return nil
+}
+
 // newTexture returns the client's part of a texture. d.mu is held.
 func (d *Device) newTexture(f device.Format, size image.Point, target bool) *texture {
 	d.numbers++

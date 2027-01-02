@@ -63,6 +63,7 @@ type selectors struct {
 	SetVertexBuffer    objc.SEL `sel:"setVertexBuffer:offset:atIndex:"`
 	SetVertexBytes     objc.SEL `sel:"setVertexBytes:length:atIndex:"`
 	SetFragmentBuffer  objc.SEL `sel:"setFragmentBuffer:offset:atIndex:"`
+	SetFragmentBytes   objc.SEL `sel:"setFragmentBytes:length:atIndex:"`
 	SetFragmentTexture objc.SEL `sel:"setFragmentTexture:atIndex:"`
 	SetFragmentSampler objc.SEL `sel:"setFragmentSamplerState:atIndex:"`
 	SetScissor         objc.SEL `sel:"setScissorRect:"`

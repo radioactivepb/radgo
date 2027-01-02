@@ -25,6 +25,7 @@ type recorder struct {
 	size   size
 	clip   area
 	target [2]float32
+	args   [6]uint32
 }
 
 // record writes and commits the command buffer, and makes the frame's
@@ -164,6 +165,11 @@ func (r *recorder) pass(p *device.Pass) error {
 		}
 		if first || w.Shader != last.Shader || w.Blend != last.Blend {
 			c.msg(e, s.SetPipeline, uintptr(d.pipelines[pipelineKey{w.Shader, w.Blend, target.format}]))
+		}
+		if first || w.Args != last.Args {
+			r.args = w.Args
+			c.to(e, s.SetFragmentBytes).Ptr(unsafe.Pointer(&r.args)).Int(unsafe.Sizeof(r.args)).Int(1)
+			c.send()
 		}
 		for i, t := range w.Textures {
 			if first || t != last.Textures[i] {

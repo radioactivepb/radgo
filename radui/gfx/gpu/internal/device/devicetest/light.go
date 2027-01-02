@@ -41,6 +41,8 @@ func fromPQ(v float64) float64 {
 func Shown(e device.Encoding, v []float64) [3]float64 {
 	var rgb [3]float64
 	switch e.Output {
+	case device.AsIs:
+		return [3]float64{255 * v[0], 255 * v[1], 255 * v[2]}
 	case device.PQ2020:
 		r, g, b := fromPQ(v[0])/203, fromPQ(v[1])/203, fromPQ(v[2])/203
 		rgb = [3]float64{

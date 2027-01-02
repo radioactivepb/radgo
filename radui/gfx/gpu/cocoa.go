@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/yuv"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/metal"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/remote"
@@ -85,17 +86,18 @@ func (l *later) start() {
 	}
 }
 
-func (d *cocoaDisplay) NewWindow(show func(surface uintptr), o render.WindowOptions) (render.Window, error) {
+func (d *cocoaDisplay) NewWindow(l render.Layer, o render.WindowOptions) (render.Window, error) {
 	return d.newWindow(o, func(card device.Device) (chain, error) {
-		return &cocoaChain{card: card.(cocoaCard), show: show, wake: d.wake, later: d.later}, nil
+		return &cocoaChain{card: card.(cocoaCard), layer: l, wake: d.wake, later: d.later}, nil
 	})
 }
 
 // cocoaCard is a card that can draw on IOSurfaces.
 type cocoaCard interface {
 	device.Device
-	// NewShared returns a texture with the memory of an IOSurface.
-	NewShared(surface uintptr, w, h int) (device.Texture, error)
+	// NewShared returns a texture with the memory of an IOSurface, whose
+	// pixels are those of the format.
+	NewShared(f device.Format, surface uintptr, w, h int) (device.Texture, error)
 	// Scheduled waits until the driver has taken the frame over: from then
 	// on the screen waits for it before it shows an IOSurface that the frame
 	// draws on. After an error nobody may ever draw it, or, if that is
@@ -117,7 +119,9 @@ var (
 // from another layer, and it blocks when it has none.
 type cocoaChain struct {
 	card     cocoaCard
-	show     func(surface uintptr)
+	layer    render.Layer
+	wide     bool // see wideChain
+	bright   bool // the layer wants to show more than white
 	wake     func()
 	later    *later
 	pictures []*cocoaPicture
@@ -132,6 +136,7 @@ type cocoaPicture struct {
 	*darwin.Surface
 	texture device.Texture
 	size    image.Point
+	wide    bool
 	stale   stale.Area
 	shown   int // the chain's shows then
 }
@@ -146,6 +151,8 @@ const (
 	idleFrames = 120
 	// Nothing tells when the screen gives a picture back.
 	askAgain = time.Millisecond
+	// A screen that is hardly brighter than white isn't worth it.
+	leastHeadroom = 1.2
 	// A picture that the screen doesn't give back for so long is left to
 	// it, and the window gets a new one in its place.
 	tooLong = 100 * time.Millisecond
@@ -158,14 +165,14 @@ func (c *cocoaChain) Next(size image.Point) (picture, error) {
 		}
 		c.frames[0] = nil
 	}
-	if c.next != nil && c.next.size == size {
+	if c.next != nil && c.next.size == size && c.next.wide == c.wide {
 		return c.next, nil
 	}
 	c.next = nil
 	var free, oldest *cocoaPicture
 	c.pictures = slices.DeleteFunc(c.pictures, func(p *cocoaPicture) bool {
 		switch {
-		case p.size != size:
+		case p.size != size || p.wide != c.wide:
 			p.free() // the layer and the screen keep it while they show it
 			return true
 		case p == c.last:
@@ -208,16 +215,20 @@ func (c *cocoaChain) Next(size image.Point) (picture, error) {
 }
 
 func (c *cocoaChain) newPicture(size image.Point) (*cocoaPicture, error) {
-	s, err := darwin.NewSurface(size.X, size.Y)
+	create, format := darwin.NewSurface, device.BGRA8
+	if c.wide {
+		create, format = darwin.NewWideSurface, device.RGBA16F
+	}
+	s, err := create(size.X, size.Y)
 	if err != nil {
 		return nil, err
 	}
-	t, err := c.card.NewShared(s.Ref, size.X, size.Y)
+	t, err := c.card.NewShared(format, s.Ref, size.X, size.Y)
 	if err != nil {
 		s.Release()
 		return nil, err
 	}
-	return &cocoaPicture{Surface: s, texture: t, size: size, stale: stale.Whole(size), shown: c.shows}, nil
+	return &cocoaPicture{Surface: s, texture: t, size: size, wide: c.wide, stale: stale.Whole(size), shown: c.shows}, nil
 }
 
 func (p *cocoaPicture) free() {
@@ -242,7 +253,7 @@ func (c *cocoaChain) Show(p picture, t device.Ticket) error {
 		return err // the window keeps what it shows
 	}
 	x := p.(*cocoaPicture)
-	c.show(x.Ref)
+	c.layer.Show(x.Ref)
 	c.shows++
 	x.shown, x.stale = c.shows, x.stale[:0]
 	c.last, c.next = x, nil
@@ -251,7 +262,40 @@ func (c *cocoaChain) Show(p picture, t device.Ticket) error {
 	return nil
 }
 
+// Headroom is for wideChain. A screen that can be brighter than white mostly
+// isn't before something wants that, so the first call says that the layer does.
+func (c *cocoaChain) Headroom() float64 {
+	now, most := c.layer.Headroom()
+	if most == 0 {
+		return 0
+	}
+	if most = yuv.Headroom(most); most < leastHeadroom {
+		return 1
+	}
+	c.setBright(true)
+	if now = yuv.Headroom(now); now < leastHeadroom {
+		return 1
+	}
+	return now
+}
+
+func (c *cocoaChain) SetWide(wide bool) { c.wide = wide }
+
+// Encoding is for wideChain. The surfaces are marked as having the numbers of
+// sRGB that go on beyond white.
+func (*cocoaChain) Encoding() device.Encoding { return device.Encoding{} }
+
+func (c *cocoaChain) Rest() { c.setBright(false) }
+
+func (c *cocoaChain) setBright(on bool) {
+	if c.bright != on {
+		c.bright = on
+		c.layer.SetBright(on)
+	}
+}
+
 func (c *cocoaChain) Close() {
+	c.setBright(false)
 	for _, p := range c.pictures {
 		p.free()
 	}

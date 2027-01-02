@@ -67,6 +67,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/launcher: on Windows the count and progress bar come back when a hidden window is shown again or Explorer restarts.
 - sys/proc: on Windows an open Group keeps the head's process ID, so CTRL_BREAK can't reach another process.
 - net/dlna: All goes on correctly behind an entry without a usable ID, and Page.Next says where the next page starts.
+- text/vt, unicode/width (#830, Experimental): `Screen.SetAmbiguousWide` gives characters of East Asian Ambiguous width two cells, and `width.Ambiguous` says which they are.
 
 ### RadUI
 

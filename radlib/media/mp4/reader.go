@@ -126,6 +126,7 @@ type trackState struct {
 	maxSamples                         int // per track; zero means DefaultMaxSamples
 	bare                               int // samples of a fixed-size stsz, which no table backs
 	frame                              int // bytes of a sample of uncompressed sound, or 0
+	blockFrames, blockSize             int // of ADPCM, or 0
 	fileSize, maxPacket                int64
 }
 
@@ -520,6 +521,9 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, trackMeta, err
 	}
 	ts.codec = t.Codec
 	ts.frame = pcmFrame(t)
+	if sd := find(ss, "stsd"); sd != nil {
+		ts.blockFrames, ts.blockSize = qtBlocks(t, sd)
+	}
 	ts.fileSize, ts.maxPacket = rd.size, rd.maxSample
 	// A rate of 65536 Hz or more does not fit a sample entry of version 0.
 	// FFmpeg writes 0; the time base then is the rate.
@@ -685,6 +689,7 @@ func (ts *trackState) parseStbl(ss []child, limit, left int) error {
 	var fixed uint32
 	count := 0
 	group := 1
+	blocks := false // the table's samples are the frames of ADPCM blocks
 	if sz := find(ss, "stsz"); sz != nil {
 		r := bits{b: sz}
 		r.fullBox()
@@ -695,9 +700,13 @@ func (ts *trackState) parseStbl(ss []child, limit, left int) error {
 		if fixed > 0 && uint64(fixed) < uint64(ts.frame) {
 			fixed = uint32(ts.frame)
 		}
+		// Of QuickTime's ADPCM a block is a packet.
+		if fixed == 1 && ts.blockFrames > 0 && int64(ts.blockSize) <= ts.maxPacket {
+			blocks, group = true, ts.blockFrames
+		}
 		// A frame of uncompressed sound is a sample of the file. Many go
 		// into one packet, and the limits count the packets.
-		if ts.frame > 0 && int(fixed) == ts.frame && find(ss, "stss") == nil {
+		if !blocks && ts.frame > 0 && int(fixed) == ts.frame && find(ss, "stss") == nil {
 			group = int(max(min(int64(pcmGroup), ts.maxPacket/int64(ts.frame)), 1))
 		}
 		if count < 0 || count/group > ts.sampleCap() || count/group == ts.sampleCap() && count%group != 0 {
@@ -707,7 +716,10 @@ func (ts *trackState) parseStbl(ss []child, limit, left int) error {
 			// Not more packets than the file has bytes for, and no more
 			// frames.
 			most := int64(max(limit, 0)) * int64(group)
-			if group > 1 && ts.fileSize >= 0 {
+			switch {
+			case blocks && ts.fileSize >= 0:
+				most = min(most, (ts.fileSize/int64(ts.blockSize)+1)*int64(group))
+			case group > 1 && ts.fileSize >= 0:
 				most = min(most, ts.fileSize/int64(ts.frame))
 			}
 			count = int(min(int64(count), most))
@@ -850,6 +862,9 @@ func (ts *trackState) parseStbl(ss []child, limit, left int) error {
 					n = int(min(uint32(group), ru.per-k))
 					n = min(n, count-done)
 					s.size = fixed * uint32(n)
+					if blocks {
+						s.size = uint32(ts.blockSize)
+					}
 					s.dur = uint32(min(uint64(s.dur)+times.sum(n-1), math.MaxUint32))
 					offsets.sum(n - 1)
 					k += uint32(n - 1)

@@ -8,11 +8,11 @@ import "git.radon.win/radon/radgo/radlib/media/wav"
 
 Package wav reads and writes WAVE audio files (.wav).
 
-Reader decodes PCM of 8, 16, 24 and 32 bits, floating point of 32 and 64 bits, A\-law and mu\-law, with the plain and the extensible header, from RIFF files and from the 64\-bit forms RF64 and BW64 (EBU Tech 3306, ITU\-R BS.2088). Writer makes PCM and floating\-point files.
+Reader decodes PCM of 8, 16, 24 and 32 bits, floating point of 32 and 64 bits, A\-law and mu\-law (G.711), and IMA and Microsoft ADPCM, with the plain and the extensible header, from RIFF files and from the 64\-bit forms RF64 and BW64 (EBU Tech 3306, ITU\-R BS.2088). Writer makes PCM and floating\-point files.
 
 Both use the types of media/audio: a Reader is an audio.Decoder, so everything that takes an audio.Source can play or convert it. For tags and other metadata this package does nothing: it skips those chunks.
 
-NewTrackReader reads uncompressed sound, A\-law and mu\-law from a track of a Matroska, MP4, MOV or CAF file the same way.
+NewTrackReader reads uncompressed sound, A\-law, mu\-law and ADPCM from a track of a Matroska, MP4, MOV, CAF or AVI file the same way.
 
 ### Quick start
 
@@ -54,7 +54,15 @@ Programs that record into a pipe, or that stop before they finish the file, leav
 
 ### Not supported
 
-Compressed codecs other than A\-law and mu\-law (ADPCM, MP3 in WAVE), big\-endian RIFX files and Sony Wave64 files give an error that matches ErrUnsupported or ErrFormat.
+Other compressed codecs (MP3 in WAVE, and the ADPCM of telephones, G.721 to G.727), big\-endian RIFX files and Sony Wave64 files give an error that matches ErrUnsupported or ErrFormat.
+
+### ADPCM
+
+ADPCM stores 4 bits a sample in blocks that each decode alone; samples come as 16 bits. The last block of a file is decoded whole, so that a few frames of padding can follow the sound, as other decoders give it too. FFmpeg and this package round IMA ADPCM of WAVE files alike; SoX and libsndfile differ from both by a few units. QuickTime's "ima4" is decoded as they do, from the start of each block, which FFmpeg does a little differently.
+
+### Patents
+
+G.711 (A\-law and mu\-law) dates from 1972, and IMA and Microsoft ADPCM from the early 1990s: patents on them have run out. This is no legal advice.
 
 ### Status
 
@@ -231,7 +239,7 @@ NewReader reads no more than the header, and the Reader does not close r. It ret
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
 ```
 
-NewTrackReader returns a Reader for a track of uncompressed sound of a container opened with media/matroska, media/mp4 (MP4 and MOV) or media/caf: a track of codec media.CodecPCM, or of "alaw" or "ulaw", as MOV and CAF name A\-law and mu\-law. id is the Track.ID, or 0 for the first such track. SeekFrame works when d is a media.Seeker that can seek. The layout of the channels is d's Layout(), if it has such a method, as a caf.Reader has, and otherwise the usual one for their number.
+NewTrackReader returns a Reader for a track of uncompressed sound, G.711 or ADPCM of a container opened with media/matroska, media/mp4 (MP4 and MOV), media/caf or media/avi: a track of codec media.CodecPCM; of "alaw" or "ulaw", as MOV, CAF and AVI name A\-law and mu\-law; of "ima4", "ms\\x00\\x02" or "ms\\x00\\x11", as MOV and CAF name QuickTime's IMA, Microsoft's and IMA ADPCM; of "wave:0x0002" or "wave:0x0011", as AVI names the last two; or of "A\_MS/ACM" with one of these formats, as Matroska does. id is the Track.ID, or 0 for the first such track. SeekFrame works when d is a media.Seeker that can seek. The layout of the channels is d's Layout(), if it has such a method, as a caf.Reader has, and otherwise the usual one for their number.
 
 Samples that the container hides at the start (Track.CodecDelay) are left out: position 0 is the first one after them. A jump in the times of the packets stands for lost ones: it is reported as damage, and silence takes its place. Where a container rounds times, as Matroska does, a position after a seek is exact if the packets are all of one size, and otherwise right to the rounding. Length is Track.Duration, or \-1.
 
@@ -239,7 +247,7 @@ The Reader calls d.ReadPacket and drops the packets of other tracks; NewTrackRea
 
 It returns an error that matches ErrFormat when there is no such track or no packet in it, one that matches ErrUnsupported for a sample size that this package does not have, ErrTooLarge for more than MaxChannels channels, or the error of d.
 
-Experimental: new in 1.3.
+Experimental: new in 1.3, ADPCM new in 1.5.
 
 <a name="Reader.Format"></a>
 ### func (\*Reader) Format
@@ -248,7 +256,7 @@ Experimental: new in 1.3.
 func (d *Reader) Format() audio.Format
 ```
 
-Format describes the samples. BitsPerSample is the size a sample is stored in: 24 for a file that says it has 20 valid bits in 3 bytes. A\-law and mu\-law count as 16 bits, which holds them exactly.
+Format describes the samples. BitsPerSample is the size a sample is stored in: 24 for a file that says it has 20 valid bits in 3 bytes. A\-law, mu\-law and ADPCM count as 16 bits, which holds them exactly.
 
 <a name="Reader.Length"></a>
 ### func (\*Reader) Length

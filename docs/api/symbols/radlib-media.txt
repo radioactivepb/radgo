@@ -834,6 +834,20 @@ field Options.HLS *hls.Options
 field Options.Header http.Header
 field Options.Player *player.Options
 
+== radlib/media/speex (experimental)
+var ErrFormat = errors.New("speex: not a valid Speex stream")
+var ErrTooLarge = errs.Kind("speex: too large", media.ErrTooLarge)
+var ErrUnsupported = errs.Kind("speex: unsupported stream", media.ErrUnsupported)
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
+type Options struct
+field Options.NoEnhancement bool
+type Reader struct
+func (r *Reader) Format() audio.Format
+func (r *Reader) Length() int64
+func (r *Reader) ReadFloat32(dst []float32) (int, error)
+func (r *Reader) SeekFrame(frame int64) error
+
 == radlib/media/subtitle (experimental)
 const ASS Format
 const Bottom Align
@@ -1104,3 +1118,24 @@ func (e *Writer) WriteInt32(src []int32) error
 type WriterOptions struct
 field WriterOptions.Frames int64
 field WriterOptions.Large bool
+
+== radlib/media/wavpack (experimental)
+const MaxChannels = 256
+var ErrFormat = errors.New("wavpack: not a valid WavPack file")
+var ErrMD5
+var ErrTooLarge = errs.Kind("wavpack: too large", media.ErrTooLarge)
+var ErrUnsupported
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int) (*Reader, error)
+type Options struct
+field Options.CheckMD5 bool
+field Options.Correction io.Reader
+type Reader struct
+func (d *Reader) Decode(p []byte) (int, error)
+func (d *Reader) Format() audio.Format
+func (d *Reader) Length() int64
+func (d *Reader) Lossy() bool
+func (d *Reader) ReadFloat32(dst []float32) (int, error)
+func (d *Reader) ReadInt32(dst []int32) (int, error)
+func (d *Reader) Reset(bool)
+func (d *Reader) SeekFrame(frame int64) error

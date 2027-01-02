@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/media/ogg"
 ```
 
-Package ogg reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings.
+Package ogg reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings, and reads Speex ones.
 
 The page layer (Page, PageReader, PageWriter) works with any Ogg stream; Reader and Writer add packets, codec headers and timestamps on top and implement media.Demuxer and media.Muxer.
 
@@ -103,7 +103,7 @@ var (
 func Comments(t media.Track, commentHeader []byte) []string
 ```
 
-Comments returns the Vorbis comments (KEY=value) of an Opus or Vorbis track, parsed from commentHeader, the track's comment header packet (for Opus "OpusTags", for Vorbis the second header). It returns nil for other codecs or a header of the wrong kind.
+Comments returns the Vorbis comments (KEY=value) of an Opus, Vorbis or Speex track, parsed from commentHeader, the track's comment header packet (for Opus "OpusTags", for Vorbis and Speex the second header). It returns nil for other codecs or a header of the wrong kind.
 
 <a name="OpusPacketSamples"></a>
 ## func OpusPacketSamples

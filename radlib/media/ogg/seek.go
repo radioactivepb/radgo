@@ -104,6 +104,7 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	if s.codec == media.CodecOpus {
 		target += s.preSkip
 	}
+	target -= s.speexAhead
 	if s.codec == media.CodecTheora && s.flacBlock > 0 {
 		if target < 0 {
 			target -= s.flacBlock - 1 // to round down

@@ -14,10 +14,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## 1.4.0 (2027-01-01)
 ## Unreleased (1.5.0)
 
-See the [release notes](release/v1.4.0-notes.md).
+### RadLib
 
 - video/theora (new, Experimental): decodes Theora, with the same samples as libtheora.
 - video/mjpeg (new, Experimental): decodes Motion JPEG, interlaced and QuickTime's A and B kinds too, with the same samples as FFmpeg.
@@ -25,6 +24,10 @@ See the [release notes](release/v1.4.0-notes.md).
 - media (Experimental): CodecMJPEG, CodecTeletext, CodecCEA608 and CodecCEA708. media/avi, media/mp4 and media/matroska name Motion JPEG in all its usual forms. media/mp4 names caption tracks "eia_608" and "eia_708", where it gave "c608" and "c708".
 - media/mp4: tracks that an edit list starts late are no longer played early: Reader gives their packets, chapters and Seek the later times. Reader.Duration (Experimental) counts the delay.
 - media/ogg: Seek in Theora lands on a key frame, no longer between two.
+- media/wavpack (new, Experimental): decodes WavPack, lossless and hybrid, with its correction file, also from Matroska tracks.
+- media/speex (new, Experimental): decodes Speex, from .spx and FLV files.
+- media/wav: reads IMA, Microsoft and QuickTime ADPCM, also for the tracks of AIFF, CAF, MOV, AVI and Matroska files. media/mp4 reads Microsoft ADPCM in packets of one byte right.
+- media/ogg reads and times Speex streams. media/player plays WavPack, Speex, ADPCM and G.711.
 - media/dash (new, Experimental): plays MPEG-DASH streams, static and live, in MP4 and WebM, and changes the picture's size by the measured speed.
 - media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
 - media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
@@ -34,12 +37,16 @@ See the [release notes](release/v1.4.0-notes.md).
 - sys/launcher: on Windows the count and progress bar come back when a hidden window is shown again or Explorer restarts.
 - sys/proc: on Windows an open Group keeps the head's process ID, so CTRL_BREAK can't reach another process.
 
+### RadUI
 
 - widget (Experimental): Checkbox.SetState and State show a partly checked box. Dropdown.Placeholder shows while nothing is chosen. Drawing shows what a function paints.
 - widget/icon (Experimental): 31 new icons, such as Cut, Paste, Save and Print.
 - widget/videoview: without a graphics card a picture is drawn straight into the window.
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
 
+## 1.4.0 (2027-01-01)
+
+See the [release notes](release/v1.4.0-notes.md).
 
 ### RadLib
 

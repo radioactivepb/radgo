@@ -129,7 +129,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`media/ac3`](../media/ac3) | decodes AC-3 (Dolby Digital) and E-AC-3 (Dolby Digital Plus), the sound of DVDs, Blu-ray discs, digital television and many videos, from .ac3, .eac3, .mp4 and .mov files and from tracks of video files. |
 | [`media/aiff`](../media/aiff) | reads AIFF and AIFF-C audio files (.aif, .aiff, .aifc), the format of Apple's computers that is like WAVE with the bytes the other way round. |
 | [`media/alac`](../media/alac) | decodes Apple Lossless (ALAC): .m4a and .caf files, and tracks of MP4, QuickTime, Matroska and Core Audio Format files. |
-| [`media/audio`](../media/audio) | holds what the audio decoders (media/aac, media/ac3, media/aiff, media/alac, media/wav, media/flac, media/mp3, media/opus, media/vorbis) share: the description of a stream, the channel layout, and the small interfaces that decoders, filters and playback use to pass samples along. |
+| [`media/audio`](../media/audio) | holds what the audio decoders (media/aac, media/ac3, media/aiff, media/alac, media/wav, media/flac, media/mp3, media/opus, media/speex, media/vorbis, media/wavpack) share: the description of a stream, the channel layout, and the small interfaces that decoders, filters and playback use to pass samples along. |
 | [`media/audio/dsp`](../media/audio/dsp) | has the filters between an audio decoder and what takes its samples: a sample rate converter, a channel mapper, a gain with a limiter, a tempo changer and a mixer. |
 | [`media/avi`](../media/avi) | reads AVI files (RIFF, with the OpenDML extension that lets them pass 2 GB). |
 | [`media/caf`](../media/caf) | reads Core Audio Format files (.caf), Apple's container for sound, with one audio track: linear PCM, AAC, Apple Lossless, Opus, MP3 and FLAC. |
@@ -143,14 +143,16 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`media/mp4`](../media/mp4) | reads and writes MP4 files (ISO/IEC 14496-12 ISOBMFF and 14496-14), including QuickTime .mov files and fragmented MP4 as used by DASH, HLS and Media Source Extensions. |
 | [`media/mpegps`](../media/mpegps) | reads MPEG program streams (ISO/IEC 11172-1 and 13818-1): .mpg and .mpeg files, Video CDs and the .vob files of DVDs. |
 | [`media/mpegts`](../media/mpegts) | reads MPEG transport streams (ISO/IEC 13818-1): .ts files, the .m2ts and .mts files of cameras and Blu-ray discs, broadcast recordings and the segments of HTTP live streams. |
-| [`media/ogg`](../media/ogg) | reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings. |
+| [`media/ogg`](../media/ogg) | reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC, Theora and (reading only) Speex mappings. |
 | [`media/opus`](../media/opus) | decodes Opus audio (RFC 6716 with the changes of RFC 8251) from .opus files, from tracks of WebM, Matroska and MP4 files, and from single packets of a network. |
 | [`media/player`](../media/player) | plays video and sound files: it reads the container, decodes picture and sound, plays the sound and says which picture belongs to it. |
 | [`media/player/remote`](../media/player/remote) | opens a video or sound on a web server for media/player: a file, or a stream of the HTTP Live Streaming (.m3u8) or MPEG-DASH (.mpd) kind. |
+| [`media/speex`](../media/speex) | decodes Speex speech: .spx files and the Speex tracks of FLV files, narrowband, wideband and ultra-wideband. |
 | [`media/subtitle`](../media/subtitle) | reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as tracks of video files, and the captions and teletext of television. |
 | [`media/tags`](../media/tags) | reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art. |
 | [`media/vorbis`](../media/vorbis) | decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files. |
 | [`media/wav`](../media/wav) | reads and writes WAVE audio files (.wav), and plays the uncompressed sound of Matroska, MP4, MOV and CAF files. |
+| [`media/wavpack`](../media/wavpack) | decodes WavPack (.wv) sound: lossless, hybrid and with a correction file, from files and Matroska tracks. |
 | [`net/airplay`](../net/airplay) | plays sound on AirPlay 2 speakers: HomePods, Apple TVs, Macs and other makers' speakers, one or several at once and in step. |
 | [`net/altsvc`](../net/altsvc) | parses the Alt-Svc header field (RFC 7838) and keeps the alternative services a client has learned, such as an HTTP/3 endpoint for an origin first reached over HTTP/1.1 or HTTP/2. |
 | [`net/bloburl`](../net/bloburl) | is a blob URL store (W3C File API 8): it mints "blob:<origin>/<uuid>" URLs for in-memory or file-backed data, resolves them, and revokes them. |

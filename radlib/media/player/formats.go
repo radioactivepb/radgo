@@ -17,8 +17,10 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/flac"
 	"git.radon.win/radon/radgo/radlib/media/mp3"
 	"git.radon.win/radon/radgo/radlib/media/opus"
+	"git.radon.win/radon/radgo/radlib/media/speex"
 	"git.radon.win/radon/radgo/radlib/media/vorbis"
 	"git.radon.win/radon/radgo/radlib/media/wav"
+	"git.radon.win/radon/radgo/radlib/media/wavpack"
 )
 
 // This file has all that depends on the formats: a new container or codec is
@@ -62,6 +64,8 @@ func openSoundFile(head []byte, r io.Reader) (audio.Decoder, error) {
 		return decoder(wav.NewReader(r, nil))
 	case has(0, "FORM"):
 		return decoder(aiff.NewReader(r, nil))
+	case has(0, "wvpk"):
+		return decoder(wavpack.NewReader(r, nil))
 	case has(0, "OggS"):
 		// The first page names the codec.
 		for _, c := range []struct {
@@ -71,6 +75,7 @@ func openSoundFile(head []byte, r io.Reader) (audio.Decoder, error) {
 			{"OpusHead", func() (audio.Decoder, error) { return decoder(opus.NewReader(r, nil)) }},
 			{"\x01vorbis", func() (audio.Decoder, error) { return decoder(vorbis.NewReader(r, nil)) }},
 			{"\x7fFLAC", func() (audio.Decoder, error) { return decoder(flac.NewReader(r, nil)) }},
+			{"Speex   ", func() (audio.Decoder, error) { return decoder(speex.NewReader(r, nil)) }},
 		} {
 			if has(28, c.mark) {
 				return c.open()
@@ -117,7 +122,27 @@ var soundTracks = map[string]func(d media.Demuxer, id int) (audio.Decoder, error
 	media.CodecAAC:  func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(aac.NewTrackReader(d, id, nil)) },
 	media.CodecAC3:  func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(ac3.NewTrackReader(d, id, nil)) },
 	media.CodecEAC3: func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(ac3.NewTrackReader(d, id, nil)) },
-	media.CodecPCM:  func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(wav.NewTrackReader(d, id, nil)) },
+	media.CodecPCM:  waveTrack,
+	// G.711 and ADPCM, by the names the containers give them.
+	"alaw":        waveTrack,
+	"ulaw":        waveTrack,
+	"ima4":        waveTrack,
+	"ms\x00\x02":  waveTrack,
+	"ms\x00\x11":  waveTrack,
+	"wave:0x0002": waveTrack,
+	"wave:0x0011": waveTrack,
+	"A_MS/ACM":    waveTrack,
+	"speex": func(d media.Demuxer, id int) (audio.Decoder, error) {
+		return decoder(speex.NewTrackReader(d, id, nil))
+	},
+	"A_WAVPACK4": func(d media.Demuxer, id int) (audio.Decoder, error) {
+		return decoder(wavpack.NewTrackReader(d, id))
+	},
+}
+
+// waveTrack opens a track of sound that media/wav reads.
+func waveTrack(d media.Demuxer, id int) (audio.Decoder, error) {
+	return decoder(wav.NewTrackReader(d, id, nil))
 }
 
 // mpegTrack opens a track of any layer of MPEG audio.

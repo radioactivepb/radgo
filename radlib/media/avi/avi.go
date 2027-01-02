@@ -3,7 +3,8 @@
 //
 // Reader implements media.Demuxer and media.Seeker. It gives H.264 and H.265
 // as MP4 and Matroska readers do, with lengths before the NAL units and an
-// avcC or hvcC record, and splits MPEG audio and AC-3 into their frames.
+// avcC or hvcC record, and splits MPEG audio and AC-3 into their frames, and
+// ADPCM into its blocks.
 // Seeking uses the file's index, or without one reads through the file once
 // to make it.
 //
@@ -30,6 +31,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/internal/adpcm"
 	"git.radon.win/radon/radgo/radlib/media/internal/annexb"
 	"git.radon.win/radon/radgo/radlib/media/internal/frames"
 	"git.radon.win/radon/radgo/radlib/media/internal/seekat"
@@ -69,6 +71,7 @@ const (
 	kindHEVC
 	kindMPEG // MPEG audio
 	kindAC3
+	kindADPCM
 	kindSkip // not listed as a track
 )
 
@@ -82,6 +85,8 @@ type stream struct {
 	sampleSize  uint32 // bytes of a unit, or 0: a chunk is a unit
 	blockAlign  uint32
 	avgBytes    uint32
+	// Frames of a whole block of ADPCM.
+	blockSamples int
 
 	// The index of the stream's chunks, by offset.
 	index []entry
@@ -486,6 +491,18 @@ func audioFormat(s *stream, t *media.Track, f []byte) {
 		t.Codec, s.kind = media.CodecAC3, kindAC3
 	case 0x2001:
 		t.Codec = media.CodecDTS
+	case 0x0002, 0x0011:
+		// ADPCM: a packet is a block, and decodes alone.
+		t.Codec = fmt.Sprintf("wave:0x%04x", tag)
+		t.CodecPrivate = slices.Clone(extra)
+		kind := adpcm.IMA
+		if tag == 2 {
+			kind = adpcm.MS
+		}
+		align := int(s.blockAlign)
+		if d, err := adpcm.New(kind, t.Channels, align, extra); err == nil && align > 0 && t.SampleRate > 0 {
+			s.kind, s.blockSamples = kindADPCM, d.Frames(align)
+		}
 	case 0x0161:
 		t.Codec = "wmav2"
 		t.CodecPrivate = slices.Clone(extra)
@@ -494,7 +511,7 @@ func audioFormat(s *stream, t *media.Track, f []byte) {
 		t.CodecPrivate = slices.Clone(extra)
 	}
 	// Split streams count samples; their times are exact in the rate.
-	if (s.kind == kindMPEG || s.kind == kindAC3) && t.SampleRate > 0 {
+	if (s.kind == kindMPEG || s.kind == kindAC3 || s.kind == kindADPCM) && t.SampleRate > 0 {
 		t.Timescale = int64(t.SampleRate)
 	}
 }
@@ -658,6 +675,9 @@ func (rd *Reader) step() error {
 	case kindAC3:
 		rd.sounds(s, frames.AC3, p)
 		return nil
+	case kindADPCM:
+		rd.sounds(s, s.block, p)
+		return nil
 	case kindAVC, kindHEVC:
 		out, key := s.annex.Convert(data)
 		p.Data, p.Key = out, key
@@ -697,7 +717,16 @@ func keyPicture(codec string, d []byte) bool {
 	return false
 }
 
-// sounds cuts a chunk of MPEG audio or AC-3 into its frames.
+// block is the frames.Parser of a stream of ADPCM: its blocks have one size.
+func (s *stream) block(b []byte) (f frames.Frame, more, ok bool) {
+	if len(b) < int(s.blockAlign) {
+		return f, true, false
+	}
+	// Rate 0 says that Samples count in the track's time base.
+	return frames.Frame{Size: int(s.blockAlign), Samples: s.blockSamples}, false, true
+}
+
+// sounds cuts a chunk of MPEG audio, AC-3 or ADPCM into its frames.
 func (rd *Reader) sounds(s *stream, parse frames.Parser, chunk media.Packet) {
 	t := &rd.tracks[s.track]
 	if !s.synced {

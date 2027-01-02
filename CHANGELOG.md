@@ -14,6 +14,19 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 1.4.1 (2027-01-02)
+
+See the [release notes](release/v1.4.1-notes.md).
+
+### RadLib
+
+- video/av1, video/vp9, video/mpeg2, video/mpeg4: pictures that a damaged packet shows before its fault come out with the error. They piled up in memory. An AV1 or VP9 frame no longer ends while it is still being read.
+- video/mpeg2: a packet with more than 4 pictures that together exceed 64 million pixels is refused.
+- video/decode: H.264 and H.265 slices without data or with a quantizer out of range are refused before they reach the graphics driver.
+- media/player, media/matroska: what is read ahead stays under 48 MB also for files with millions of empty packets.
+- media/subtitle, media/hls: subtitles and HLS playlists made to fill the memory no longer do. Cues whose times run backwards are put in order at once.
+- net/mdns: Browse asks at most once a second, whatever lifetimes the answers have.
+
 ## 1.4.0 (2027-01-01)
 
 See the [release notes](release/v1.4.0-notes.md).

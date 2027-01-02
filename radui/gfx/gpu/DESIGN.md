@@ -331,6 +331,21 @@ pictures are *wide*: floats of 16 bits. `hdr.go` decides when.
   usual picture, and no longer once the film is over (`wideChain.Rest`). The
   headroom is what the window's `NSScreen` says; it changes with the brightness
   that the user sets. The system maps no tones (`CAToneMapModeNever`).
+- **On Windows** (`windowshdr.go`) only swap chains of the flip model have more
+  than white, and GDI can never draw again on a window that has had one. So that
+  chain is on a layer over the window (`d3d11.Layer`, DirectComposition), and
+  the window below keeps its own. Windows lets only the window's own process
+  make the layer, and the chain belongs in the helper: a handle of the layer's
+  surface goes there. The layer is opaque, as what is below it is an old frame.
+  So a translucent window has no HDR. It comes once it has a picture, and goes
+  once the window below has the next frame, for which the window's thread waits,
+  0.1 s at most. The numbers are light with the primaries of sRGB (scRGB), in
+  which 1 is 80 cd/m². What the screen takes for white is the user's choice
+  ("SDR content brightness"), and white in `Encode` is that, so the window stays
+  as bright as the others. Windows tells nobody when it changes, so as long as
+  there is a film another goroutine asks once a second (`lightNews`). Windows
+  reads the numbers of usual windows with the curve of sRGB. Direct3D 12 has no
+  HDR.
 - **Changing** happens between two frames. The window shows the last picture
   until the first one of the other kind is there, and that one is drawn whole.
   The programs for targets of floats are made in the background before. Between

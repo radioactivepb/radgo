@@ -69,8 +69,8 @@ func (r *bitReader) consumed() int { return 8*r.at + r.over - int(r.n) }
 // earned ends the work if n things were read, which can take no bits at all,
 // that are more than the bits before them can pay for. Without a limit of that
 // kind a few bytes make a gigabyte. Up to free of them cost nothing.
-func (r *bitReader) earned(n, free int, what string) {
-	if n-free > r.consumed() {
+func (r *bitReader) earned(n, free int64, what string) {
+	if n-free > int64(r.consumed()) {
 		tooLarge("%d %s in %d bits", n, what, r.consumed())
 	}
 }

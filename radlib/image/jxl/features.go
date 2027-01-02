@@ -38,7 +38,7 @@ func (fr *frame) readPatches(r *bitReader) {
 	if refs > 1024+pixels/4 {
 		fail("number of patches")
 	}
-	area := 0
+	area := int64(0) // on 32-bit systems an int is too small
 	usesExtra := false
 	for range refs {
 		r.check()
@@ -58,9 +58,9 @@ func (fr *frame) readPatches(r *bitReader) {
 		if count > 4*(1024+pixels/4)-len(fr.patches) {
 			fail("number of patches")
 		}
-		r.earned((len(fr.patches)+count)*(1+len(h.extra)), 1<<16, "modes of patches")
+		r.earned(int64(len(fr.patches)+count)*int64(1+len(h.extra)), 1<<16, "modes of patches")
 		// Glyphs of a text may touch, but not cover a page many times.
-		if area += count * p.w * p.h; area > 16*pixels+1<<20 {
+		if area += int64(count) * int64(p.w) * int64(p.h); area > 16*int64(pixels)+1<<20 {
 			tooLarge("patches of %d pixels", area)
 		}
 		for i := range count {
@@ -312,7 +312,7 @@ func (fr *frame) readSplines(r *bitReader) {
 	if count > most {
 		fail("number of splines")
 	}
-	r.earned(count, 1<<12, "splines")
+	r.earned(int64(count), 1<<12, "splines")
 	total := count
 	place := func(v int64) int32 {
 		if v >= splineReach || v <= -splineReach {

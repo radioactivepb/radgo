@@ -261,9 +261,9 @@ func (p *planes) decode(r *bitReader, stream, limit int, global *tree) {
 	if len(p.channels) == 0 {
 		return
 	}
-	samples, given := 0, len(p.channels)
+	samples, given := int64(0), len(p.channels)
 	for i := range p.channels {
-		samples += p.channels[i].w * p.channels[i].h
+		samples += int64(p.channels[i].w) * int64(p.channels[i].h)
 	}
 	own := !r.bool()
 	p.weights = readWeightHeader(r)
@@ -277,7 +277,7 @@ func (p *planes) decode(r *bitReader, stream, limit int, global *tree) {
 	}
 	p.validate(limit)
 
-	width, used, all := 0, 0, 0
+	width, used, all := 0, 0, int64(0)
 	for i := range p.channels {
 		c := &p.channels[i]
 		if i >= p.meta && (c.w > limit || c.h > limit) {
@@ -286,7 +286,7 @@ func (p *planes) decode(r *bitReader, stream, limit int, global *tree) {
 		if c.w > 0 && c.h > 0 {
 			width = max(width, c.w)
 			used++
-			all += c.w * c.h
+			all += int64(c.w) * int64(c.h)
 		}
 	}
 	if used == 0 {
@@ -297,7 +297,7 @@ func (p *planes) decode(r *bitReader, stream, limit int, global *tree) {
 	}
 	// Palettes can be larger than what they are for. Most are those of the
 	// whole frame.
-	slack := 1 << 14
+	slack := int64(1 << 14)
 	if stream == 0 {
 		slack = 1 << 18
 	}
@@ -306,7 +306,7 @@ func (p *planes) decode(r *bitReader, stream, limit int, global *tree) {
 	}
 	t := global
 	if own {
-		t = readTree(r, min(maxTree, 1024+all), int64(all))
+		t = readTree(r, int(min(maxTree, 1024+all)), all)
 	} else if t == nil {
 		fail("no tree")
 	}
@@ -393,9 +393,9 @@ func (d *planeReader) channel(index int) {
 	clear(d.props[:])
 	zero := make([]int32, c.w)
 	props := &d.props
-	steps := 0
+	steps := int64(0)
 	for y := range c.h {
-		if steps > maxSteps*y*c.w+1<<16 {
+		if steps > maxSteps*int64(y)*int64(c.w)+1<<16 {
 			tooLarge("a tree that is too deep")
 		}
 		row := c.row(y)

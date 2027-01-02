@@ -560,6 +560,23 @@ func TestHostile(t *testing.T) {
 			w.sections(all...)
 			return w.b
 		}},
+		// The area is 2^32.
+		{name: "large patches", max: 50, want: ErrTooLarge, file: func() []byte {
+			const count = 1 << 16
+			w := header(600, 600, 0)
+			w.frame(fh{kind: frameReference, before: true, shift: 3})
+			w.sections(zeros())
+			w.frame(fh{flags: flagPatches, last: true, shift: 3})
+			s := &bw{}
+			s.code(1, 0, 255, 0, 0, 0, 0, count-1, 0, 0)
+			s.state()
+			s.extra(255)
+			s.extra(255)
+			s.extra(count - 1)
+			s.plain()
+			w.sections(s.b)
+			return w.b
+		}},
 		{name: "patches with many channels", max: 200, want: ErrTooLarge, file: func() []byte {
 			const extra, count = 1000, 10000
 			w := header(100, 100, extra)

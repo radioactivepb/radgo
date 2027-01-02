@@ -336,8 +336,10 @@ One line for each public package: what it does, and where it exists when that is
 - `radlib/video` (experimental): Package video has the frames that video decoders give out, and draws them.
 - `radlib/video/av1`: Package av1 is a pure-Go AV1 video decoder.
 - `radlib/video/decode` (experimental): Package decode decodes video with the decoder that comes with the system: VideoToolbox on macOS, Media Foundation on Windows, Vulkan Video on Linux.
+- `radlib/video/mjpeg` (experimental): Package mjpeg decodes Motion JPEG video in pure Go: each packet is a JPEG image of its own.
 - `radlib/video/mpeg2` (experimental): Package mpeg2 decodes MPEG-2 and MPEG-1 video, as on DVDs, in recordings of television and in older files.
 - `radlib/video/mpeg4` (experimental): Package mpeg4 decodes MPEG-4 Part 2 video, which DivX and Xvid write: most AVI files of the 2000s, and MP4 files from before H.264.
+- `radlib/video/theora` (experimental): Package theora decodes Theora video, the free format of Xiph.Org that came before VP8: .ogv files, and Theora tracks of Matroska files.
 - `radlib/video/vp8` (experimental): Package vp8 decodes VP8 video, as in older WebM files and video calls.
 - `radlib/video/vp9` (experimental): Package vp9 decodes VP9 video: all four profiles, with 8, 10 and 12 bits and every kind of chroma subsampling.
 

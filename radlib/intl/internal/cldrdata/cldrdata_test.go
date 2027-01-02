@@ -21,7 +21,8 @@ func testStore(t *testing.T, lines string) *Store {
 	zw := gzip.NewWriter(&b)
 	zw.Write([]byte(lines))
 	zw.Close()
-	return New(b.Bytes())
+	gz := b.Bytes()
+	return New(&gz)
 }
 
 func TestStore(t *testing.T) {
@@ -138,7 +139,7 @@ func TestPack(t *testing.T) {
 	if !ok || len(members) < 5 {
 		t.Fatalf("%d members, %v", len(members), ok)
 	}
-	plain, packed := testStore(t, lines.String()), New(gz)
+	plain, packed := testStore(t, lines.String()), New(&gz)
 	plain.load()
 	if v, ok := packed.Get("qaa-DE", "key.root"); !ok || v != "root" {
 		t.Errorf("Get(qaa-DE, key.root) = %q, %v", v, ok)
@@ -173,7 +174,7 @@ func TestPack(t *testing.T) {
 	if gz, err = Pack("und\tk\tv\n"); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := New(gz).Get("en", "k"); v != "v" {
+	if v, _ := New(&gz).Get("en", "k"); v != "v" {
 		t.Errorf("Get from a small file = %q", v)
 	}
 }
@@ -188,7 +189,7 @@ func TestConcurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(gz)
+	s := New(&gz)
 	var wg sync.WaitGroup
 	for g := range 4 {
 		wg.Add(1)

@@ -27,7 +27,10 @@ import (
 // that a program unpacks only the languages it asks for: all of them take
 // tens of milliseconds and megabytes.
 type Store struct {
-	gz []byte
+	// gz points to the variable with the file, so that the compiler makes
+	// the Store and nothing at the program's start refers to the file: the
+	// linker leaves out one that the program can't ask for.
+	gz *[]byte
 	// gated is set by NewService: Resolve picks only locales in icu,
 	// the locales V8 makes available to svc.
 	gated bool
@@ -110,15 +113,15 @@ func (m *member) unpack() {
 // "∅∅∅"): lookups stop there instead of inheriting from the parent.
 const None = "∅∅∅"
 
-// New returns a Store over gzipped data. Resolve may pick any locale in
+// New returns a Store over the gzipped data in a variable. Resolve may pick any locale in
 // it; stores whose constructors resolve locales use NewService instead.
-func New(gz []byte) *Store { return &Store{gz: gz} }
+func New(gz *[]byte) *Store { return &Store{gz: gz} }
 
 // NewService returns a Store over gzipped data whose Resolve picks only
 // locales that V8 makes available to the service svc (see Service), so
 // that a locale ICU does not ship, or one without the service's ICU data,
 // falls back as it does in Intl.
-func NewService(gz []byte, svc Service) *Store {
+func NewService(gz *[]byte, svc Service) *Store {
 	return &Store{gz: gz, gated: true, svc: svc}
 }
 
@@ -185,9 +188,9 @@ func index(gz []byte) (members []*member, locs [][]string, ok bool) {
 func (s *Store) load() {
 	s.once.Do(func() {
 		s.m = map[string]*values{}
-		members, locs, ok := index(s.gz)
+		members, locs, ok := index(*s.gz)
 		if !ok {
-			all := &member{gz: s.gz}
+			all := &member{gz: *s.gz}
 			all.unpack()
 			members, locs = []*member{all}, [][]string{slices.Collect(maps.Keys(all.text))}
 		}

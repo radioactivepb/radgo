@@ -39,6 +39,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/internal/intlplain"
 	"git.radon.win/radon/radgo/radlib/intl/internal/cldrdata"
 	"git.radon.win/radon/radgo/radlib/intl/internal/icuhook"
 	"git.radon.win/radon/radgo/radlib/intl/locale"
@@ -60,10 +61,10 @@ var unitsGz []byte
 var supplementalGz []byte
 
 var (
-	numbersData  = cldrdata.NewService(numbersGz, cldrdata.NumberElements)
-	currencyData = cldrdata.New(currenciesGz)
-	unitData     = cldrdata.New(unitsGz)
-	suppData     = cldrdata.New(supplementalGz)
+	numbersData  = cldrdata.NewService(&numbersGz, cldrdata.NumberElements)
+	currencyData = cldrdata.New(&currenciesGz)
+	unitData     = cldrdata.New(&unitsGz)
+	suppData     = cldrdata.New(&supplementalGz)
 )
 
 // Part is one piece of formatted output, typed as in ECMA-402
@@ -78,6 +79,7 @@ type Part struct {
 // Formatter formats numbers with fixed options. It is safe for
 // concurrent use.
 type Formatter struct {
+	names  *names // nil without currencies and units
 	r      Resolved
 	rt     roundingType
 	mode   RoundingMode
@@ -128,28 +130,42 @@ func isNumberingSystem(nu string) bool {
 // keyword selects the numbering system unless Options.NumberingSystem is
 // set.
 func New(tag string, o Options) (*Formatter, error) {
-	return newFormatter(tag, o, false)
+	return newFormatter(tag, o, false, &names{currencyData, unitData})
+}
+
+// names are the tables that only currencies and units need. Only what may
+// format those refers to them, so that the linker can leave them out (see
+// internal/intlplain).
+type names struct {
+	currency, unit *cldrdata.Store
 }
 
 func init() {
 	icuhook.NewNumber = func(tag string, opts any) (any, error) {
-		return newFormatter(tag, opts.(Options), true)
+		return newFormatter(tag, opts.(Options), true, nil)
+	}
+	intlplain.Number = func(tag string, opts any) (any, error) {
+		return newFormatter(tag, opts.(Options), false, nil)
 	}
 }
 
 // newFormatter is New; with icu set, it resolves tag as ICU's
 // NumberFormat does for a locale it was given, without Intl.NumberFormat's
 // fallback to en-US: a locale ICU ships without NumberElements (lag, za)
-// formats with root's number data and keeps its -u- keywords.
-func newFormatter(tag string, o Options, icu bool) (*Formatter, error) {
+// formats with root's number data and keeps its -u- keywords. n may be nil
+// for a style that is neither currency nor unit.
+func newFormatter(tag string, o Options, icu bool, n *names) (*Formatter, error) {
 	t, err := locale.Parse(tag)
 	if err != nil {
 		return nil, err
 	}
-	f := &Formatter{}
+	f := &Formatter{names: n}
 	f.rt, f.mode, err = f.r.resolve(&o, CurrencyDigits)
 	if err != nil {
 		return nil, err
+	}
+	if n == nil && (f.r.Style == "currency" || f.r.Style == "unit") {
+		return nil, optErr("style", f.r.Style)
 	}
 	if icu {
 		f.loc = numbersData.ResolveAny(t)
@@ -231,9 +247,9 @@ func newFormatter(tag string, o Options, icu bool) (*Formatter, error) {
 		// currency-specific format (EUR in en-150) replaces the pattern
 		// and separators for every currency display and sign; without
 		// one for this currency, the locale's default currency's applies.
-		if pat, dec, grp, ok := specialFormat(f.loc, f.code); ok {
+		if pat, dec, grp, ok := specialFormat(f.names.currency, f.loc, f.code); ok {
 			f.holder, f.sym["decimal"], f.sym["group"] = parsePattern(pat), dec, grp
-		} else if pat, dec, grp, ok := specialFormat(f.loc, defaultCurrency(t)); ok {
+		} else if pat, dec, grp, ok := specialFormat(f.names.currency, f.loc, defaultCurrency(t)); ok {
 			f.holder, f.sym["decimal"], f.sym["group"] = parsePattern(pat), dec, grp
 		}
 		switch f.r.CurrencyDisplay {
@@ -306,15 +322,15 @@ func newFormatter(tag string, o Options, icu bool) (*Formatter, error) {
 	return f, nil
 }
 
-func specialFormat(loc, code string) (pat, dec, grp string, ok bool) {
+func specialFormat(data *cldrdata.Store, loc, code string) (pat, dec, grp string, ok bool) {
 	if code == "" {
 		return
 	}
-	if pat, ok = currencyData.Get(loc, code+".pat"); !ok {
+	if pat, ok = data.Get(loc, code+".pat"); !ok {
 		return
 	}
-	dec, _ = currencyData.Get(loc, code+".dec")
-	grp, _ = currencyData.Get(loc, code+".grp")
+	dec, _ = data.Get(loc, code+".dec")
+	grp, _ = data.Get(loc, code+".grp")
 	return pat, dec, grp, true
 }
 
@@ -349,7 +365,7 @@ func (f *Formatter) nuPrefix(kind, prefix string) map[string]string {
 
 func (f *Formatter) curGet(keys ...string) string {
 	for _, k := range keys {
-		if v, ok := currencyData.Get(f.loc, f.code+k); ok {
+		if v, ok := f.names.currency.Get(f.loc, f.code+k); ok {
 			return v
 		}
 	}
@@ -968,10 +984,10 @@ func (f *Formatter) wrap(pat string, p0, p1 []Part, typ string) []Part {
 }
 
 func (f *Formatter) unitGet(width, unit, count string) string {
-	if v, ok := unitData.Get(f.loc, width+"."+unit+"."+count); ok {
+	if v, ok := f.names.unit.Get(f.loc, width+"."+unit+"."+count); ok {
 		return v
 	}
-	v, _ := unitData.Get(f.loc, width+"."+unit+".other")
+	v, _ := f.names.unit.Get(f.loc, width+"."+unit+".other")
 	return v
 }
 
@@ -991,12 +1007,12 @@ func (f *Formatter) unitPattern(cat plural.Category) string {
 	if np == "" {
 		np = "{0} " + num
 	}
-	if per, ok := unitData.Get(f.loc, width+"."+den+".per"); ok {
+	if per, ok := f.names.unit.Get(f.loc, width+"."+den+".per"); ok {
 		return strings.Replace(per, "{0}", np, 1)
 	}
 	dp := f.unitGet(width, den, "one")
 	dp = strings.TrimSpace(strings.Replace(dp, "{0}", "", 1))
-	comp, _ := unitData.Get(f.loc, width+".per")
+	comp, _ := f.names.unit.Get(f.loc, width+".per")
 	if comp == "" {
 		comp = "{0}/{1}"
 	}

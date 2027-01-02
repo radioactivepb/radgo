@@ -617,9 +617,9 @@ func messageFormatter(tag string) *message.Formatter {
 	if f := msgFmts[tag]; f != nil {
 		return f
 	}
-	f, err := message.New(tag, message.Options{})
+	f, err := plainMessage(tag, message.Options{})
 	if err != nil {
-		if f, err = message.New("en", message.Options{}); err != nil {
+		if f, err = plainMessage("en", message.Options{}); err != nil {
 			panic("widget: no en message formatter: " + err.Error())
 		}
 	}

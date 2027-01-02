@@ -129,9 +129,9 @@ func (d *DatePicker) Text() string {
 		style = "medium"
 	}
 	if k := tag + " " + style; d.fmtr == nil || d.fmtK != k {
-		f, err := datetime.New(tag, datetime.Options{DateStyle: style, TimeZone: "UTC"})
+		f, err := plainDate(tag, datetime.Options{DateStyle: style, TimeZone: "UTC"})
 		if err != nil {
-			f, _ = datetime.New("en", datetime.Options{DateStyle: "medium", TimeZone: "UTC"})
+			f, _ = plainDate("en", datetime.Options{DateStyle: "medium", TimeZone: "UTC"})
 		}
 		d.fmtr, d.fmtK = f, k
 	}

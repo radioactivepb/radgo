@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"os"
 	"reflect"
@@ -610,5 +611,14 @@ func TestPOMessagesSingularBrace(t *testing.T) {
 	}
 	if got := c.Printer("de").T("a", message.Args{"name": "N"}); got != "a } b N" {
 		t.Errorf("got %q", got)
+	}
+}
+
+// In a .mo file a NUL starts another plural form, so a translation with
+// one made a file that did not read back (found by FuzzReadPO).
+func TestWriteMONUL(t *testing.T) {
+	f := &File{Entries: []*Entry{{ID: "a", Str: []string{"b\x00c"}}}}
+	if err := f.WriteMO(io.Discard); err == nil {
+		t.Fatal("no error")
 	}
 }

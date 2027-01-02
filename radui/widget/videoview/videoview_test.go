@@ -213,12 +213,23 @@ func TestShow(t *testing.T) {
 	}
 }
 
-// What lies over a paused picture is painted without converting it again.
+// What lies over a paused picture is painted without converting it each time.
 func TestCache(t *testing.T) {
 	h, v, _ := open(t, 40*time.Millisecond)
+	if v.cache != nil {
+		t.Error("a picture that was painted once was kept")
+	}
+	again := func() {
+		v.Invalidate()
+		h.Advance(20 * time.Millisecond)
+	}
+	before := grey(h, 5, 25)
+	again()
+	if g := grey(h, 5, 25); g != before {
+		t.Errorf("the second time it is %d, not %d", g, before)
+	}
 	v.cache.Clear(gfx.RGB(0, 0, 0))
-	v.Invalidate()
-	h.Advance(20 * time.Millisecond)
+	again()
 	if grey(h, 5, 25) != 0 {
 		t.Error("it was converted again")
 	}

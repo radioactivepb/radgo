@@ -90,11 +90,6 @@ func (d *Decoder) newPicture(s *SequenceHeader, w, h, padW, padH int) *picture {
 	return d.withSamples(pic, padH)
 }
 
-func (d *Decoder) newPictureLike(p *picture) *picture {
-	c := *p
-	return d.withSamples(&c, len(p.planes[0].pix)/p.planes[0].stride)
-}
-
 // withSamples gives the planes of p memory, from a picture that is not used
 // any more if there is one that fits.
 func (d *Decoder) withSamples(p *picture, padH int) *picture {

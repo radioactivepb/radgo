@@ -313,11 +313,11 @@ func deblockCase(r *rand.Rand, vertical bool, size, stride int) *kernelCase {
 	}
 	c := &kernelCase{name: fmt.Sprintf("DeblockH size %d stride %d", size, stride), bufs: [][]uint16{pix}}
 	c.asm = func(b [][]uint16) { DeblockH(b[0], pos, stride, size, &l) }
-	c.gen = func(b [][]uint16) { deblockGo(b[0], pos, stride, 1, size, &l) }
+	c.gen = func(b [][]uint16) { deblockGo(b[0], pos, stride, 1, size, 8, &l) }
 	if vertical {
 		c.name = fmt.Sprintf("DeblockV size %d stride %d", size, stride)
 		c.asm = func(b [][]uint16) { DeblockV(b[0], pos, stride, size, &l) }
-		c.gen = func(b [][]uint16) { deblockGo(b[0], pos, 1, stride, size, &l) }
+		c.gen = func(b [][]uint16) { deblockGo(b[0], pos, 1, stride, size, 8, &l) }
 	}
 	return c
 }

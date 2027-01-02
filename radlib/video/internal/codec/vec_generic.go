@@ -54,6 +54,20 @@ func guideOne(dst, a, b *int32, stride int, src *uint16, n int) { panic("no vect
 
 func guideMix(dst, src *uint16, f0, f1 *int32, n, k, k0, k1, hi int) { panic("no vectors") }
 
+func av1LumaEdgeH(q0 *uint16, stride int, edges *Edge, e *EdgeDepth) { panic("no vectors") }
+
+func av1LumaEdgeV(q0 *uint16, stride int, edges *Edge, e *EdgeDepth) { panic("no vectors") }
+
+func av1ChromaEdgeH(q0 *uint16, stride int, edges *Edge, e *EdgeDepth) { panic("no vectors") }
+
+func av1ChromaEdgeV(q0 *uint16, stride int, edges *Edge, e *EdgeDepth) { panic("no vectors") }
+
+func vp9EdgeH(q0 *uint16, stride int, edges *Edge, e *EdgeDepth) { panic("no vectors") }
+
+func vp9EdgeV(q0 *uint16, stride int, edges *Edge, e *EdgeDepth) { panic("no vectors") }
+
+func cdefCosts(cost *int32, pix *uint16, stride, sh int) { panic("no vectors") }
+
 // The transforms by size, 4<<i numbers, and for how many of the input may not
 // be zero: 8, 16 or all.
 var (

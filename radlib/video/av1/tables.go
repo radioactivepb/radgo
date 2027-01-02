@@ -1008,8 +1008,6 @@ var cdefUvDir = [2][2][8]int32{
 	},
 }
 
-var divTable = [9]int32{0, 840, 420, 280, 210, 168, 140, 120, 105}
-
 var cdefPriTaps = [2][2]int32{
 	{4, 2},
 	{3, 3},

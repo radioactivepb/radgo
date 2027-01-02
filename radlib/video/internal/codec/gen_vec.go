@@ -12,6 +12,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -743,6 +744,15 @@ func (c *vec) text(args string, size int) string {
 		return s
 	}
 	depth := 0
+	// A branch that ends the function, from fork to join, leaves what is
+	// where as it was.
+	type state struct {
+		holds     []v
+		dirty     []bool
+		slots     map[v]int
+		freeSlots []int
+	}
+	var forks []state
 	// take returns a register for a value at instruction i, without those
 	// that are pinned.
 	take := func(i int, pinned []int) int {
@@ -827,6 +837,16 @@ func (c *vec) text(args string, size int) string {
 		if s, ok := strings.CutPrefix(text, "loop "); ok {
 			depth++
 			out.WriteString(s + "\n")
+			continue
+		}
+		if text == "fork" {
+			forks = append(forks, state{slices.Clone(holds), slices.Clone(dirty), maps.Clone(slots), slices.Clone(freeSlots)})
+			continue
+		}
+		if text == "join" {
+			s := forks[len(forks)-1]
+			forks = forks[:len(forks)-1]
+			holds, dirty, slots, freeSlots = s.holds, s.dirty, s.slots, s.freeSlots
 			continue
 		}
 		if s, ok := strings.CutPrefix(text, "end "); ok {

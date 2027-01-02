@@ -42,7 +42,7 @@ var encodings = map[string]uint32{
 
 var (
 	operand = regexp.MustCompile(`^[vqdwx](\d+)(?:\.(\w+))?(?:\[(\d)\])?$`)
-	near    = regexp.MustCompile(`^ldur ([qd])(\d+), \[x(\d+), #(-?\d+)\]$`)
+	near    = regexp.MustCompile(`^(ld|st)ur ([qd])(\d+), \[x(\d+), #(-?\d+)\]$`)
 	memory  = regexp.MustCompile(`^(ldr|str) ([qds])(\d+), \[x(\d+)(?:, (?:#(\d+)|x(\d+)))?\]$`)
 )
 
@@ -83,14 +83,20 @@ func encode(line string) uint32 {
 	}
 	if m := near.FindStringSubmatch(line); m != nil {
 		enc := uint32(0x3cc00000)
-		if m[1] == "d" {
+		if m[2] == "d" {
 			enc = 0xfc400000
 		}
-		offset, err := strconv.Atoi(m[4])
+		if m[1] == "st" {
+			enc -= 0x00400000
+		}
+		offset, err := strconv.Atoi(m[5])
 		if err != nil || offset < -256 || offset > 255 {
 			panic(line)
 		}
-		return enc | uint32(offset&511)<<12 | number(m[3])<<5 | number(m[2])
+		return enc | uint32(offset&511)<<12 | number(m[4])<<5 | number(m[3])
+	}
+	if d, ok := strings.CutPrefix(line, "fmov x20, d"); ok {
+		return 0x9e660000 | number(d)<<5 | 20
 	}
 	name, rest, _ := strings.Cut(line, " ")
 	ops := strings.Split(rest, ", ")

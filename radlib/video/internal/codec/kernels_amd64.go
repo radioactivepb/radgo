@@ -135,7 +135,7 @@ func transposeAVX2(dst *uint16, ds int, src *uint16, ss int)
 // horizontal edge. size is one that deblockGo knows.
 func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 	if !hasAVX2 {
-		deblockGo(pix, pos, stride, 1, size, l)
+		deblockGo(pix, pos, stride, 1, size, 8, l)
 		return
 	}
 	reach := max(4, size/2)
@@ -147,7 +147,7 @@ func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 // across a vertical edge.
 func DeblockV(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 	if !hasAVX2 {
-		deblockGo(pix, pos, 1, stride, size, l)
+		deblockGo(pix, pos, 1, stride, size, 8, l)
 		return
 	}
 	var turned [16 * 8]uint16

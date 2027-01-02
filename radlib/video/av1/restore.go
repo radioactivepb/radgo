@@ -6,11 +6,15 @@ import "git.radon.win/radon/radgo/radlib/video/internal/codec"
 
 // filterScratch holds the buffers of one goroutine of the in-loop filters.
 type filterScratch struct {
-	cdef  [16 * 12]uint16
-	cdefP codec.CdefParams
+	edges []codec.Edge // see edgePass
+	row   [32]codec.Edge
+	above [2][32]uint8
+
+	cdef cdefScratch
 
 	out    [3][]uint16 // see Decoder.fill
-	rows   []uint16    // the samples of a stripe with its borders
+	rows   []uint16    // the samples of a block with its borders
+	left   [64][lrBorder]uint16
 	tmp    []uint16
 	guided codec.SelfGuided
 }
@@ -27,12 +31,10 @@ const (
 	lrRows   = 64 + 2*lrBorder + 1
 )
 
-// restoreStripe filters stripe n of the plane: luma rows n*64-8 up to but
-// not including n*64+56. cur is the frame before CDEF, cdef after, both
-// after upscaling; lr takes the result.
-func (t *frameState) restoreStripe(lr, cur, cdef *picture, plane, n int, s *filterScratch) {
+// restoreBand filters a plane of a band in place.
+func (t *frameState) restoreBand(pb *planeBuf, lines *savedLines, p, n int, s *filterScratch) {
 	h := t.fh
-	subX, subY := t.planeSub(plane)
+	subX, subY := t.planeSub(p)
 	planeW := round2(h.upscaledWidth, uint(subX))
 	planeH := round2(h.frameHeight, uint(subY))
 	start := (n*64 - 8) >> subY
@@ -41,60 +43,59 @@ func (t *frameState) restoreStripe(lr, cur, cdef *picture, plane, n int, s *filt
 	if y0 >= y1 {
 		return
 	}
-	src, dst := &cdef.planes[plane], &lr.planes[plane]
-	for y := y0; y < y1; y++ {
-		copy(dst.pix[y*dst.stride:][:planeW], src.pix[y*src.stride:])
-	}
-	unitSize := h.loopRestorationSize[plane]
-	unitCols := t.lrUnitCols[plane]
-	unitRow := min(t.lrUnitRows[plane]-1, (y0+8>>subY)/unitSize)
-	types := t.lrType[plane][unitRow*unitCols:][:unitCols]
-	any := false
-	for _, typ := range types {
-		any = any || typ != restoreNone
-	}
-	if !any {
-		return
-	}
-
-	// The stripe with borders: above and below it come two rows from
-	// before CDEF, the outer one twice.
-	rs := planeW + 2*lrBorder + 2
-	s.rows = grow(s.rows, rs*lrRows+codec.ReadMargin)
+	unitSize := h.loopRestorationSize[p]
+	unitCols := t.lrUnitCols[p]
+	unitRow := min(t.lrUnitRows[p]-1, (y0+8>>subY)/unitSize)
 	hh := y1 - y0
-	for i := 0; i < hh+2*lrBorder; i++ {
-		y := clip3(0, planeH-1, y0+i-lrBorder)
-		pb := src
-		if y < start {
-			y = max(start-2, y)
-			pb = &cur.planes[plane]
-		} else if y >= end {
-			y = min(end+1, y)
-			pb = &cur.planes[plane]
-		}
-		row := pb.pix[y*pb.stride:][:planeW]
-		d := s.rows[i*rs:][:planeW+2*lrBorder]
-		copy(d[lrBorder:], row)
-		for k := 0; k < lrBorder; k++ {
-			d[k] = row[0]
-			d[lrBorder+planeW+k] = row[planeW-1]
-		}
-	}
-	for uc, typ := range types {
+	for uc, typ := range t.lrType[p][unitRow*unitCols:][:unitCols] {
 		if typ == restoreNone {
 			continue
 		}
+		u := unitRow*unitCols + uc
 		x0 := uc * unitSize
 		x1 := x0 + unitSize
 		if uc == unitCols-1 {
 			x1 = planeW
 		}
-		u := unitRow*unitCols + uc
-		d := dst.pix[y0*dst.stride+x0:]
+		// The block with its borders. Above and below the band they are two
+		// rows from before CDEF, the outer one twice. Those to the left may be
+		// filtered already, so that they are kept from before.
+		w := x1 - x0
+		rs := w + 2*lrBorder + 2
+		s.rows = grow(s.rows, rs*lrRows+codec.ReadMargin)
+		from, to := max(0, x0-lrBorder), min(planeW, x1+lrBorder)
+		for i := range hh + 2*lrBorder {
+			y := clip3(0, planeH-1, y0+i-lrBorder)
+			var row []uint16
+			switch {
+			case y < start:
+				row = lines.row(p, n-1, max(0, y-start+2))
+			case y >= end:
+				row = lines.row(p, n, 2+min(1, y-end))
+			default:
+				row = pb.pix[y*pb.stride:]
+			}
+			d := s.rows[i*rs:][:w+2*lrBorder]
+			copy(d[from-x0+lrBorder:], row[from:to])
+			if x0 == 0 {
+				for k := range lrBorder {
+					d[k] = row[0]
+				}
+			} else if y >= y0 && y < y1 && t.lrType[p][u-1] != restoreNone {
+				copy(d, s.left[y-y0][:])
+			}
+			for k := to - x0 + lrBorder; k < len(d); k++ {
+				d[k] = row[planeW-1]
+			}
+		}
+		for i := range hh {
+			copy(s.left[i][:], s.rows[(i+lrBorder)*rs+w:])
+		}
+		d := pb.pix[y0*pb.stride+x0:]
 		if typ == restoreWiener {
-			t.wiener(d, dst.stride, s.rows[x0:], rs, x1-x0, hh, &t.lrWiener[plane][u], s)
+			t.wiener(d, pb.stride, s.rows, rs, w, hh, &t.lrWiener[p][u], s)
 		} else {
-			t.selfGuided(d, dst.stride, s.rows[x0:], rs, x1-x0, hh, int(t.lrSgrSet[plane][u]), t.lrSgrXqd[plane][u], s)
+			t.selfGuided(d, pb.stride, s.rows, rs, w, hh, int(t.lrSgrSet[p][u]), t.lrSgrXqd[p][u], s)
 		}
 	}
 }

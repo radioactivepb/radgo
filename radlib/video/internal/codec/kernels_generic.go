@@ -25,13 +25,13 @@ func PackBytes(dst []byte, src []uint16) { packBytesGo(dst, src) }
 // DeblockH filters the 8 samples from pix[pos] and those above them, across a
 // horizontal edge. size is one that deblockGo knows.
 func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
-	deblockGo(pix, pos, stride, 1, size, l)
+	deblockGo(pix, pos, stride, 1, size, 8, l)
 }
 
 // DeblockV filters the 8 samples down from pix[pos] and those left of them,
 // across a vertical edge.
 func DeblockV(pix []uint16, pos, stride, size int, l *DeblockLimits) {
-	deblockGo(pix, pos, 1, stride, size, l)
+	deblockGo(pix, pos, 1, stride, size, 8, l)
 }
 
 const wordLanes = 8

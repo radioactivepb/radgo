@@ -385,6 +385,8 @@ func writeVec() {
 	filterKernels(&amd, &arm)
 	flatKernel(&amd, &arm)
 	selfGuidedKernels(&amd, &arm)
+	edgeKernels(&amd, &arm)
+	cdefCosts(&amd, &arm)
 	var data strings.Builder
 	for i, words := range constData {
 		for j, w := range strings.Fields(words) {

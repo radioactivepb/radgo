@@ -30,6 +30,7 @@ type frameState struct {
 	bitDepth       int
 
 	frame *picture // CurrFrame
+	lines savedLines
 
 	// Per mode-info (4x4) arrays, indexed row*miCols+col.
 	miSizes       []uint8

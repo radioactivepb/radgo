@@ -66,10 +66,8 @@ func (t *frameState) waitReferences() {
 
 // finish runs the filters over the rebuilt frame.
 func (t *frameState) finish() {
-	if t.fh.loopFilterLevel[0] != 0 || t.fh.loopFilterLevel[1] != 0 {
-		t.loopFilterFrame()
-	}
-	t.result.pic = t.postFilter()
+	t.filterFrame()
+	t.result.pic = t.frame
 	t.frame = nil
 }
 

@@ -4,7 +4,7 @@ package codec
 
 import "unsafe"
 
-//go:generate go run gen_neon.go gen_transforms.go gen_vec.go gen_itx16.go gen_kernels.go
+//go:generate go run gen_neon.go gen_transforms.go gen_vec.go gen_itx16.go gen_kernels.go gen_deblock.go
 
 // The kernels in NEON, which every arm64 processor has. They work on blocks 4
 // samples wide or a multiple of 8. They may read a few samples more than they

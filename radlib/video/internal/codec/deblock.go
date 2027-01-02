@@ -57,14 +57,14 @@ func abs32(x int32) int32 {
 	return (x ^ m) - m
 }
 
-// deblockGo filters 8 samples along an edge; pix[pos] is the first after it,
+// deblockGo filters n samples along an edge, up to 8; pix[pos] is the first after it,
 // pix[pos-step] the one across, pix[pos+along] the next. size is 4, 8 or 16,
 // the largest filter that may be used, or one of those above. It reads 4 samples
 // to each side of the edge, 8 with size 16. With size 14 that is 7, or 8 across a
 // vertical edge in vector code.
-func deblockGo(pix []uint16, pos, step, along, size int, l *DeblockLimits) {
+func deblockGo(pix []uint16, pos, step, along, size, n int, l *DeblockLimits) {
 	one := int32(l.one[0])
-	for i := 0; i < 8; i, pos = i+1, pos+along {
+	for i := 0; i < n; i, pos = i+1, pos+along {
 		limit, blimit, thresh := int32(l.limit[i]), int32(l.blimit[i]), int32(l.thresh[i])
 		p3, p2, p1, p0 := int32(pix[pos-4*step]), int32(pix[pos-3*step]), int32(pix[pos-2*step]), int32(pix[pos-step])
 		q0, q1, q2, q3 := int32(pix[pos]), int32(pix[pos+step]), int32(pix[pos+2*step]), int32(pix[pos+3*step])

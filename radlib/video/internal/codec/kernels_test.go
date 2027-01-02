@@ -320,10 +320,10 @@ func TestDeblockKernels(t *testing.T) {
 		}
 		want := slices.Clone(pix)
 		if vertical {
-			deblockGo(want, 8*stride+16, 1, stride, size, &l)
+			deblockGo(want, 8*stride+16, 1, stride, size, 8, &l)
 			DeblockV(pix, 8*stride+16, stride, size, &l)
 		} else {
-			deblockGo(want, 12*stride+16, stride, 1, size, &l)
+			deblockGo(want, 12*stride+16, stride, 1, size, 8, &l)
 			DeblockH(pix, 12*stride+16, stride, size, &l)
 		}
 		if !slices.Equal(pix, want) {

@@ -57,6 +57,7 @@ type textTrack struct {
 	err     error             // why there is no decoder
 	seen    map[place]struct{}
 	cues    []subtitle.Cue // by Start
+	late    []subtitle.Cue // not in cues yet: they came after later ones
 	length  time.Duration  // of the longest
 }
 
@@ -109,21 +110,48 @@ func (x *texts) put(p media.Packet) bool {
 	x.cues += max(len(cues)-1, 0)
 	for _, c := range cues {
 		t.add(c)
-		x.bytes += cueBytes + len(c.Text)
-		if c.ASS != nil {
-			x.bytes += len(c.ASS.Text)
-		}
+		x.bytes += cueBytes + len(c.Text) + assBytes(c.ASS)
 	}
 	return len(cues) > 0
 }
 
-func (t *textTrack) add(c subtitle.Cue) {
-	i := len(t.cues)
-	if i > 0 && t.cues[i-1].Start > c.Start {
-		i = sort.Search(i, func(i int) bool { return t.cues[i].Start > c.Start })
+// assBytes is the size of an event's text.
+func assBytes(e *subtitle.ASSEvent) int {
+	if e == nil {
+		return 0
 	}
-	t.cues = slices.Insert(t.cues, i, c)
+	return len(e.Text) + len(e.Style) + len(e.Name) + len(e.Effect)
+}
+
+func (t *textTrack) add(c subtitle.Cue) {
+	if n := len(t.cues); n > 0 && t.cues[n-1].Start > c.Start {
+		t.late = append(t.late, c)
+	} else {
+		t.cues = append(t.cues, c)
+	}
 	t.length = max(t.length, c.End-c.Start)
+}
+
+// settle puts the late cues among the others, all at once: a file can have
+// its cues backwards.
+func (t *textTrack) settle() {
+	if len(t.late) == 0 {
+		return
+	}
+	byStart := func(a, b subtitle.Cue) int { return cmp.Compare(a.Start, b.Start) }
+	slices.SortStableFunc(t.late, byStart)
+	i, j := len(t.cues)-1, len(t.late)-1
+	t.cues = append(t.cues, t.late...)
+	for k := len(t.cues) - 1; j >= 0; k-- {
+		if i >= 0 && byStart(t.cues[i], t.late[j]) > 0 {
+			t.cues[k] = t.cues[i]
+			i--
+		} else {
+			t.cues[k] = t.late[j]
+			j--
+		}
+	}
+	t.late = nil
 }
 
 // at returns the cues of a track at a moment, lower layers first, and when
@@ -135,6 +163,7 @@ func (x *texts) at(id int, now time.Duration) (cues []subtitle.Cue, next time.Du
 	if t == nil {
 		return nil, 0
 	}
+	t.settle()
 	n := sort.Search(len(t.cues), func(i int) bool { return t.cues[i].Start > now })
 	if n < len(t.cues) {
 		next = t.cues[n].Start
@@ -150,7 +179,7 @@ func (x *texts) at(id int, now time.Duration) (cues []subtitle.Cue, next time.Du
 			if count == maxShown {
 				size, count = maxShownASSText, maxShownASS
 			}
-			long += len(c.ASS.Text)
+			long += assBytes(c.ASS)
 		}
 		if long <= size {
 			size -= long

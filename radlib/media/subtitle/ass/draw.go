@@ -57,8 +57,12 @@ func (r *Renderer) letter(f *fontFile, id sfnt.GlyphID, flags uint8) *shapeOutli
 	k := shapeKey{file: f, id: id, flags: flags}
 	s, ok := r.shapes.get(k)
 	if !ok {
-		o, adv := f.glyph(id, flags)
-		r.work -= 64 * len(o.pts)
+		if r.work <= 0 {
+			r.short = true
+			return &shapeOutline{}
+		}
+		o, adv, work := f.glyph(id, flags)
+		r.work -= 32 * int64(len(o.pts)+work)
 		s = &shapeOutline{o: *o, advance: adv}
 		s.measure()
 		r.shapes.put(k, s, s.size())
@@ -70,7 +74,7 @@ func (r *Renderer) drawing(text string) *shapeOutline {
 	k := shapeKey{drawing: text}
 	s, ok := r.shapes.get(k)
 	if !ok {
-		r.work -= 16 * len(text)
+		r.work -= 16 * int64(len(text))
 		if o, box, good := parseDrawing(text, maxDrawing); good {
 			if box.empty() {
 				box = rect{}
@@ -90,13 +94,23 @@ func (r *Renderer) border(of *shapeOutline, bx, by int32, sx, sy int) *shapeOutl
 	s, ok := r.shapes.get(k)
 	if !ok {
 		s = &shapeOutline{}
+		if r.work <= 0 {
+			r.short = true
+			return s
+		}
 		if !of.o.empty() {
+			r.work -= 8 * int64(len(of.o.pts))
 			if src, ok := of.o.scalePow2(sx, sy); ok {
-				if a, b, ok := src.stroke(bx*strokePrecision, by*strokePrecision, strokePrecision, maxStroke); ok {
+				limit := int(min(max(r.work/64, 0), maxStroke))
+				a, b, n, ok := src.stroke(bx*strokePrecision, by*strokePrecision, strokePrecision, limit)
+				r.work -= 64 * int64(n)
+				if ok {
 					s.o, s.inner = *a, b
+				} else if n >= limit && limit < maxStroke {
+					r.short = true
+					return s
 				}
 			}
-			r.work -= 64 * len(s.o.pts)
 		}
 		s.measure()
 		r.shapes.put(k, s, s.size())
@@ -267,6 +281,9 @@ const clipStep = 256
 // larger than what can be seen, only the part in view is made.
 func (r *Renderer) bitmap(k bitmapKey, pos image.Point, view image.Rectangle) *bitmap {
 	m := k.matrix()
+	if (m[2][0] != 0 || m[2][1] != 0) && !r.walk(k.of) {
+		return nil
+	}
 	all := pixels(k.extent(m))
 	if all.Dx() > 2*view.Dx() || all.Dy() > 2*view.Dy() {
 		v := view.Sub(pos)
@@ -281,7 +298,7 @@ func (r *Renderer) bitmap(k bitmapKey, pos image.Point, view image.Rectangle) *b
 	if ok {
 		return b
 	}
-	r.work -= 32 * len(k.of.o.pts)
+	r.work -= 32 * int64(len(k.of.o.pts))
 	if !r.spend(all.Dx(), all.Dy(), 2) {
 		return nil
 	}
@@ -299,17 +316,32 @@ func (r *Renderer) bitmap(k bitmapKey, pos image.Point, view image.Rectangle) *b
 	return b
 }
 
-// spend takes the work of passes over a picture from what Render may do. It
-// is false if that isn't enough.
-func (r *Renderer) spend(w, h, passes int) bool {
-	if w <= 0 || h <= 0 || w > maxBitmap || h > maxBitmap || w*h > maxBitmap {
-		return false
+// walk takes the work of going over the points of an outline once, which is
+// done for a letter even if its picture is there.
+func (r *Renderer) walk(s *shapeOutline) bool {
+	n := len(s.o.pts)
+	if s.inner != nil {
+		n += len(s.inner.pts)
 	}
-	if w*h*passes > r.work {
+	if r.work -= 4 * int64(n); r.work < 0 {
 		r.short = true
 		return false
 	}
-	r.work -= w * h * passes
+	return true
+}
+
+// spend takes the work of passes over a picture from what Render may do. It
+// is false if that isn't enough.
+func (r *Renderer) spend(w, h, passes int) bool {
+	if w <= 0 || h <= 0 || w > maxBitmap || h > maxBitmap || int64(w)*int64(h) > maxBitmap {
+		return false
+	}
+	n := int64(w) * int64(h) * int64(passes)
+	if n > r.work {
+		r.short = true
+		return false
+	}
+	r.work -= n
 	return true
 }
 
@@ -323,10 +355,10 @@ func (r *Renderer) fill(b *bitmap, o *outline, m *mat3, over bool) bool {
 		return false
 	}
 	// Long edges take longer, and a shape can have thousands.
-	edges, last := 0, vec{}
+	edges, last := int64(0), vec{}
 	for _, p := range t.pts {
 		dx, dy := int(p.x)-int(last.x), int(p.y)-int(last.y)
-		edges += min(max(dx, -dx)>>6, b.w) + min(max(dy, -dy)>>6, b.h)
+		edges += int64(min(max(dx, -dx)>>6, b.w) + min(max(dy, -dy)>>6, b.h))
 		last = p
 	}
 	if r.work -= 8 * edges; r.work < 0 {
@@ -469,7 +501,7 @@ func (l *layout) add(rn *run, g *glyph, off *sharedOffset, view image.Rectangle)
 		m2[i][1] = m1[i][1] * g.zoom.y
 		m2[i][2] = m1[i][1]*g.off.y + m1[i][2]
 	}
-	if g.effect == karaokeFill {
+	if g.effect == karaokeFill && l.r.walk(g.shape) {
 		rn.left = g.shape.o.minX(&m2, rn.left)
 	}
 	m := m2
@@ -661,6 +693,7 @@ func (r *Renderer) compose(rn *run, at image.Point) *picture {
 	}
 	var all, edges image.Rectangle
 	n, ne := 0, 0
+	var sum, sumEdge int64 // pixels to put together: letters can overlap
 	for _, f := range rn.refs {
 		key = binary.LittleEndian.AppendUint64(key, id(f.b))
 		key = binary.LittleEndian.AppendUint64(key, id(f.edge))
@@ -670,10 +703,12 @@ func (r *Renderer) compose(rn *run, at image.Point) *picture {
 		if f.b != nil {
 			all = all.Union(f.b.bounds().Add(f.pos))
 			n++
+			sum += int64(len(f.b.pix))
 		}
 		if f.edge != nil {
 			edges = edges.Union(f.edge.bounds().Add(f.pos2))
 			ne++
+			sumEdge += int64(len(f.edge.pix))
 		}
 	}
 	r.key = key
@@ -684,10 +719,15 @@ func (r *Renderer) compose(rn *run, at image.Point) *picture {
 	blurs := rx > 0.001 || ry > 0.001
 	bx, by := bestBlur(rx), bestBlur(ry)
 	pad := bePad(f.be)
-	join := func(box image.Rectangle, n int, edge bool) *bitmap {
+	join := func(box image.Rectangle, n int, sum int64, edge bool) *bitmap {
 		if n == 0 {
 			return nil
 		}
+		if sum > r.work {
+			r.short = true
+			return nil
+		}
+		r.work -= sum
 		if w, h := box.Dx()+2*pad, box.Dy()+2*pad; !r.spend(w, h, 3+2*int(f.be)) || blurs && !r.spend(bx.blurred(w), by.blurred(h), 5) {
 			return nil
 		}
@@ -703,7 +743,7 @@ func (r *Renderer) compose(rn *run, at image.Point) *picture {
 	}
 	short := r.short
 	r.short = false
-	p := &picture{fill: join(all, n, false), edge: join(edges, ne, true)}
+	p := &picture{fill: join(all, n, sum, false), edge: join(edges, ne, sumEdge, true)}
 	blur := func(b *bitmap) {
 		if b != nil {
 			if blurs {
@@ -771,7 +811,8 @@ type clipper struct {
 	mask    *bitmap // nil: none
 	at      image.Point
 	inverse bool
-	layers  []Layer
+	d       *drawn // gets the layers
+	over    bool   // some of them had no room
 }
 
 func colour(c uint32) color.NRGBA {
@@ -817,6 +858,11 @@ func (k *clipper) layer(b *bitmap, at image.Point, r image.Rectangle, c uint32) 
 		}
 		d.clip(k.mask, k.at, k.inverse)
 		m = &gfx.Mask{Pix: d.pix, Stride: d.w, W: d.w, H: d.h}
+		b = d
 	}
-	k.layers = append(k.layers, Layer{Mask: m, X: r.Min.X, Y: r.Min.Y, Color: colour(c)})
+	if !k.r.held.take(k.d, b) {
+		k.over = true
+		return
+	}
+	k.d.layers = append(k.d.layers, Layer{Mask: m, X: r.Min.X, Y: r.Min.Y, Color: colour(c)})
 }

@@ -93,10 +93,11 @@ const (
 	glyphRotate
 )
 
-// glyph makes the outline of a glyph at fontSize, y down, and its advance.
-func (ff *fontFile) glyph(id sfnt.GlyphID, flags uint8) (*outline, int32) {
+// glyph makes the outline of a glyph at fontSize, y down, and its advance. work
+// is what the font's own outline took, in points, whether there is one or not.
+func (ff *fontFile) glyph(id sfnt.GlyphID, flags uint8) (o *outline, adv int32, work int) {
 	var so sfnt.Outline
-	o := &outline{}
+	o = &outline{}
 	if ff.sf.LoadGlyph(id, &so) == nil {
 		ff.convert(o, so.Segments)
 	}
@@ -108,7 +109,7 @@ func (ff *fontFile) glyph(id sfnt.GlyphID, flags uint8) (*outline, int32) {
 	if flags&glyphBold != 0 {
 		o.embolden(ff.units(int32(ff.sf.UnitsPerEm())) / 64)
 	}
-	adv := ff.units(int32(ff.sf.AdvanceWidth(id)))
+	adv = ff.units(int32(ff.sf.AdvanceWidth(id)))
 	os2 := ff.sf.Table("OS/2")
 	if flags&glyphRotate != 0 {
 		adv = ff.vertAdvance(id)
@@ -138,7 +139,7 @@ func (ff *fontFile) glyph(id sfnt.GlyphID, flags uint8) (*outline, int32) {
 			line(s16(os2, 28), s16(os2, 26))
 		}
 	}
-	return o, adv
+	return o, adv, so.Work()
 }
 
 // vertAdvance is how far a glyph takes the pen in vertical text.
@@ -232,24 +233,37 @@ func (o *outline) area() float64 {
 // up by as much, so that the letter's left and lower edges stay.
 func (o *outline) embolden(by int32) {
 	h := float64(by / 2)
-	sign := o.area()
-	if h <= 0 || sign == 0 {
-		return
+	if a := o.area(); h > 0 && a != 0 {
+		o.emboldenBy(h, math.Copysign(1, a))
 	}
-	sign = math.Copysign(1, sign)
+}
+
+// emboldenBy does it for contours whose inside is on the right if sign is 1,
+// or the left for -1.
+func (o *outline) emboldenBy(h, sign float64) {
 	o.contours(func(p []vec) {
 		n := len(p)
 		old := append([]vec(nil), p...)
-		for i, v := range old {
-			j, k := (i+n-1)%n, (i+1)%n
-			for j != i && old[j] == v {
-				j = (j + n - 1) % n
+		// Equal points next to each other are moved alike. Begin after some.
+		first := 0
+		for first < n && old[first] == old[(first+n-1)%n] {
+			first++
+		}
+		if first == n {
+			return
+		}
+		j := (first + n - 1) % n // the last point that is another one
+		k := first               // and the next
+		for c := range n {
+			i := (first + c) % n
+			v := old[i]
+			if u := (i + n - 1) % n; old[u] != v {
+				j = u
 			}
-			for k != i && old[k] == v {
-				k = (k + 1) % n
-			}
-			if i == j || i == k {
-				continue
+			if k == i {
+				for old[k] == v {
+					k = (k + 1) % n
+				}
 			}
 			in := dvec{float64(v.x) - float64(old[j].x), float64(v.y) - float64(old[j].y)}
 			out := dvec{float64(old[k].x) - float64(v.x), float64(old[k].y) - float64(v.y)}
@@ -483,8 +497,11 @@ func newOwnFont(sf *sfnt.Font) *ownFont {
 	for i := range min(u16(2), 4096) {
 		rec := 6 + 12*i
 		id, off, n := u16(rec+6), str+u16(rec+10), u16(rec+8)
-		if u16(rec) != 3 || id != 1 && id != 4 && id != 6 || off+n > len(t) {
+		if u16(rec) != 3 || id != 1 && id != 4 && id != 6 || off+n > len(t) || n > 2*maxFamily {
 			continue
+		}
+		if len(o.families)+len(o.full) >= maxFontNames {
+			break
 		}
 		u := make([]uint16, n/2)
 		for j := range u {
@@ -492,7 +509,7 @@ func newOwnFont(sf *sfnt.Font) *ownFont {
 		}
 		name := strings.ToLower(string(utf16.Decode(u)))
 		switch {
-		case name == "" || len(o.families)+len(o.full) >= maxFontNames:
+		case name == "":
 		case id == 1:
 			o.families = append(o.families, name)
 		case id == 4:
@@ -501,14 +518,20 @@ func newOwnFont(sf *sfnt.Font) *ownFont {
 			o.ps = name
 		}
 	}
+	name := func(id sfnt.NameID) string {
+		if n := sf.Name(id); len(n) <= 4*maxFamily {
+			return strings.ToLower(n)
+		}
+		return ""
+	}
 	if len(o.families) == 0 {
-		o.families = append(o.families, strings.ToLower(sf.Name(1)))
+		o.families = append(o.families, name(1))
 	}
 	if len(o.full) == 0 {
-		o.full = append(o.full, strings.ToLower(sf.Name(4)))
+		o.full = append(o.full, name(4))
 	}
 	if o.ps == "" {
-		o.ps = strings.ToLower(sf.Name(6))
+		o.ps = name(6)
 	}
 	return o
 }

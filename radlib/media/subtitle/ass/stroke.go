@@ -619,11 +619,12 @@ func (s *stroker) closeContour(dir int) bool {
 }
 
 // stroke makes the two border outlines of o, whose contours must be closed,
-// with an error of about eps and at most limit points.
-func (o *outline) stroke(xbord, ybord, eps int32, limit int) (a, b *outline, ok bool) {
+// with an error of about eps and at most limit points, and returns how many it
+// has made.
+func (o *outline) stroke(xbord, ybord, eps int32, limit int) (a, b *outline, made int, ok bool) {
 	rad := max(xbord, ybord)
 	if rad < eps || rad > outlineMax {
-		return nil, nil, false
+		return nil, nil, 0, false
 	}
 	rel := float64(eps) / float64(rad)
 	e := math.Sqrt(2 * rel)
@@ -660,8 +661,8 @@ func (o *outline) stroke(xbord, ybord, eps int32, limit int) (a, b *outline, ok 
 			ok = s.cubic(o.pts[cur-2], o.pts[cur-1], o.pts[end], 3)
 		}
 		if !ok || start == cur && !s.closeContour(3) {
-			return nil, nil, false
+			return nil, nil, limit - max(s.limit, 0), false
 		}
 	}
-	return &s.out[0], &s.out[1], true
+	return &s.out[0], &s.out[1], limit - s.limit, true
 }

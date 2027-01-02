@@ -641,7 +641,9 @@ func (c *cffFont) load(g int, o *Outline, sc []float32) error {
 	}
 	var t t2
 	t.init(c, g, o, sc)
-	if err := t.run(c.charStrings.get(g), 0); err != nil && err != errEndChar {
+	err := t.run(c.charStrings.get(g), 0)
+	o.work = t.ops + len(o.Segments)
+	if err != nil && err != errEndChar {
 		o.Segments = o.Segments[:0]
 		return err
 	}

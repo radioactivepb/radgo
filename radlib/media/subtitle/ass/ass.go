@@ -20,7 +20,9 @@
 //
 // A script can ask for any amount of work. The limits in Options bound the
 // events, the text and the drawing of one picture. What goes past them is
-// left out of that picture, and no script makes Render fail.
+// left out of that picture, and no script makes Render fail. The Layers of a
+// Frame are bounded too, in number, area and memory, since they are to be
+// painted in every picture.
 //
 // # Speed
 //
@@ -77,7 +79,8 @@ type Options struct {
 	MaxWork int
 
 	// MaxCache is how many bytes of pictures are kept for later. 0 means
-	// DefaultMaxCache. It can be exceeded by what a single picture needs.
+	// DefaultMaxCache. What is shown is kept besides, up to the area that a
+	// Frame may have.
 	MaxCache int
 }
 
@@ -113,7 +116,9 @@ type Layer struct {
 
 // Frame is what the subtitles look like at one time.
 type Frame struct {
-	// Layers are painted in order. They lie inside the View.
+	// Layers are painted in order. They lie inside the View. There are at
+	// most 8192, with an area of 32 Views together. What doesn't fit is
+	// left out.
 	Layers []Layer
 	// Until is how long the same cues look like this: the time that was asked
 	// for itself while something moves, and a very long time if nothing ever
@@ -138,9 +143,10 @@ type Renderer struct {
 	par    float64
 	events map[*subtitle.ASSEvent]*drawn
 	frame  uint64
+	held   holder
 
 	// What is left for this picture.
-	work      int
+	work      int64
 	shapeWork int
 	short     bool // it wasn't enough
 
@@ -217,6 +223,8 @@ type drawn struct {
 	event  *subtitle.ASSEvent
 	index  int // in the cues
 	layers []Layer
+	holds  []*bitmap // the pictures of the layers, counted in Renderer.held
+	over   int       // if they were too many: what was held then
 
 	top, left, width, height int
 	fixed, up                bool
@@ -224,6 +232,7 @@ type drawn struct {
 	from, until time.Duration // as long as it looks like this
 	short       bool
 	frame       uint64 // when it was last shown
+	made        uint64 // and drawn
 
 	// Where it went, so as not to jump when other events end.
 	placed         bool
@@ -245,9 +254,28 @@ func (r *Renderer) Render(v View, t time.Duration, cues []subtitle.Cue) Frame {
 	if v != r.view {
 		r.view, r.size = v, image.Pt(v.Width, v.Height)
 		clear(r.events)
+		r.held = holder{max: maxScreens*v.Width*v.Height + 16<<20, of: map[*bitmap]int{}}
 	}
 	r.frame++
-	r.work, r.shapeWork, r.short = r.opt.MaxWork, 1<<23, false
+	r.work, r.shapeWork, r.short = int64(r.opt.MaxWork), 1<<23, false
+	// Make room first.
+	count := 0
+	for i := range cues {
+		if c := &cues[i]; c.ASS != nil && t >= c.Start && t < c.End {
+			if count++; count > r.opt.MaxEvents {
+				break
+			}
+			if d := r.events[c.ASS]; d != nil {
+				d.frame = r.frame
+			}
+		}
+	}
+	for k, d := range r.events {
+		if d.frame != r.frame {
+			r.held.drop(d)
+			delete(r.events, k)
+		}
+	}
 	shown := r.shown[:0]
 	for i := range cues {
 		c := &cues[i]
@@ -258,11 +286,14 @@ func (r *Renderer) Render(v View, t time.Duration, cues []subtitle.Cue) Frame {
 			break
 		}
 		d := r.events[c.ASS]
-		if d != nil && d.frame == r.frame {
+		if d != nil && d.made == r.frame {
 			continue // given twice
 		}
-		if d == nil || t < d.from || t >= d.until || d.short {
-			first := r.work == r.opt.MaxWork
+		if d == nil || t < d.from || t >= d.until || d.short || r.held.size < d.over {
+			first := r.work == int64(r.opt.MaxWork)
+			if d != nil {
+				r.held.drop(d)
+			}
 			n := r.event(c, t)
 			if first {
 				// It won't get more than this in another picture.
@@ -274,15 +305,10 @@ func (r *Renderer) Render(v View, t time.Duration, cues []subtitle.Cue) Frame {
 			d = n
 			r.events[c.ASS] = d
 		}
-		d.frame, d.index = r.frame, i
+		d.frame, d.made, d.index = r.frame, r.frame, i
 		shown = append(shown, d)
 	}
 	r.shown = shown
-	for k, d := range r.events {
-		if d.frame != r.frame {
-			delete(r.events, k)
-		}
-	}
 	slices.SortStableFunc(shown, func(a, b *drawn) int {
 		if a.event.Layer != b.event.Layer {
 			if a.event.Layer < b.event.Layer {
@@ -310,6 +336,7 @@ func (r *Renderer) Render(v View, t time.Duration, cues []subtitle.Cue) Frame {
 		r.collide(shown[i:j])
 		i = j
 	}
+	area := maxScreens * v.Width * v.Height
 	for _, d := range shown {
 		f.Until = min(f.Until, d.until)
 		if d.short {
@@ -325,7 +352,11 @@ func (r *Renderer) Render(v View, t time.Duration, cues []subtitle.Cue) Frame {
 					continue
 				}
 			}
-			f.Layers = append(f.Layers, l)
+			// Small ones, such as what is said, may still fit after a large one.
+			if n := l.Mask.W * l.Mask.H; n <= area && len(f.Layers) < maxLayers {
+				area -= n
+				f.Layers = append(f.Layers, l)
+			}
 		}
 	}
 	clear(shown)
@@ -339,6 +370,47 @@ func (r *Renderer) Render(v View, t time.Duration, cues []subtitle.Cue) Frame {
 		r.mask = nil
 	}
 	return f
+}
+
+const (
+	maxLayers  = 8192 // in a Frame
+	maxScreens = 32   // the area of its layers, in Views
+)
+
+// holder counts the memory of the pictures that events on the screen have.
+// Caches may have dropped them long ago.
+type holder struct {
+	of        map[*bitmap]int // how often each is used
+	size, max int
+}
+
+const layerBytes = 160 // of a Layer and its Mask
+
+// take counts a layer of d with the picture b, if there is room.
+func (h *holder) take(d *drawn, b *bitmap) bool {
+	n := layerBytes
+	if h.of[b] == 0 {
+		n += len(b.pix)
+	}
+	if h.size+n > h.max {
+		return false
+	}
+	h.size += n
+	h.of[b]++
+	d.holds = append(d.holds, b)
+	return true
+}
+
+// drop gives back what d holds.
+func (h *holder) drop(d *drawn) {
+	for _, b := range d.holds {
+		h.size -= layerBytes
+		if h.of[b]--; h.of[b] == 0 {
+			h.size -= len(b.pix)
+			delete(h.of, b)
+		}
+	}
+	d.holds, d.layers = nil, nil
 }
 
 // lower moves a layer down by dy and cuts it at the picture's edges.
@@ -438,11 +510,15 @@ func (r *Renderer) event(c *subtitle.Cue, t time.Duration) *drawn {
 	if len(text) > r.opt.MaxText {
 		text = text[:r.opt.MaxText]
 	}
-	if r.work <= 16*len(text) {
+	cost := 16 * int64(len(text)+len(e.Style)+len(e.Effect))
+	if r.work <= cost {
 		d.short = true
 		return d
 	}
-	r.work -= 16 * len(text)
+	r.work -= cost
+	short := r.short
+	r.short = false
+	defer func() { r.short = r.short || short }()
 	sc := r.script(e.Script)
 	if r.fonts.system == nil {
 		if r.opt.SystemFonts == nil {
@@ -490,7 +566,7 @@ func (r *Renderer) event(c *subtitle.Cue, t time.Duration) *drawn {
 	l := &r.lay
 	*l = layout{state: &s, g: l.g[:0], lines: l.lines, levels: l.levels, order: l.order}
 	l.read(text, r.opt.MaxText)
-	r.work -= 1024 * len(l.g)
+	r.work -= 1024 * int64(len(l.g))
 	defer func() {
 		d.until = math.MaxInt64
 		if s.next <= int64(s.now) {
@@ -576,7 +652,7 @@ func (r *Renderer) event(c *subtitle.Cue, t time.Duration) *drawn {
 		clip.Min.Y = max(clip.Min.Y, trunc(toY(s.scrollY0)))
 		clip.Max.Y = min(clip.Max.Y, trunc(toY(s.scrollY1)))
 	}
-	k := clipper{r: r, rects: []image.Rectangle{clip}}
+	k := clipper{r: r, d: d, rects: []image.Rectangle{clip}}
 	if s.clipInverse {
 		k.rects = []image.Rectangle{
 			{full.Min, image.Pt(clip.Min.X, full.Max.Y)},
@@ -606,8 +682,6 @@ func (r *Renderer) event(c *subtitle.Cue, t time.Duration) *drawn {
 		}
 	}
 
-	short := r.short
-	r.short = false
 	runs := l.draw(x, y)
 	if s.hasClipPath {
 		k.inverse = s.pathInverse
@@ -655,12 +729,13 @@ func (r *Renderer) event(c *subtitle.Cue, t time.Duration) *drawn {
 		*v = min(max(*v, -far), far)
 	}
 	d.fixed, d.up = s.fixed, valign == 0
-	d.layers = k.layers
 	if s.border == 4 {
 		d.back(&s, full)
 	}
 	d.short = r.short
-	r.short = r.short || short
+	if k.over {
+		d.over = r.held.size
+	}
 	return d
 }
 
@@ -696,10 +771,14 @@ func (d *drawn) back(s *state, full image.Rectangle) {
 	if r.Empty() || s.c[3]&0xff == 0xff || !s.r.spend(r.Dx(), r.Dy(), 1) {
 		return
 	}
-	m := &gfx.Mask{Pix: make([]uint8, r.Dx()*r.Dy()), Stride: r.Dx(), W: r.Dx(), H: r.Dy()}
-	for i := range m.Pix {
-		m.Pix[i] = 255
+	b := newBitmap(r.Min.X, r.Min.Y, r.Dx(), r.Dy())
+	if !s.r.held.take(d, b) {
+		return
 	}
+	for i := range b.pix {
+		b.pix[i] = 255
+	}
+	m := &gfx.Mask{Pix: b.pix, Stride: b.w, W: b.w, H: b.h}
 	d.layers = slices.Insert(d.layers, 0, Layer{Mask: m, X: r.Min.X, Y: r.Min.Y, Color: colour(s.c[3])})
 }
 

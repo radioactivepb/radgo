@@ -142,6 +142,16 @@ func (d *Decoder) assBlock(c *Cue, data []byte) bool {
 	f.text = strings.TrimRight(f.text, "\n")
 	d.script.cue(c, f, &d.runsLeft)
 	c.ASS.ReadOrder = number(parts[0])
+	// The strings are parts of the block, which can have much more: blanks,
+	// for one. Don't hold on to that.
+	e := c.ASS
+	if kept := len(e.Style) + len(e.Name) + len(e.Effect) + len(e.Text); len(data) > 2*kept+256 {
+		e.Style, e.Name, e.Effect = strings.Clone(e.Style), strings.Clone(e.Name), strings.Clone(e.Effect)
+		e.Text, c.Text = strings.Clone(e.Text), strings.Clone(c.Text)
+		for i := range c.Runs {
+			c.Runs[i].Text = strings.Clone(c.Runs[i].Text)
+		}
+	}
 	return true
 }
 

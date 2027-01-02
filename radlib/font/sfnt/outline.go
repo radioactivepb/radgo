@@ -30,7 +30,17 @@ type Outline struct {
 	Segments []Segment
 	pts      []Point      // scratch for point-matched composite glyphs
 	s        *glyfScratch // scratch for parsing and varying glyf glyphs
+	work     int
 }
+
+// Work returns about how many points and steps the last LoadGlyph into o went
+// through, also if it failed. A glyph of a font from a stranger can be put
+// together from thousands of parts and take a thousand times as long as a
+// real one, with nothing to show for it. A program that loads many can add
+// this up and stop.
+//
+// Experimental: new in 1.5.
+func (o *Outline) Work() int { return o.work }
 
 func (o *Outline) moveTo(p Point) {
 	o.Segments = append(o.Segments, Segment{Op: MoveTo, Args: [3]Point{p}})
@@ -124,6 +134,7 @@ func cubicArea(p0, p1, p2, p3 Point) float64 {
 // instance of a variable font (see Instance) the gvar deltas are applied.
 func (f *Font) LoadGlyph(g GlyphID, o *Outline) error {
 	o.Segments = o.Segments[:0]
+	o.work = 0
 	if int(g) >= f.numGlyphs {
 		return ErrNoGlyph
 	}
@@ -161,6 +172,7 @@ func (f *Font) loadGlyf(g GlyphID, o *Outline) ([2]float32, error) {
 		o.pts = l.pts[:0]
 	}
 	o.s.comp = o.s.comp[:0]
+	o.work = l.work + l.points + 16*l.loads
 	if err != nil {
 		o.Segments = o.Segments[:0]
 		return ph, err

@@ -2,8 +2,12 @@ package player
 
 import (
 	"bytes"
+	"cmp"
 	"io"
 	"os"
+	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -114,5 +118,74 @@ func TestWhichFonts(t *testing.T) {
 	}
 	if n := len(readFonts(f)); n != maxFonts {
 		t.Errorf("%d fonts, want %d", n, maxFonts)
+	}
+}
+
+// What is kept of a packet is counted, and the rest of it let go.
+func TestStyledBytes(t *testing.T) {
+	long := strings.Repeat("e", 1<<18)
+	for name, c := range map[string]struct {
+		data string
+		want int
+	}{
+		"blanks": {"0,0,Default,,0,0,0,,x" + strings.Repeat(" ", 1<<18), 0},
+		"name":   {"0,0,Default," + long + ",0,0,0,,x", 1 << 18},
+		"effect": {"0,0,Default,,0,0,0," + long + ",x", 1 << 18},
+		"style":  {"0,0," + long + ",,0,0,0,,x", 1 << 18},
+	} {
+		x := newTexts([]media.Track{{ID: 1, Kind: media.KindSubtitle, Codec: media.CodecASS, Timescale: 1000, CodecPrivate: []byte("[Script Info]\n")}})
+		var a, b runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&a)
+		for i := range 10 {
+			x.put(media.Packet{Track: 1, Pos: int64(i), PTS: int64(i), Duration: 10, Data: []byte(c.data)})
+		}
+		runtime.GC()
+		runtime.ReadMemStats(&b)
+		if n := x.bytes - 10*c.want; n < 0 || n > 10*1000 {
+			t.Errorf("%s: counted %d bytes", name, x.bytes)
+		}
+		if kept := int(b.HeapAlloc) - int(a.HeapAlloc); kept > 2*x.bytes+2<<20 {
+			t.Errorf("%s: %d bytes are kept, counted as %d", name, kept, x.bytes)
+		}
+		runtime.KeepAlive(x)
+	}
+}
+
+// Cues can come in any order, and all of them backwards.
+func TestLateCues(t *testing.T) {
+	tr := &textTrack{}
+	x := &texts{tracks: map[int]*textTrack{1: tr}}
+	n := 0
+	add := func(at time.Duration) {
+		tr.add(subtitle.Cue{Start: at * time.Second, End: time.Hour, Text: strconv.Itoa(n)})
+		n++
+	}
+	order := func() string {
+		cues, _ := x.at(1, time.Hour-1)
+		var s []string
+		for _, c := range cues {
+			s = append(s, c.Text)
+		}
+		return strings.Join(s, " ")
+	}
+	for _, at := range []time.Duration{5, 9, 3, 5, 1, 9, 3} {
+		add(at)
+	}
+	if got, want := order(), "4 2 6 0 3 1 5"; got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+	add(4)
+	add(10)
+	if got, want := order(), "4 2 6 7 0 3 1 5 8"; got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+	// This takes a minute if each is put in its place by itself.
+	for i := range maxCues / 2 {
+		add(-time.Duration(i))
+	}
+	x.at(1, 0)
+	if !slices.IsSortedFunc(tr.cues, func(a, b subtitle.Cue) int { return cmp.Compare(a.Start, b.Start) }) || len(tr.cues) != n {
+		t.Errorf("%d cues of %d are not in order", len(tr.cues), n)
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"math"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/intl/number"
+
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -288,9 +290,18 @@ func (s *Slider) keyStep() float64 {
 // known, a negative value (NewProgressBar(0), then SetValue(-1)) makes
 // it indeterminate: a moving mark. The zero ProgressBar is usable and
 // shows 0. In a right-to-left layout (Base.Direction) it fills from the
-// right.
+// right. ShowPercent writes the share done after it.
 type ProgressBar struct {
 	Base
+	// ShowPercent writes the share done, as "40%" in the locale's way,
+	// after the bar; an indeterminate bar shows none. Set it before the
+	// bar is shown, or call Relayout after.
+	//
+	// Experimental: new in 1.5, may change in a minor release.
+	ShowPercent bool
+	pct         *number.Formatter
+	pctTag      string
+
 	value    float64 // 0..1, or negative for indeterminate
 	phase    float64
 	stop     func() // the running animation
@@ -352,14 +363,52 @@ func (b *ProgressBar) animate() {
 
 // Measure returns the size the ProgressBar wants within c (Widget).
 func (b *ProgressBar) Measure(c Constraints) Size {
-	return c.Clamp(Size{max(c.MinW, 120), 6})
+	h := 6.0
+	if t := b.Theme(); b.ShowPercent && t != nil {
+		h = t.Body().Metrics().LineHeight()
+	}
+	return c.Clamp(Size{max(c.MinW, 120), h})
+}
+
+// percent writes v, a share of 1, in whole percent, never rounded up:
+// "100%" means done.
+func (b *ProgressBar) percent(v float64) string {
+	tag := resolveLocale("", b.Root(), "LC_NUMERIC").String()
+	if b.pct == nil || b.pctTag != tag {
+		f, err := number.New(tag, number.Options{Style: "percent"})
+		if err != nil {
+			f, _ = number.New("en", number.Options{Style: "percent"})
+		}
+		b.pct, b.pctTag = f, tag
+	}
+	return b.pct.Format(math.Floor(v*100+1e-7) / 100)
 }
 
 // Paint draws the ProgressBar (Widget).
 func (b *ProgressBar) Paint(p *Painter) {
 	t := p.Theme
 	r := b.Bounds()
+	whole := r
 	r.Y, r.H = (r.H-6)/2, 6
+	if b.ShowPercent {
+		// The room of "100%" at the end, kept while indeterminate too,
+		// so the bar does not change length.
+		face := t.Body()
+		tw := min(face.Advance(b.percent(1)), whole.W)
+		r.W = max(0, r.W-tw-8)
+		box := gfx.Rect{X: whole.W - tw, W: tw}
+		if b.rtl() {
+			r, box = mirrorX(r, whole.W), mirrorX(box, whole.W)
+		}
+		if b.value >= 0 {
+			s := b.percent(b.value)
+			x := box.X + box.W - face.Advance(s) // numbers end in line
+			if b.rtl() {
+				x = box.X
+			}
+			p.DrawText(face, s, x, (whole.H-face.Metrics().LineHeight())/2, t.TextMuted)
+		}
+	}
 	p.FillRound(r, 3, t.Border)
 	// Right to left the bar fills from the right.
 	mx := func(g gfx.Rect) gfx.Rect {

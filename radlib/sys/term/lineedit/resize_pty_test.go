@@ -4,7 +4,6 @@ package lineedit_test
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"slices"
@@ -46,13 +45,14 @@ func TestResizeScrollback(t *testing.T) { resizeScrollback(t, false) }
 func TestResizeLive(t *testing.T) { resizeScrollback(t, true) }
 
 // startEditor runs TestResizeEditor in a terminal and types into it.
-func startEditor(t *testing.T, prompt, typed string, live bool) *resizetest.Term {
+func startEditor(t *testing.T, prompt, typed string, live bool, env ...string) *resizetest.Term {
 	t.Helper()
 	c := exec.Command(os.Args[0], "-test.run=^TestResizeEditor$")
-	c.Env = append(os.Environ(), resizeEnv+"="+prompt)
+	c.Env = append(os.Environ(), resizeEnv+"="+prompt, "TERM_PROGRAM=")
 	if live {
 		c.Env = append(c.Env, liveEnv+"=1")
 	}
+	c.Env = append(c.Env, env...)
 	p := resizetest.Start(t, c)
 	last := prompt[strings.LastIndexByte(prompt, '\n')+1:]
 	p.Settle(resizetest.Stop, func(all string) bool { return strings.Contains(all, resizetest.Squeeze(last)) })
@@ -109,10 +109,20 @@ func TestResizeLiveKeys(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs for some seconds")
 	}
-	for _, live := range []bool{true, false} {
-		t.Run(fmt.Sprint(live), func(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		live bool
+		env  string // of a terminal where the editor waits all the same
+	}{
+		{"true", true, ""},
+		{"false", false, ""},
+		{"Apple Terminal", true, "TERM_PROGRAM=Apple_Terminal"},
+		{"Apple Terminal by its answer", true, resizetest.KindEnv + "=\x1b[>1;95;0c"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			p := startEditor(t, "edit> ", "ls", live)
+			live := c.live && c.env == ""
+			p := startEditor(t, "edit> ", "ls", c.live, c.env)
 			end := make(chan struct{})
 			go func() {
 				defer close(end)

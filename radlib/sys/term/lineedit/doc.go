@@ -88,7 +88,9 @@
 // With [Options.LiveResize] the prompt is drawn at every size on the way,
 // with the cursor hidden, and keys work at once. The editor first asks the
 // terminal for its size, so that it does not depend on how late it hears of
-// a new one; a terminal that does not answer gets the wait above.
+// a new one; a terminal that does not answer gets the wait above. So does
+// Apple's Terminal, also through ssh, as it keeps copies of a prompt that
+// is drawn during a drag in its scrollback.
 //
 // A window made so short that the prompt's top scrolls off it puts
 // those rows out of the editor's reach. While nothing but the size

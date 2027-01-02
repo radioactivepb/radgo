@@ -1315,7 +1315,7 @@ field SendOptions.Size int64
 field SendOptions.UTF8 bool
 type TLSMode int
 
-== radlib/net/mdns
+== radlib/net/mdns (experimental)
 const MaxBrowseInstances = 1024
 const Port = 5353
 var ErrConflict = errors.New("mdns: no free service instance name")

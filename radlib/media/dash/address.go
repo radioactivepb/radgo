@@ -24,7 +24,51 @@ import (
 // part is a file on the server, or some of its bytes.
 type part struct {
 	url         string
-	off, length int64 // length -1: to the end
+	off, length int64   // length -1: to the end
+	also        *others // where else it is, or nil
+}
+
+// others is the same file on other servers: ref, from each place but the first.
+type others struct {
+	ref string
+	at  *place
+}
+
+// file makes the part that is all of the file that ref names.
+func (p *place) file(ref string) (part, error) {
+	u, err := resolve(p.bases[0].url, ref)
+	if err != nil {
+		return part{}, err
+	}
+	f := part{url: u, length: -1}
+	if len(p.bases) > 1 {
+		f.also = &others{ref, p}
+	}
+	return f, nil
+}
+
+// servers returns the addresses of p, each with the name of its server.
+func (p part) servers() []server {
+	if p.also == nil {
+		return []server{{url: p.url}}
+	}
+	all := []server{{p.url, p.also.at.bases[0].name}}
+	for _, b := range p.also.at.bases[1:] {
+		u, err := resolve(b.url, p.also.ref)
+		if err != nil || slices.ContainsFunc(all, func(s server) bool { return s.url == u }) {
+			continue
+		}
+		all = append(all, server{u, b.name})
+	}
+	return all
+}
+
+type server struct{ url, name string }
+
+// bytes returns length bytes at off of the same file.
+func (p part) bytes(off, length int64) *part {
+	p.off, p.length = off, length
+	return &p
 }
 
 // run is n segments of the same duration, one after the other. Times are in
@@ -43,7 +87,7 @@ type address struct {
 	// By rule or list.
 	runs   []run
 	number int64 // of the first segment
-	name   func(number, time int64) (string, error)
+	name   func(number, time int64) (part, error)
 	list   []part
 
 	// By the file's index, which has to be fetched: then there are no runs.
@@ -97,8 +141,8 @@ func merge(levels []*xmlAddress) *xmlAddress {
 
 // address makes the address of r in the period p, from what the period, the
 // set and the representation say.
-func (b *builder) address(at place, p *period, r *rep, levels ...xmlSegments) (address, error) {
-	a := address{scale: 1, number: 1, early: at.early}
+func (b *builder) address(at *place, p *period, r *rep, levels ...xmlSegments) (address, error) {
+	a := address{scale: 1, number: 1, early: at.bases[0].early}
 	var base, list, template []*xmlAddress
 	for _, l := range levels {
 		// The innermost level that says anything decides which kind it is.
@@ -136,17 +180,16 @@ func (b *builder) address(at place, p *period, r *rep, levels ...xmlSegments) (a
 	}
 	a.early += early(x.Early, x.Complete)
 
-	here := at.base
 	switch {
 	case template != nil && x.Media != "":
-		expand := func(s string, number, time int64) (string, error) {
+		expand := func(s string, number, time int64) (part, error) {
 			s, err := fill(s, r, number, time)
 			if err != nil {
-				return "", err
+				return part{}, err
 			}
-			return resolve(here, s)
+			return at.file(s)
 		}
-		a.name = func(number, time int64) (string, error) { return expand(x.Media, number, time) }
+		a.name = func(number, time int64) (part, error) { return expand(x.Media, number, time) }
 		if _, err := a.name(a.number, a.zero); err != nil { // now, not while playing
 			return a, err
 		}
@@ -155,10 +198,10 @@ func (b *builder) address(at place, p *period, r *rep, levels ...xmlSegments) (a
 			if err != nil {
 				return a, err
 			}
-			if err := b.keep(u); err != nil {
+			if err := b.keep(u.url); err != nil {
 				return a, err
 			}
-			a.init = &part{u, 0, -1}
+			a.init = &u
 		}
 	case list != nil:
 		for _, s := range x.URLs {
@@ -184,7 +227,7 @@ func (b *builder) address(at place, p *period, r *rep, levels ...xmlSegments) (a
 				return a, err
 			}
 			if a.index.off > 0 {
-				a.init = &part{a.file.url, 0, a.index.off}
+				a.init = a.file.bytes(0, a.index.off)
 			}
 		}
 	}
@@ -325,15 +368,15 @@ func (a *address) times(b *builder, x *xmlAddress, p *period, limit int64) error
 }
 
 // partOf resolves a file and a range of its bytes, "first-last".
-func (b *builder) partOf(at place, ref, span string) (*part, error) {
-	u, err := resolve(at.base, ref)
+func (b *builder) partOf(at *place, ref, span string) (*part, error) {
+	f, err := at.file(ref)
 	if err != nil {
 		return nil, err
 	}
-	if err := b.keep(u); err != nil {
+	if err := b.keep(f.url); err != nil {
 		return nil, err
 	}
-	p := &part{u, 0, -1}
+	p := &f
 	if span == "" {
 		return p, nil
 	}
@@ -448,8 +491,8 @@ func (a *address) find(t time.Duration, exact bool) (segment, bool, error) {
 		s.part = a.list[r.first+k]
 		return s, true, nil
 	}
-	u, err := a.name(a.number+r.first+k, r.t+k*r.d)
-	s.part = part{u, 0, -1}
+	var err error
+	s.part, err = a.name(a.number+r.first+k, r.t+k*r.d)
 	return s, err == nil, err
 }
 
@@ -468,6 +511,14 @@ func (a *address) known() (time.Duration, bool) {
 		return 0, false
 	}
 	return a.when(r.t + r.n*r.d), true
+}
+
+// begins returns where the first listed segment begins, from the period's start.
+func (a *address) begins() (time.Duration, bool) {
+	if len(a.runs) == 0 {
+		return 0, false
+	}
+	return a.when(a.runs[0].t), true
 }
 
 // length returns how long the segments are, about.
@@ -554,7 +605,7 @@ func (a *address) sidx(data []byte, off int64) (segs []segment, more []part, err
 		if next/uint64(scale) > uint64(2*maxTime/time.Second) {
 			return nil, nil, bad
 		}
-		p := part{a.file.url, off, size & (1<<31 - 1)}
+		p := *a.file.bytes(off, size&(1<<31-1))
 		if size>>31 != 0 {
 			more = append(more, p)
 		} else if p.length > 0 && next > t {
@@ -668,7 +719,7 @@ func (a *address) cues(head, data []byte, off int64, dur time.Duration) ([]segme
 	zero := media.ToDuration(a.zero, a.scale)
 	var segs []segment
 	for i, c := range cues {
-		s := segment{part{a.file.url, base + c.pos, -1}, c.t - zero, 0}
+		s := segment{*a.file.bytes(base+c.pos, -1), c.t - zero, 0}
 		switch {
 		case i+1 < len(cues):
 			s.length, s.end = cues[i+1].pos-c.pos, cues[i+1].t-zero

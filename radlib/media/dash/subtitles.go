@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"strings"
 	"time"
@@ -13,10 +14,10 @@ import (
 )
 
 // Subtitles reads all of the subtitles of Representations()[i], which are
-// WebVTT, as files or in MP4, with their times as the Reader's packets have
-// them. A live stream gives what its manifest lists now. TTML subtitles (the
-// codec "stpp") are not read: the error matches ErrUnsupported. It may be
-// called while another goroutine reads packets.
+// WebVTT or TTML, as files or in MP4, with their times as the Reader's packets
+// have them. A live stream gives what its manifest lists now. For others, such
+// as TTML whose subtitles are pictures, the error matches ErrUnsupported. It may
+// be called while another goroutine reads packets.
 func (r *Reader) Subtitles(ctx context.Context, i int) (*subtitle.Script, error) {
 	if i < 0 || i >= len(r.offered) || r.offered[i].Kind != media.KindSubtitle {
 		return nil, errUnsupported("no such subtitles")
@@ -25,13 +26,15 @@ func (r *Reader) Subtitles(ctx context.Context, i int) (*subtitle.Script, error)
 	switch {
 	case want.Protected:
 		return nil, ErrProtected
-	case want.MimeType != "text/vtt" && !strings.HasPrefix(want.Codecs, "wvtt"):
+	case strings.Contains(want.Codecs, "im1i") && !strings.Contains(want.Codecs, "im1t"):
+		return nil, errUnsupported("subtitles that are pictures")
+	case !want.plain() && !strings.HasPrefix(want.Codecs, "wvtt") && !strings.HasPrefix(want.Codecs, "stpp"):
 		return nil, errUnsupported("subtitles of the kind " + first(want.Codecs, want.MimeType))
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(r.life, cancel)()
-	t := &texts{r: r, out: &subtitle.Script{Format: subtitle.WebVTT}, seen: map[string]bool{}, left: subtitle.DefaultMaxBytes}
+	t := &texts{r: r, out: &subtitle.Script{Format: want.format()}, seen: map[seenCue]bool{}, seed: maphash.MakeSeed(), left: subtitle.DefaultMaxBytes}
 	for _, p := range r.current().periods {
 		if v := p.subtitles(want); v != nil {
 			if err := t.period(ctx, p, v); err != nil {
@@ -40,6 +43,18 @@ func (r *Reader) Subtitles(ctx context.Context, i int) (*subtitle.Script, error)
 		}
 	}
 	return t.out, nil
+}
+
+// plain reports whether the segments are text files, not in a container.
+func (v *Representation) plain() bool {
+	return v.MimeType == "text/vtt" || v.MimeType == "application/ttml+xml"
+}
+
+func (v *Representation) format() subtitle.Format {
+	if strings.HasPrefix(v.Codecs, "stpp") || v.MimeType == "application/ttml+xml" {
+		return subtitle.TTML
+	}
+	return subtitle.WebVTT
 }
 
 // subtitles returns what goes on with want in p, or nil.
@@ -64,11 +79,24 @@ func (p *period) subtitles(want Representation) *rep {
 // maxTexts is how many segments subtitles can have: a day's, of two seconds.
 const maxTexts = 50000
 
+// maxKept is how many bytes the cues of all segments can have, as far as they
+// can be counted. A document can have more than it is long itself, for a text
+// that stays is in each cue of its time.
+const maxKept = 64 << 20
+
+// seenCue is a cue that was there, with a hash of its text.
+type seenCue struct {
+	start, end time.Duration
+	text       uint64
+}
+
 // texts gathers cues.
 type texts struct {
 	r     *Reader
 	out   *subtitle.Script
-	seen  map[string]bool
+	seen  map[seenCue]bool
+	seed  maphash.Seed
+	size  int   // bytes of the cues so far
 	left  int64 // bytes that may still be read
 	asked int   // segments
 }
@@ -80,7 +108,7 @@ func (t *texts) get(ctx context.Context, p part) ([]byte, error) {
 }
 
 func (t *texts) period(ctx context.Context, p *period, v *rep) error {
-	if v.MimeType == "text/vtt" && v.file != nil {
+	if v.plain() && v.file != nil {
 		// Its times count from the period's start.
 		data, err := t.get(ctx, *v.file)
 		if err != nil {
@@ -128,7 +156,7 @@ func (t *texts) period(ctx context.Context, p *period, v *rep) error {
 		if err != nil {
 			return err
 		}
-		if v.MimeType == "text/vtt" {
+		if v.plain() {
 			err = t.parse(data, shift, p)
 		} else {
 			err = t.packets(&chunk{init: start, data: data}, shift, p)
@@ -184,10 +212,26 @@ func (t *texts) packets(c *chunk, shift time.Duration, p *period) error {
 	return errUnsupported("subtitles in an unknown form")
 }
 
+// later returns t moved by d. A cue without an end has the largest time.
+func later(t, d time.Duration) time.Duration {
+	if d > 0 && t > endless-d {
+		return endless
+	}
+	return t + d
+}
+
 // add keeps the cues that are within the period.
 func (t *texts) add(cues []subtitle.Cue, shift time.Duration, p *period) error {
 	for _, c := range cues {
-		c.Start, c.End = max(c.Start+shift, p.start), min(c.End+shift, p.end())
+		// Those that are left out count too: they have been work.
+		t.size += 100 + len(c.Text)
+		for _, r := range c.Runs {
+			t.size += 100 + len(r.Text)
+		}
+		if t.size > maxKept {
+			return fmt.Errorf("%w: the text of subtitles", ErrTooLarge)
+		}
+		c.Start, c.End = max(later(c.Start, shift), p.start), min(later(c.End, shift), p.end())
 		if c.Start >= c.End {
 			continue
 		}
@@ -200,7 +244,7 @@ func (t *texts) add(cues []subtitle.Cue, shift time.Duration, p *period) error {
 				continue
 			}
 		}
-		key := fmt.Sprint(c.Start, c.End, c.Text)
+		key := seenCue{c.Start, c.End, maphash.String(t.seed, c.Text)}
 		if t.seen[key] {
 			continue
 		}

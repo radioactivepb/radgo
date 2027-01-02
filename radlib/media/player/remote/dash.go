@@ -49,12 +49,8 @@ func openDASH(ctx context.Context, rawURL string, o *Options, po *player.Options
 	if err != nil {
 		return nil, err
 	}
-	var d media.Demuxer = r
-	if r.Live() {
-		d = struct{ media.Demuxer }{r} // it can't seek
-	}
 	c := &withSubtitles{Reader: r}
-	p, err := finish(ctx, c, po, func() (*player.Player, error) { return player.New(d, po) })
+	p, err := finish(ctx, c, po, func() (*player.Player, error) { return player.New(r, po) })
 	if err == nil && !r.Live() {
 		c.loading.Add(1)
 		go c.load(p)
@@ -95,6 +91,9 @@ func (c *withSubtitles) load(p *player.Player) {
 		cues += len(s.Cues)
 		for _, c := range s.Cues {
 			size += len(c.Text)
+			for _, r := range c.Runs {
+				size += 100 + len(r.Text)
+			}
 		}
 		p.AddLoaded(subtitle.Loaded{
 			Script: s, Label: v.Label, Language: v.Language,

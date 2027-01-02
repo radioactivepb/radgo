@@ -1,5 +1,7 @@
 package video
 
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+
 // Interlaced frames hold two pictures, called fields. One is shown at a time,
 // and the rows of the other are made up, in each plane, of
 //
@@ -91,18 +93,29 @@ func (q *plane) fillRow(dst []uint16, y int, bits uint) {
 	a, b, c, d, e, g, h := row(-1), row(1), row(-3), row(3), row(0), row(-2), row(2)
 	n := len(dst)
 	if q.wide {
-		fill(dst, wide(a, n), wide(b, n), wide(c, n), wide(d, n), wide(e, n), wide(g, n), wide(h, n), 1<<16-1, 4-bits)
+		r := [7][]uint16{wide(a, n), wide(b, n), wide(c, n), wide(d, n), wide(e, n), wide(g, n), wide(h, n)}
+		done := 0
+		if vectors {
+			done = codec.FillWords(dst, &r, 4-bits)
+		}
+		fill(dst, &r, done, 1<<16-1, 4-bits)
 		return
 	}
-	fill(dst, a[:n], b[:n], c[:n], d[:n], e[:n], g[:n], h[:n], 1<<8-1, 4-bits)
+	r := [7][]byte{a[:n], b[:n], c[:n], d[:n], e[:n], g[:n], h[:n]}
+	done := 0
+	if vectors { // bits is 4 here
+		done = codec.FillBytes(dst, &r)
+	}
+	fill(dst, &r, done, 1<<8-1, 4-bits)
 }
 
-func fill[T byte | uint16](dst []uint16, a, b, c, d, e, g, h []T, most int32, down uint) {
+// fill makes up dst from the sample done on.
+func fill[T byte | uint16](dst []uint16, r *[7][]T, done int, most int32, down uint) {
 	n := len(dst)
-	a, b, c, d, e, g, h = a[:n], b[:n], c[:n], d[:n], e[:n], g[:n], h[:n]
+	a, b, c, d, e, g, h := r[0][:n], r[1][:n], r[2][:n], r[3][:n], r[4][:n], r[5][:n], r[6][:n]
 	// What is above the samples of 12 bits has to stay within 16 as well.
 	most = min(most<<4, (1<<16-1)<<down)
-	for x := range dst {
+	for x := done; x < n; x++ {
 		v := 9*(int32(a[x])+int32(b[x])) - int32(c[x]) - int32(d[x]) + 4*int32(e[x]) - 2*(int32(g[x])+int32(h[x]))
 		dst[x] = uint16(min(max(v, 0), most) >> down)
 	}

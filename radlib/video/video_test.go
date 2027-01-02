@@ -292,19 +292,30 @@ func BenchmarkDrawTo(b *testing.B) {
 		f     Format
 		color media.ColorInfo
 		size  image.Point
+		lines bool
 	}{
-		{"1080p", I420, media.ColorInfo{}, image.Pt(1920, 1080)},
-		{"1080p on 4K", I420, media.ColorInfo{}, image.Pt(3840, 2160)},
-		{"1080p on 720p", NV12, media.ColorInfo{}, image.Pt(1280, 720)},
-		{"1080p PQ", P010, media.ColorInfo{Transfer: 16, Primaries: 9}, image.Pt(1920, 1080)},
+		{"1080p", I420, media.ColorInfo{}, image.Pt(1920, 1080), false},
+		{"1080p NV12", NV12, media.ColorInfo{}, image.Pt(1920, 1080), false},
+		{"1080p 10 bits", P010, media.ColorInfo{}, image.Pt(1920, 1080), false},
+		{"1080p on 4K", I420, media.ColorInfo{}, image.Pt(3840, 2160), false},
+		{"1080p on 720p", NV12, media.ColorInfo{}, image.Pt(1280, 720), false},
+		{"1080p on 480p", NV12, media.ColorInfo{}, image.Pt(854, 480), false},
+		{"1080p interlaced", NV12, media.ColorInfo{}, image.Pt(1920, 1080), true},
+		{"1080p PQ", P010, media.ColorInfo{Transfer: 16, Primaries: 9}, image.Pt(1920, 1080), false},
 	} {
 		b.Run(c.name, func(b *testing.B) {
 			f, err := NewFrame(c.f, 1920, 1080)
 			if err != nil {
 				b.Fatal(err)
 			}
-			f.Color = c.color
+			for i := range f.Planes {
+				for k := range f.Planes[i] {
+					f.Planes[i][k] = byte(k * 7)
+				}
+			}
+			f.Color, f.Interlaced = c.color, c.lines
 			s := gfx.NewSurface(c.size.X, c.size.Y)
+			b.ReportAllocs()
 			for b.Loop() {
 				f.DrawTo(s)
 			}

@@ -97,6 +97,8 @@ type View struct {
 
 	cache    *gfx.Surface // frame in the size it has on the screen, for the CPU
 	cacheOf  *video.Frame
+	drawn    int  // how often the CPU has drawn frame
+	again    bool // it drew the last one more than once
 	inFlight latest
 	texts    texts
 	screen   screen
@@ -229,6 +231,9 @@ func (v *View) show(f *video.Frame, s *gfx.Surface) {
 	}
 	if v.cacheOf != f {
 		v.cacheOf = nil
+	}
+	if v.frame != f {
+		v.again, v.drawn = v.drawn > 1, 0
 	}
 	v.frame, v.image, v.turn = f, s, turn
 	v.painted = false
@@ -432,8 +437,14 @@ func (v *View) draw(c gfx.Canvas, to gfx.Rect) {
 		v.frame.Draw(c, to)
 		return
 	}
-	// The CPU draws. What lies over the picture, such as controls, can have
-	// it painted several times for each frame: convert it once.
+	// The CPU draws, straight to where the picture is shown. What lies over
+	// it, such as controls, can have it painted several times for each frame:
+	// then it is converted once and kept.
+	v.drawn = min(v.drawn+1, 2)
+	if v.drawn == 1 && !v.again {
+		v.frame.Draw(c, to)
+		return
+	}
 	if v.cache == nil || v.cache.W != w || v.cache.H != h {
 		v.cache, v.cacheOf = gfx.NewSurface(w, h), nil
 	}

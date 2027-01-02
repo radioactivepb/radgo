@@ -305,6 +305,7 @@ func (c *vec) min32(a, b v) v  { return c.two("VPMINSD", "smin", "4s", a, b) }
 func (c *vec) minu32(a, b v) v { return c.two("VPMINUD", "umin", "4s", a, b) }
 func (c *vec) and(a, b v) v    { return c.two("VPAND", "and", "16b", a, b) }
 func (c *vec) or(a, b v) v     { return c.two("VPOR", "orr", "16b", a, b) }
+func (c *vec) xor(a, b v) v    { return c.two("VPXOR", "eor", "16b", a, b) }
 
 // eq32 compares double words.
 func (c *vec) eq32(a, b v) v { return c.two("VPCMPEQD", "cmeq", "4s", a, b) }

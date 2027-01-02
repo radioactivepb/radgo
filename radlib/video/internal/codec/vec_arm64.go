@@ -266,6 +266,92 @@ func vp9EdgeVNEON(q0 *uint16, stride int, edges *Edge, e *EdgeDepth)
 func vp9EdgeV(q0 *uint16, stride int, edges *Edge, e *EdgeDepth) { vp9EdgeVNEON(q0, stride, edges, e) }
 
 //go:noescape
+func fillBlockNEON(dst *uint16, ds, w, h, v int)
+
+func fillBlock(dst *uint16, ds, w, h, v int) { fillBlockNEON(dst, ds, w, h, v) }
+
+//go:noescape
+func spreadLeftNEON(dst *uint16, ds int, left *uint16, w, h int)
+
+func spreadLeft(dst *uint16, ds int, left *uint16, w, h int) { spreadLeftNEON(dst, ds, left, w, h) }
+
+//go:noescape
+func trueMotionNEON(dst *uint16, ds int, above, left *uint16, w, h, corner, hi int)
+
+func trueMotion(dst *uint16, ds int, above, left *uint16, w, h, corner, hi int) {
+	trueMotionNEON(dst, ds, above, left, w, h, corner, hi)
+}
+
+//go:noescape
+func paethNEON(dst *uint16, ds int, above, left *uint16, w, h, corner int)
+
+func paeth(dst *uint16, ds int, above, left *uint16, w, h, corner int) {
+	paethNEON(dst, ds, above, left, w, h, corner)
+}
+
+//go:noescape
+func smoothDownNEON(dst *uint16, ds int, above, weights *uint16, w, h, below int)
+
+func smoothDown(dst *uint16, ds int, above, weights *uint16, w, h, below int) {
+	smoothDownNEON(dst, ds, above, weights, w, h, below)
+}
+
+//go:noescape
+func smoothAcrossNEON(dst *uint16, ds int, left, weights *uint16, w, h, right int)
+
+func smoothAcross(dst *uint16, ds int, left, weights *uint16, w, h, right int) {
+	smoothAcrossNEON(dst, ds, left, weights, w, h, right)
+}
+
+//go:noescape
+func smoothNEON(dst *uint16, ds int, above, left, across, down *uint16, w, h, below, right, both int)
+
+func smooth(dst *uint16, ds int, above, left, across, down *uint16, w, h, below, right, both int) {
+	smoothNEON(dst, ds, above, left, across, down, w, h, below, right, both)
+}
+
+//go:noescape
+func betweenNEON(dst, a, b *uint16, n, weight int)
+
+func between(dst, a, b *uint16, n, weight int) { betweenNEON(dst, a, b, n, weight) }
+
+//go:noescape
+func softenNEON(dst, src *uint16, n, outer, next, middle int)
+
+func soften(dst, src *uint16, n, outer, next, middle int) {
+	softenNEON(dst, src, n, outer, next, middle)
+}
+
+//go:noescape
+func transposeBlockNEON(dst *uint16, ds int, src *uint16, ss, w, h int)
+
+func transposeBlock(dst *uint16, ds int, src *uint16, ss, w, h int) {
+	transposeBlockNEON(dst, ds, src, ss, w, h)
+}
+
+//go:noescape
+func recurseNEON(pix *uint16, stride, w int, taps *int16, hi int)
+
+func recurse(pix *uint16, stride, w int, taps *int16, hi int) { recurseNEON(pix, stride, w, taps, hi) }
+
+//go:noescape
+func luma420NEON(dst, src *uint16, ss, w, h int)
+
+func luma420(dst, src *uint16, ss, w, h int) { luma420NEON(dst, src, ss, w, h) }
+
+//go:noescape
+func luma422NEON(dst, src *uint16, ss, w, h int)
+
+func luma422(dst, src *uint16, ss, w, h int) { luma422NEON(dst, src, ss, w, h) }
+
+//go:noescape
+func addLumaNEON(dst *uint16, ds int, luma *uint16, w, h, mean, scale, sign, hi int)
+
+func addLuma(dst *uint16, ds int, luma *uint16, w, h, mean, scale, sign, hi int) {
+	addLumaNEON(dst, ds, luma, w, h, mean, scale, sign, hi)
+}
+
+//go:noescape
 func cdefCostsNEON(cost *int32, pix *uint16, stride, sh int)
 
 func cdefCosts(cost *int32, pix *uint16, stride, sh int) { cdefCostsNEON(cost, pix, stride, sh) }

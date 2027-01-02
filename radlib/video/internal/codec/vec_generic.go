@@ -84,6 +84,36 @@ func vp9EdgeH(q0 *uint16, stride int, edges *Edge, e *EdgeDepth) { panic("no vec
 
 func vp9EdgeV(q0 *uint16, stride int, edges *Edge, e *EdgeDepth) { panic("no vectors") }
 
+func fillBlock(dst *uint16, ds, w, h, v int) { panic("no vectors") }
+
+func spreadLeft(dst *uint16, ds int, left *uint16, w, h int) { panic("no vectors") }
+
+func trueMotion(dst *uint16, ds int, above, left *uint16, w, h, corner, hi int) { panic("no vectors") }
+
+func paeth(dst *uint16, ds int, above, left *uint16, w, h, corner int) { panic("no vectors") }
+
+func smoothDown(dst *uint16, ds int, above, weights *uint16, w, h, below int) { panic("no vectors") }
+
+func smoothAcross(dst *uint16, ds int, left, weights *uint16, w, h, right int) { panic("no vectors") }
+
+func smooth(dst *uint16, ds int, above, left, across, down *uint16, w, h, below, right, both int) {
+	panic("no vectors")
+}
+
+func between(dst, a, b *uint16, n, weight int) { panic("no vectors") }
+
+func soften(dst, src *uint16, n, outer, next, middle int) { panic("no vectors") }
+
+func transposeBlock(dst *uint16, ds int, src *uint16, ss, w, h int) { panic("no vectors") }
+
+func recurse(pix *uint16, stride, w int, taps *int16, hi int) { panic("no vectors") }
+
+func luma420(dst, src *uint16, ss, w, h int) { panic("no vectors") }
+
+func luma422(dst, src *uint16, ss, w, h int) { panic("no vectors") }
+
+func addLuma(dst *uint16, ds int, luma *uint16, w, h, mean, scale, sign, hi int) { panic("no vectors") }
+
 func cdefCosts(cost *int32, pix *uint16, stride, sh int) { panic("no vectors") }
 
 // The transforms by size, 4<<i numbers, and for how many of the input may not

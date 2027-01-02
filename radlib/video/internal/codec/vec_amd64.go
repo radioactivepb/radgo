@@ -266,6 +266,92 @@ func vp9EdgeVAVX2(q0 *uint16, stride int, edges *Edge, e *EdgeDepth)
 func vp9EdgeV(q0 *uint16, stride int, edges *Edge, e *EdgeDepth) { vp9EdgeVAVX2(q0, stride, edges, e) }
 
 //go:noescape
+func fillBlockAVX2(dst *uint16, ds, w, h, v int)
+
+func fillBlock(dst *uint16, ds, w, h, v int) { fillBlockAVX2(dst, ds, w, h, v) }
+
+//go:noescape
+func spreadLeftAVX2(dst *uint16, ds int, left *uint16, w, h int)
+
+func spreadLeft(dst *uint16, ds int, left *uint16, w, h int) { spreadLeftAVX2(dst, ds, left, w, h) }
+
+//go:noescape
+func trueMotionAVX2(dst *uint16, ds int, above, left *uint16, w, h, corner, hi int)
+
+func trueMotion(dst *uint16, ds int, above, left *uint16, w, h, corner, hi int) {
+	trueMotionAVX2(dst, ds, above, left, w, h, corner, hi)
+}
+
+//go:noescape
+func paethAVX2(dst *uint16, ds int, above, left *uint16, w, h, corner int)
+
+func paeth(dst *uint16, ds int, above, left *uint16, w, h, corner int) {
+	paethAVX2(dst, ds, above, left, w, h, corner)
+}
+
+//go:noescape
+func smoothDownAVX2(dst *uint16, ds int, above, weights *uint16, w, h, below int)
+
+func smoothDown(dst *uint16, ds int, above, weights *uint16, w, h, below int) {
+	smoothDownAVX2(dst, ds, above, weights, w, h, below)
+}
+
+//go:noescape
+func smoothAcrossAVX2(dst *uint16, ds int, left, weights *uint16, w, h, right int)
+
+func smoothAcross(dst *uint16, ds int, left, weights *uint16, w, h, right int) {
+	smoothAcrossAVX2(dst, ds, left, weights, w, h, right)
+}
+
+//go:noescape
+func smoothAVX2(dst *uint16, ds int, above, left, across, down *uint16, w, h, below, right, both int)
+
+func smooth(dst *uint16, ds int, above, left, across, down *uint16, w, h, below, right, both int) {
+	smoothAVX2(dst, ds, above, left, across, down, w, h, below, right, both)
+}
+
+//go:noescape
+func betweenAVX2(dst, a, b *uint16, n, weight int)
+
+func between(dst, a, b *uint16, n, weight int) { betweenAVX2(dst, a, b, n, weight) }
+
+//go:noescape
+func softenAVX2(dst, src *uint16, n, outer, next, middle int)
+
+func soften(dst, src *uint16, n, outer, next, middle int) {
+	softenAVX2(dst, src, n, outer, next, middle)
+}
+
+//go:noescape
+func transposeBlockAVX2(dst *uint16, ds int, src *uint16, ss, w, h int)
+
+func transposeBlock(dst *uint16, ds int, src *uint16, ss, w, h int) {
+	transposeBlockAVX2(dst, ds, src, ss, w, h)
+}
+
+//go:noescape
+func recurseAVX2(pix *uint16, stride, w int, taps *int16, hi int)
+
+func recurse(pix *uint16, stride, w int, taps *int16, hi int) { recurseAVX2(pix, stride, w, taps, hi) }
+
+//go:noescape
+func luma420AVX2(dst, src *uint16, ss, w, h int)
+
+func luma420(dst, src *uint16, ss, w, h int) { luma420AVX2(dst, src, ss, w, h) }
+
+//go:noescape
+func luma422AVX2(dst, src *uint16, ss, w, h int)
+
+func luma422(dst, src *uint16, ss, w, h int) { luma422AVX2(dst, src, ss, w, h) }
+
+//go:noescape
+func addLumaAVX2(dst *uint16, ds int, luma *uint16, w, h, mean, scale, sign, hi int)
+
+func addLuma(dst *uint16, ds int, luma *uint16, w, h, mean, scale, sign, hi int) {
+	addLumaAVX2(dst, ds, luma, w, h, mean, scale, sign, hi)
+}
+
+//go:noescape
 func cdefCostsAVX2(cost *int32, pix *uint16, stride, sh int)
 
 func cdefCosts(cost *int32, pix *uint16, stride, sh int) { cdefCostsAVX2(cost, pix, stride, sh) }

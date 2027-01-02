@@ -14747,6 +14747,725 @@ l4:
 	WORD $0xfc008077 // stur d23, [x3, #8]
 	RET
 
+// func fillBlockNEON(dst *uint16, ds, w, h, v int)
+TEXT ·fillBlockNEON(SB), NOSPLIT, $0-40
+	MOVD dst+0(FP), R0
+	MOVD ds+8(FP), R1
+	MOVD w+16(FP), R2
+	MOVD h+24(FP), R3
+	MOVD v+32(FP), R20
+	WORD $0x4e020e80 // dup v0.8h, w20
+	CMP $8, R2
+	BLT l1
+l2:
+	MOVD R0, R4
+	MOVD R2, R5
+l3:
+	WORD $0x3d800080 // str q0, [x4, #0]
+	ADD $16, R4
+	SUBS $8, R5
+	BGT l3
+	ADD R1, R0
+	SUBS $1, R3
+	BGT l2
+	RET
+l1:
+l4:
+	WORD $0xfd000000 // str d0, [x0, #0]
+	ADD R1, R0
+	SUBS $1, R3
+	BGT l4
+	RET
+
+// func spreadLeftNEON(dst *uint16, ds int, left *uint16, w, h int)
+TEXT ·spreadLeftNEON(SB), NOSPLIT, $0-40
+	MOVD dst+0(FP), R0
+	MOVD ds+8(FP), R1
+	MOVD left+16(FP), R2
+	MOVD w+24(FP), R3
+	MOVD h+32(FP), R4
+	CMP $8, R3
+	BLT l1
+l2:
+	MOVHU 0(R2), R20
+	WORD $0x4e020e80 // dup v0.8h, w20
+	ADD $2, R2
+	MOVD R0, R5
+	MOVD R3, R6
+l3:
+	WORD $0x3d8000a0 // str q0, [x5, #0]
+	ADD $16, R5
+	SUBS $8, R6
+	BGT l3
+	ADD R1, R0
+	SUBS $1, R4
+	BGT l2
+	RET
+l1:
+l4:
+	MOVHU 0(R2), R20
+	WORD $0x4e020e80 // dup v0.8h, w20
+	ADD $2, R2
+	WORD $0xfd000000 // str d0, [x0, #0]
+	ADD R1, R0
+	SUBS $1, R4
+	BGT l4
+	RET
+
+// func trueMotionNEON(dst *uint16, ds int, above, left *uint16, w, h, corner, hi int)
+TEXT ·trueMotionNEON(SB), NOSPLIT, $0-64
+	MOVD dst+0(FP), R0
+	MOVD ds+8(FP), R1
+	MOVD above+16(FP), R2
+	MOVD left+24(FP), R3
+	MOVD w+32(FP), R4
+	MOVD h+40(FP), R5
+	MOVD corner+48(FP), R20
+	WORD $0x4e020e80 // dup v0.8h, w20
+	MOVD hi+56(FP), R20
+	WORD $0x4e020e81 // dup v1.8h, w20
+	CMP $8, R4
+	BLT l1
+	WORD $0x6e221c42 // eor v2.16b, v2.16b, v2.16b
+l2:
+	MOVHU 0(R3), R20
+	WORD $0x4e020e83 // dup v3.8h, w20
+	WORD $0x6e608463 // sub v3.8h, v3.8h, v0.8h
+	ADD $2, R3
+	MOVD R0, R6
+	MOVD R2, R7
+	MOVD R4, R8
+l3:
+	WORD $0x3dc000e4 // ldr q4, [x7, #0]
+	WORD $0x4e638484 // add v4.8h, v4.8h, v3.8h
+	WORD $0x4e626484 // smax v4.8h, v4.8h, v2.8h
+	WORD $0x4e616c84 // smin v4.8h, v4.8h, v1.8h
+	WORD $0x3d8000c4 // str q4, [x6, #0]
+	ADD $16, R6
+	ADD $16, R7
+	SUBS $8, R8
+	BGT l3
+	ADD R1, R0
+	SUBS $1, R5
+	BGT l2
+	RET
+l1:
+	WORD $0x6e221c42 // eor v2.16b, v2.16b, v2.16b
+l4:
+	MOVHU 0(R3), R20
+	WORD $0x4e020e83 // dup v3.8h, w20
+	WORD $0x6e608463 // sub v3.8h, v3.8h, v0.8h
+	ADD $2, R3
+	WORD $0xfd400044 // ldr d4, [x2, #0]
+	WORD $0x4e638484 // add v4.8h, v4.8h, v3.8h
+	WORD $0x4e626484 // smax v4.8h, v4.8h, v2.8h
+	WORD $0x4e616c84 // smin v4.8h, v4.8h, v1.8h
+	WORD $0xfd000004 // str d4, [x0, #0]
+	ADD R1, R0
+	SUBS $1, R5
+	BGT l4
+	RET
+
+// func paethNEON(dst *uint16, ds int, above, left *uint16, w, h, corner int)
+TEXT ·paethNEON(SB), NOSPLIT, $0-56
+	MOVD dst+0(FP), R0
+	MOVD ds+8(FP), R1
+	MOVD above+16(FP), R2
+	MOVD left+24(FP), R3
+	MOVD w+32(FP), R4
+	MOVD h+40(FP), R5
+	MOVD corner+48(FP), R20
+	WORD $0x4e020e80 // dup v0.8h, w20
+	CMP $8, R4
+	BLT l1
+l2:
+	MOVHU 0(R3), R20
+	WORD $0x4e020e81 // dup v1.8h, w20
+	ADD $2, R3
+	WORD $0x6e608422 // sub v2.8h, v1.8h, v0.8h
+	WORD $0x4e60b843 // abs v3.8h, v2.8h
+	MOVD R0, R6
+	MOVD R2, R7
+	MOVD R4, R8
+l3:
+	WORD $0x3dc000e4 // ldr q4, [x7, #0]
+	WORD $0x6e608485 // sub v5.8h, v4.8h, v0.8h
+	WORD $0x4e60b8a6 // abs v6.8h, v5.8h
+	WORD $0x4e6284a5 // add v5.8h, v5.8h, v2.8h
+	WORD $0x4e60b8a5 // abs v5.8h, v5.8h
+	WORD $0x4e6334c7 // cmgt v7.8h, v6.8h, v3.8h
+	WORD $0x4e6534c6 // cmgt v6.8h, v6.8h, v5.8h
+	WORD $0x4ea61ce7 // orr v7.16b, v7.16b, v6.16b
+	WORD $0x4e653465 // cmgt v5.8h, v3.8h, v5.8h
+	WORD $0x4ea51ca5 // orr v5.16b, v5.16b, v5.16b
+	WORD $0x6e641c05 // bsl v5.16b, v0.16b, v4.16b
+	WORD $0x4ea71ce7 // orr v7.16b, v7.16b, v7.16b
+	WORD $0x6e611ca7 // bsl v7.16b, v5.16b, v1.16b
+	WORD $0x3d8000c7 // str q7, [x6, #0]
+	ADD $16, R6
+	ADD $16, R7
+	SUBS $8, R8
+	BGT l3
+	ADD R1, R0
+	SUBS $1, R5
+	BGT l2
+	RET
+l1:
+l4:
+	MOVHU 0(R3), R20
+	WORD $0x4e020e81 // dup v1.8h, w20
+	ADD $2, R3
+	WORD $0x6e608422 // sub v2.8h, v1.8h, v0.8h
+	WORD $0x4e60b843 // abs v3.8h, v2.8h
+	WORD $0xfd400044 // ldr d4, [x2, #0]
+	WORD $0x6e608485 // sub v5.8h, v4.8h, v0.8h
+	WORD $0x4e60b8a6 // abs v6.8h, v5.8h
+	WORD $0x4e6284a5 // add v5.8h, v5.8h, v2.8h
+	WORD $0x4e60b8a5 // abs v5.8h, v5.8h
+	WORD $0x4e6334c2 // cmgt v2.8h, v6.8h, v3.8h
+	WORD $0x4e6534c6 // cmgt v6.8h, v6.8h, v5.8h
+	WORD $0x4ea61c42 // orr v2.16b, v2.16b, v6.16b
+	WORD $0x4e653463 // cmgt v3.8h, v3.8h, v5.8h
+	WORD $0x4ea31c63 // orr v3.16b, v3.16b, v3.16b
+	WORD $0x6e641c03 // bsl v3.16b, v0.16b, v4.16b
+	WORD $0x4ea21c42 // orr v2.16b, v2.16b, v2.16b
+	WORD $0x6e611c62 // bsl v2.16b, v3.16b, v1.16b
+	WORD $0xfd000002 // str d2, [x0, #0]
+	ADD R1, R0
+	SUBS $1, R5
+	BGT l4
+	RET
+
+// func smoothDownNEON(dst *uint16, ds int, above, weights *uint16, w, h, below int)
+TEXT ·smoothDownNEON(SB), NOSPLIT, $0-56
+	MOVD dst+0(FP), R0
+	MOVD ds+8(FP), R1
+	MOVD above+16(FP), R2
+	MOVD weights+24(FP), R3
+	MOVD w+32(FP), R4
+	MOVD h+40(FP), R5
+	MOVD below+48(FP), R20
+	WORD $0x4e020e80 // dup v0.8h, w20
+	CMP $8, R4
+	BLT l1
+l2:
+	MOVHU 0(R3), R20
+	WORD $0x4e020e81 // dup v1.8h, w20
+	WORD $0x4f175421 // shl v1.8h, v1.8h, #7
+	ADD $2, R3
+	MOVD R0, R6
+	MOVD R2, R7
+	MOVD R4, R8
+l3:
+	WORD $0x3dc000e2 // ldr q2, [x7, #0]
+	WORD $0x6e608442 // sub v2.8h, v2.8h, v0.8h
+	WORD $0x6e61b442 // sqrdmulh v2.8h, v2.8h, v1.8h
+	WORD $0x4e628402 // add v2.8h, v0.8h, v2.8h
+	WORD $0x3d8000c2 // str q2, [x6, #0]
+	ADD $16, R6
+	ADD $16, R7
+	SUBS $8, R8
+	BGT l3
+	ADD R1, R0
+	SUBS $1, R5
+	BGT l2
+	RET
+l1:
+l4:
+	MOVHU 0(R3), R20
+	WORD $0x4e020e81 // dup v1.8h, w20
+	WORD $0x4f175421 // shl v1.8h, v1.8h, #7
+	ADD $2, R3
+	WORD $0xfd400042 // ldr d2, [x2, #0]
+	WORD $0x6e608442 // sub v2.8h, v2.8h, v0.8h
+	WORD $0x6e61b442 // sqrdmulh v2.8h, v2.8h, v1.8h
+	WORD $0x4e628402 // add v2.8h, v0.8h, v2.8h
+	WORD $0xfd000002 // str d2, [x0, #0]
+	ADD R1, R0
+	SUBS $1, R5
+	BGT l4
+	RET
+
+// func smoothAcrossNEON(dst *uint16, ds int, left, weights *uint16, w, h, right int)
+TEXT ·smoothAcrossNEON(SB), NOSPLIT, $0-56
+	MOVD dst+0(FP), R0
+	MOVD ds+8(FP), R1
+	MOVD left+16(FP), R2
+	MOVD weights+24(FP), R3
+	MOVD w+32(FP), R4
+	MOVD h+40(FP), R5
+	MOVD right+48(FP), R20
+	WORD $0x4e020e80 // dup v0.8h, w20
+	CMP $8, R4
+	BLT l1
+l2:
+	MOVHU 0(R2), R20
+	WORD $0x4e020e81 // dup v1.8h, w20
+	WORD $0x6e608421 // sub v1.8h, v1.8h, v0.8h
+	ADD $2, R2
+	MOVD R0, R6
+	MOVD R3, R7
+	MOVD R4, R8
+l3:
+	WORD $0x3dc000e2 // ldr q2, [x7, #0]
+	WORD $0x4f175442 // shl v2.8h, v2.8h, #7
+	WORD $0x6e62b422 // sqrdmulh v2.8h, v1.8h, v2.8h
+	WORD $0x4e628402 // add v2.8h, v0.8h, v2.8h
+	WORD $0x3d8000c2 // str q2, [x6, #0]
+	ADD $16, R6
+	ADD $16, R7
+	SUBS $8, R8
+	BGT l3
+	ADD R1, R0
+	SUBS $1, R5
+	BGT l2
+	RET
+l1:
+l4:
+	MOVHU 0(R2), R20
+	WORD $0x4e020e81 // dup v1.8h, w20
+	WORD $0x6e608421 // sub v1.8h, v1.8h, v0.8h
+	ADD $2, R2
+	WORD $0xfd400062 // ldr d2, [x3, #0]
+	WORD $0x4f175442 // shl v2.8h, v2.8h, #7
+	WORD $0x6e62b421 // sqrdmulh v1.8h, v1.8h, v2.8h
+	WORD $0x4e618401 // add v1.8h, v0.8h, v1.8h
+	WORD $0xfd000001 // str d1, [x0, #0]
+	ADD R1, R0
+	SUBS $1, R5
+	BGT l4
+	RET
+
+// func smoothNEON(dst *uint16, ds int, above, left, across, down *uint16, w, h, below, right, both int)
+TEXT ·smoothNEON(SB), NOSPLIT, $0-88
+	MOVD dst+0(FP), R0
+	MOVD ds+8(FP), R1
+	MOVD above+16(FP), R2
+	MOVD left+24(FP), R3
+	MOVD across+32(FP), R4
+	MOVD down+40(FP), R5
+	MOVD w+48(FP), R6
+	MOVD h+56(FP), R7
+	MOVD below+64(FP), R20
+	WORD $0x4e020e80 // dup v0.8h, w20
+	MOVD right+72(FP), R20
+	WORD $0x4e020e81 // dup v1.8h, w20
+	MOVD both+80(FP), R20
+	WORD $0x4e040e82 // dup v2.4s, w20
+	CMP $8, R6
+	BLT l1
+l2:
+	MOVHU 0(R3), R20
+	WORD $0x4e020e83 // dup v3.8h, w20
+	WORD $0x6e618463 // sub v3.8h, v3.8h, v1.8h
+	ADD $2, R3
+	MOVHU 0(R5), R20
+	WORD $0x4e020e84 // dup v4.8h, w20
+	ADD $2, R5
+	MOVD R0, R8
+	MOVD R2, R9
+	MOVD R4, R10
+	MOVD R6, R11
+l3:
+	WORD $0x3dc00125 // ldr q5, [x9, #0]
+	WORD $0x6e6084a5 // sub v5.8h, v5.8h, v0.8h
+	WORD $0x3dc00146 // ldr q6, [x10, #0]
+	WORD $0x0e64c0a7 // smull v7.4s, v5.4h, v4.4h
+	WORD $0x4e64c0a5 // smull2 v5.4s, v5.8h, v4.8h
+	WORD $0x0e668067 // smlal v7.4s, v3.4h, v6.4h
+	WORD $0x4e668065 // smlal2 v5.4s, v3.8h, v6.8h
+	WORD $0x4ea284e7 // add v7.4s, v7.4s, v2.4s
+	WORD $0x4f3704e7 // sshr v7.4s, v7.4s, #9
+	WORD $0x4ea284a5 // add v5.4s, v5.4s, v2.4s
+	WORD $0x4f3704a5 // sshr v5.4s, v5.4s, #9
+	WORD $0x0e6148e7 // sqxtn v7.4h, v7.4s
+	WORD $0x4e6148a7 // sqxtn2 v7.8h, v5.4s
+	WORD $0x3d800107 // str q7, [x8, #0]
+	ADD $16, R8
+	ADD $16, R9
+	ADD $16, R10
+	SUBS $8, R11
+	BGT l3
+	ADD R1, R0
+	SUBS $1, R7
+	BGT l2
+	RET
+l1:
+l4:
+	MOVHU 0(R3), R20
+	WORD $0x4e020e83 // dup v3.8h, w20
+	WORD $0x6e618463 // sub v3.8h, v3.8h, v1.8h
+	ADD $2, R3
+	MOVHU 0(R5), R20
+	WORD $0x4e020e84 // dup v4.8h, w20
+	ADD $2, R5
+	WORD $0xfd400045 // ldr d5, [x2, #0]
+	WORD $0x6e6084a5 // sub v5.8h, v5.8h, v0.8h
+	WORD $0xfd400086 // ldr d6, [x4, #0]
+	WORD $0x0e64c0a7 // smull v7.4s, v5.4h, v4.4h
+	WORD $0x4e64c0a5 // smull2 v5.4s, v5.8h, v4.8h
+	WORD $0x0e668067 // smlal v7.4s, v3.4h, v6.4h
+	WORD $0x4e668065 // smlal2 v5.4s, v3.8h, v6.8h
+	WORD $0x4ea284e7 // add v7.4s, v7.4s, v2.4s
+	WORD $0x4f3704e7 // sshr v7.4s, v7.4s, #9
+	WORD $0x4ea284a5 // add v5.4s, v5.4s, v2.4s
+	WORD $0x4f3704a5 // sshr v5.4s, v5.4s, #9
+	WORD $0x0e6148e7 // sqxtn v7.4h, v7.4s
+	WORD $0x4e6148a7 // sqxtn2 v7.8h, v5.4s
+	WORD $0xfd000007 // str d7, [x0, #0]
+	ADD R1, R0
+	SUBS $1, R7
+	BGT l4
+	RET
+
+// func betweenNEON(dst, a, b *uint16, n, weight int)
+TEXT ·betweenNEON(SB), NOSPLIT, $0-40
+	MOVD dst+0(FP), R0
+	MOVD a+8(FP), R1
+	MOVD b+16(FP), R2
+	MOVD n+24(FP), R3
+	MOVD weight+32(FP), R20
+	WORD $0x4e020e80 // dup v0.8h, w20
+	CMP $8, R3
+	BLT l1
+l2:
+	WORD $0x3dc00021 // ldr q1, [x1, #0]
+	WORD $0x3dc00042 // ldr q2, [x2, #0]
+	WORD $0x6e618442 // sub v2.8h, v2.8h, v1.8h
+	WORD $0x6e60b442 // sqrdmulh v2.8h, v2.8h, v0.8h
+	WORD $0x4e628421 // add v1.8h, v1.8h, v2.8h
+	WORD $0x3d800001 // str q1, [x0, #0]
+	ADD $16, R0
+	ADD $16, R1
+	ADD $16, R2
+	SUBS $8, R3
+	BGT l2
+	RET
+l1:
+	WORD $0xfd400021 // ldr d1, [x1, #0]
+	WORD $0xfd400042 // ldr d2, [x2, #0]
+	WORD $0x6e618442 // sub v2.8h, v2.8h, v1.8h
+	WORD $0x6e60b442 // sqrdmulh v2.8h, v2.8h, v0.8h
+	WORD $0x4e628421 // add v1.8h, v1.8h, v2.8h
+	WORD $0xfd000001 // str d1, [x0, #0]
+	RET
+
+// func softenNEON(dst, src *uint16, n, outer, next, middle int)
+TEXT ·softenNEON(SB), NOSPLIT, $0-48
+	MOVD dst+0(FP), R0
+	MOVD src+8(FP), R1
+	MOVD n+16(FP), R2
+	MOVD outer+24(FP), R20
+	WORD $0x4e020e80 // dup v0.8h, w20
+	MOVD next+32(FP), R20
+	WORD $0x4e020e81 // dup v1.8h, w20
+	MOVD middle+40(FP), R20
+	WORD $0x4e020e82 // dup v2.8h, w20
+	MOVD $8, R20
+	WORD $0x4e020e83 // dup v3.8h, w20
+l1:
+	WORD $0x3dc00024 // ldr q4, [x1, #0]
+	WORD $0x3cc08025 // ldur q5, [x1, #8]
+	WORD $0x4e658484 // add v4.8h, v4.8h, v5.8h
+	WORD $0x4e609c84 // mul v4.8h, v4.8h, v0.8h
+	WORD $0x3cc02025 // ldur q5, [x1, #2]
+	WORD $0x3cc06026 // ldur q6, [x1, #6]
+	WORD $0x4e6684a5 // add v5.8h, v5.8h, v6.8h
+	WORD $0x4e619ca5 // mul v5.8h, v5.8h, v1.8h
+	WORD $0x4e658484 // add v4.8h, v4.8h, v5.8h
+	WORD $0x3cc04025 // ldur q5, [x1, #4]
+	WORD $0x4e629ca5 // mul v5.8h, v5.8h, v2.8h
+	WORD $0x4e658484 // add v4.8h, v4.8h, v5.8h
+	WORD $0x4e638484 // add v4.8h, v4.8h, v3.8h
+	WORD $0x6f1c0484 // ushr v4.8h, v4.8h, #4
+	WORD $0x3d800004 // str q4, [x0, #0]
+	ADD $16, R1
+	ADD $16, R0
+	SUBS $8, R2
+	BGT l1
+	RET
+
+// func transposeBlockNEON(dst *uint16, ds int, src *uint16, ss, w, h int)
+TEXT ·transposeBlockNEON(SB), NOSPLIT, $0-48
+	MOVD dst+0(FP), R0
+	MOVD ds+8(FP), R1
+	MOVD src+16(FP), R2
+	MOVD ss+24(FP), R3
+	MOVD h+40(FP), R4
+l1:
+	MOVD R2, R5
+	MOVD R0, R6
+	MOVD w+32(FP), R8
+l2:
+	WORD $0x3dc000a0 // ldr q0, [x5, #0]
+	ADD R3, R5
+	WORD $0x3dc000a1 // ldr q1, [x5, #0]
+	ADD R3, R5
+	WORD $0x3dc000a2 // ldr q2, [x5, #0]
+	ADD R3, R5
+	WORD $0x3dc000a3 // ldr q3, [x5, #0]
+	ADD R3, R5
+	WORD $0x3dc000a4 // ldr q4, [x5, #0]
+	ADD R3, R5
+	WORD $0x3dc000a5 // ldr q5, [x5, #0]
+	ADD R3, R5
+	WORD $0x3dc000a6 // ldr q6, [x5, #0]
+	ADD R3, R5
+	WORD $0x3dc000a7 // ldr q7, [x5, #0]
+	ADD R3, R5
+	MOVD R6, R7
+	WORD $0x4e413808 // zip1 v8.8h, v0.8h, v1.8h
+	WORD $0x4e417800 // zip2 v0.8h, v0.8h, v1.8h
+	WORD $0x4e433841 // zip1 v1.8h, v2.8h, v3.8h
+	WORD $0x4e437842 // zip2 v2.8h, v2.8h, v3.8h
+	WORD $0x4e453883 // zip1 v3.8h, v4.8h, v5.8h
+	WORD $0x4e457884 // zip2 v4.8h, v4.8h, v5.8h
+	WORD $0x4e4738c5 // zip1 v5.8h, v6.8h, v7.8h
+	WORD $0x4e4778c6 // zip2 v6.8h, v6.8h, v7.8h
+	WORD $0x4e813907 // zip1 v7.4s, v8.4s, v1.4s
+	WORD $0x4e817908 // zip2 v8.4s, v8.4s, v1.4s
+	WORD $0x4e823801 // zip1 v1.4s, v0.4s, v2.4s
+	WORD $0x4e827800 // zip2 v0.4s, v0.4s, v2.4s
+	WORD $0x4e853862 // zip1 v2.4s, v3.4s, v5.4s
+	WORD $0x4e857863 // zip2 v3.4s, v3.4s, v5.4s
+	WORD $0x4e863885 // zip1 v5.4s, v4.4s, v6.4s
+	WORD $0x4e867884 // zip2 v4.4s, v4.4s, v6.4s
+	WORD $0x4ec228e6 // trn1 v6.2d, v7.2d, v2.2d
+	WORD $0x4ec268e7 // trn2 v7.2d, v7.2d, v2.2d
+	WORD $0x4ec32902 // trn1 v2.2d, v8.2d, v3.2d
+	WORD $0x4ec36908 // trn2 v8.2d, v8.2d, v3.2d
+	WORD $0x4ec52823 // trn1 v3.2d, v1.2d, v5.2d
+	WORD $0x4ec56821 // trn2 v1.2d, v1.2d, v5.2d
+	WORD $0x4ec42805 // trn1 v5.2d, v0.2d, v4.2d
+	WORD $0x4ec46800 // trn2 v0.2d, v0.2d, v4.2d
+	WORD $0x3d8000e6 // str q6, [x7, #0]
+	ADD R1, R7
+	WORD $0x3d8000e7 // str q7, [x7, #0]
+	ADD R1, R7
+	WORD $0x3d8000e2 // str q2, [x7, #0]
+	ADD R1, R7
+	WORD $0x3d8000e8 // str q8, [x7, #0]
+	ADD R1, R7
+	WORD $0x3d8000e3 // str q3, [x7, #0]
+	ADD R1, R7
+	WORD $0x3d8000e1 // str q1, [x7, #0]
+	ADD R1, R7
+	WORD $0x3d8000e5 // str q5, [x7, #0]
+	ADD R1, R7
+	WORD $0x3d8000e0 // str q0, [x7, #0]
+	ADD $16, R6
+	SUBS $8, R8
+	BGT l2
+	ADD $16, R2
+	ADD R1, R0
+	ADD R1, R0
+	ADD R1, R0
+	ADD R1, R0
+	ADD R1, R0
+	ADD R1, R0
+	ADD R1, R0
+	ADD R1, R0
+	SUBS $8, R4
+	BGT l1
+	RET
+
+// func recurseNEON(pix *uint16, stride, w int, taps *int16, hi int)
+TEXT ·recurseNEON(SB), NOSPLIT, $0-40
+	MOVD pix+0(FP), R0
+	MOVD stride+8(FP), R1
+	MOVD w+16(FP), R2
+	MOVD taps+24(FP), R3
+	MOVD R0, R4
+	SUB R1, R4
+	WORD $0x3dc02060 // ldr q0, [x3, #128]
+	WORD $0x3dc02461 // ldr q1, [x3, #144]
+	WORD $0x3dc02862 // ldr q2, [x3, #160]
+	WORD $0x3dc02c63 // ldr q3, [x3, #176]
+	WORD $0x3dc03064 // ldr q4, [x3, #192]
+	WORD $0x3dc03465 // ldr q5, [x3, #208]
+	WORD $0x3dc03866 // ldr q6, [x3, #224]
+	MOVD hi+32(FP), R20
+	WORD $0x4e020e87 // dup v7.8h, w20
+	MOVD R0, R3
+	ADD R1, R3
+	MOVD $8, R20
+	WORD $0x4e040e88 // dup v8.4s, w20
+	WORD $0x6e291d29 // eor v9.16b, v9.16b, v9.16b
+l1:
+	MOVHU -2(R4), R20
+	WORD $0x4e020e8a // dup v10.8h, w20
+	WORD $0x0e60c14b // smull v11.4s, v10.4h, v0.4h
+	WORD $0x4e60c14a // smull2 v10.4s, v10.8h, v0.8h
+	MOVHU 0(R4), R20
+	WORD $0x4e020e8c // dup v12.8h, w20
+	WORD $0x0e61818b // smlal v11.4s, v12.4h, v1.4h
+	WORD $0x4e61818a // smlal2 v10.4s, v12.8h, v1.8h
+	MOVHU 2(R4), R20
+	WORD $0x4e020e8c // dup v12.8h, w20
+	WORD $0x0e62818b // smlal v11.4s, v12.4h, v2.4h
+	WORD $0x4e62818a // smlal2 v10.4s, v12.8h, v2.8h
+	MOVHU 4(R4), R20
+	WORD $0x4e020e8c // dup v12.8h, w20
+	WORD $0x0e63818b // smlal v11.4s, v12.4h, v3.4h
+	WORD $0x4e63818a // smlal2 v10.4s, v12.8h, v3.8h
+	MOVHU 6(R4), R20
+	WORD $0x4e020e8c // dup v12.8h, w20
+	WORD $0x0e64818b // smlal v11.4s, v12.4h, v4.4h
+	WORD $0x4e64818a // smlal2 v10.4s, v12.8h, v4.8h
+	MOVHU -2(R0), R20
+	WORD $0x4e020e8c // dup v12.8h, w20
+	WORD $0x0e65818b // smlal v11.4s, v12.4h, v5.4h
+	WORD $0x4e65818a // smlal2 v10.4s, v12.8h, v5.8h
+	MOVHU -2(R3), R20
+	WORD $0x4e020e8c // dup v12.8h, w20
+	WORD $0x0e66818b // smlal v11.4s, v12.4h, v6.4h
+	WORD $0x4e66818a // smlal2 v10.4s, v12.8h, v6.8h
+	WORD $0x4ea8856b // add v11.4s, v11.4s, v8.4s
+	WORD $0x4f3c056b // sshr v11.4s, v11.4s, #4
+	WORD $0x4ea8854a // add v10.4s, v10.4s, v8.4s
+	WORD $0x4f3c054a // sshr v10.4s, v10.4s, #4
+	WORD $0x0e61496b // sqxtn v11.4h, v11.4s
+	WORD $0x4e61494b // sqxtn2 v11.8h, v10.4s
+	WORD $0x4e69656b // smax v11.8h, v11.8h, v9.8h
+	WORD $0x4e676d6b // smin v11.8h, v11.8h, v7.8h
+	WORD $0xfd00000b // str d11, [x0, #0]
+	WORD $0x4ecb696b // trn2 v11.2d, v11.2d, v11.2d
+	WORD $0xfd00006b // str d11, [x3, #0]
+	ADD $8, R0
+	ADD $8, R3
+	ADD $8, R4
+	SUBS $4, R2
+	BGT l1
+	RET
+
+// func luma420NEON(dst, src *uint16, ss, w, h int)
+TEXT ·luma420NEON(SB), NOSPLIT, $0-40
+	MOVD dst+0(FP), R0
+	MOVD src+8(FP), R1
+	MOVD ss+16(FP), R2
+	MOVD w+24(FP), R3
+	MOVD h+32(FP), R4
+l1:
+	MOVD R0, R5
+	MOVD R1, R6
+	MOVD R1, R7
+	ADD R2, R7
+	MOVD R3, R8
+l2:
+	WORD $0x3dc000c0 // ldr q0, [x6, #0]
+	WORD $0x3dc000e1 // ldr q1, [x7, #0]
+	WORD $0x4e618400 // add v0.8h, v0.8h, v1.8h
+	WORD $0x4e60bc00 // addp v0.8h, v0.8h, v0.8h
+	WORD $0x4f115400 // shl v0.8h, v0.8h, #1
+	WORD $0xfd0000a0 // str d0, [x5, #0]
+	ADD $8, R5
+	ADD $16, R6
+	ADD $16, R7
+	SUBS $4, R8
+	BGT l2
+	ADD $64, R0
+	ADD R2, R1
+	ADD R2, R1
+	SUBS $1, R4
+	BGT l1
+	RET
+
+// func luma422NEON(dst, src *uint16, ss, w, h int)
+TEXT ·luma422NEON(SB), NOSPLIT, $0-40
+	MOVD dst+0(FP), R0
+	MOVD src+8(FP), R1
+	MOVD ss+16(FP), R2
+	MOVD w+24(FP), R3
+	MOVD h+32(FP), R4
+l1:
+	MOVD R0, R5
+	MOVD R1, R6
+	MOVD R1, R7
+	MOVD R3, R8
+l2:
+	WORD $0x3dc000c0 // ldr q0, [x6, #0]
+	WORD $0x4e60bc00 // addp v0.8h, v0.8h, v0.8h
+	WORD $0x4f125400 // shl v0.8h, v0.8h, #2
+	WORD $0xfd0000a0 // str d0, [x5, #0]
+	ADD $8, R5
+	ADD $16, R6
+	ADD $16, R7
+	SUBS $4, R8
+	BGT l2
+	ADD $64, R0
+	ADD R2, R1
+	SUBS $1, R4
+	BGT l1
+	RET
+
+// func addLumaNEON(dst *uint16, ds int, luma *uint16, w, h, mean, scale, sign, hi int)
+TEXT ·addLumaNEON(SB), NOSPLIT, $0-72
+	MOVD dst+0(FP), R0
+	MOVD ds+8(FP), R1
+	MOVD luma+16(FP), R2
+	MOVD w+24(FP), R3
+	MOVD h+32(FP), R4
+	MOVD mean+40(FP), R20
+	WORD $0x4e020e80 // dup v0.8h, w20
+	MOVD scale+48(FP), R20
+	WORD $0x4e020e81 // dup v1.8h, w20
+	MOVD sign+56(FP), R20
+	WORD $0x4e020e82 // dup v2.8h, w20
+	MOVD hi+64(FP), R20
+	WORD $0x4e020e83 // dup v3.8h, w20
+	SUB $64, R2
+	CMP $8, R3
+	BLT l1
+	WORD $0x6e241c84 // eor v4.16b, v4.16b, v4.16b
+l2:
+	ADD $64, R2
+	MOVD R0, R5
+	MOVD R2, R6
+	MOVD R3, R7
+l3:
+	WORD $0x3dc000c5 // ldr q5, [x6, #0]
+	WORD $0x6e6084a5 // sub v5.8h, v5.8h, v0.8h
+	WORD $0x4e60b8a6 // abs v6.8h, v5.8h
+	WORD $0x6e61b4c6 // sqrdmulh v6.8h, v6.8h, v1.8h
+	WORD $0x4f1104a5 // sshr v5.8h, v5.8h, #15
+	WORD $0x6e221ca5 // eor v5.16b, v5.16b, v2.16b
+	WORD $0x6e251cc6 // eor v6.16b, v6.16b, v5.16b
+	WORD $0x6e6584c6 // sub v6.8h, v6.8h, v5.8h
+	WORD $0x3dc000a5 // ldr q5, [x5, #0]
+	WORD $0x4e6684a5 // add v5.8h, v5.8h, v6.8h
+	WORD $0x4e6464a5 // smax v5.8h, v5.8h, v4.8h
+	WORD $0x4e636ca5 // smin v5.8h, v5.8h, v3.8h
+	WORD $0x3d8000a5 // str q5, [x5, #0]
+	ADD $16, R5
+	ADD $16, R6
+	SUBS $8, R7
+	BGT l3
+	ADD R1, R0
+	SUBS $1, R4
+	BGT l2
+	RET
+l1:
+	WORD $0x6e241c84 // eor v4.16b, v4.16b, v4.16b
+l4:
+	ADD $64, R2
+	WORD $0xfd400045 // ldr d5, [x2, #0]
+	WORD $0x6e6084a5 // sub v5.8h, v5.8h, v0.8h
+	WORD $0x4e60b8a6 // abs v6.8h, v5.8h
+	WORD $0x6e61b4c6 // sqrdmulh v6.8h, v6.8h, v1.8h
+	WORD $0x4f1104a5 // sshr v5.8h, v5.8h, #15
+	WORD $0x6e221ca5 // eor v5.16b, v5.16b, v2.16b
+	WORD $0x6e251cc6 // eor v6.16b, v6.16b, v5.16b
+	WORD $0x6e6584c6 // sub v6.8h, v6.8h, v5.8h
+	WORD $0xfd400005 // ldr d5, [x0, #0]
+	WORD $0x4e6684a5 // add v5.8h, v5.8h, v6.8h
+	WORD $0x4e6464a5 // smax v5.8h, v5.8h, v4.8h
+	WORD $0x4e636ca5 // smin v5.8h, v5.8h, v3.8h
+	WORD $0xfd000005 // str d5, [x0, #0]
+	ADD R1, R0
+	SUBS $1, R4
+	BGT l4
+	RET
+
 // func cdefCostsNEON(cost *int32, pix *uint16, stride, sh int)
 TEXT ·cdefCostsNEON(SB), NOSPLIT, $0-32
 	MOVD cost+0(FP), R0

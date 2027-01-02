@@ -147,7 +147,7 @@ type tileState struct {
 	maxLumaW, maxLumaH int
 	pred               *interPredState
 	itx                itxState
-	predBuf            [2][64 * 64]int32
+	intra              intraState
 }
 
 const bdStride = 35 // BlockDecoded row stride (sbSize4 + 3)

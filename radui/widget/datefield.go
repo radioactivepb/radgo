@@ -311,9 +311,9 @@ func (d *DateField) formatter() *datetime.Formatter {
 		return d.fmtr
 	}
 	o := datetime.Options{Year: "numeric", Month: "2-digit", Day: "2-digit", TimeZone: "UTC"}
-	f, err := datetime.New(tag, o)
+	f, err := plainDate(tag, o)
 	if err != nil {
-		f, _ = datetime.New("en", o)
+		f, _ = plainDate("en", o)
 	}
 	d.fmtr, d.fmtTag = f, tag
 	d.order, d.words = "", nil

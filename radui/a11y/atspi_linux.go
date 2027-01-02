@@ -896,7 +896,7 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 				}
 			}
 		}
-		if n.Value != nil && o.Value != nil && n.Value.Now != o.Value.Now {
+		if n.Value != nil && o.Value != nil && !n.Value.Quiet && n.Value.Now != o.Value.Now {
 			a.emit(path, evObject, "PropertyChange", "accessible-value", 0, 0, dbus.Variant{Sig: "d", Value: n.Value.Now})
 		}
 		// The text of a node that just got the focus is read with the

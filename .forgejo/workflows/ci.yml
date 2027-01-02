@@ -150,7 +150,12 @@ on:
 env:
   # Keep in step with the toolchain line in go.mod (radlib-go #27).
   GOTOOLCHAIN: local
-  GOFLAGS: -buildvcs=false
+  # -p=4: the runners' machine has 14 CPUs and 64 GB, and go would give every
+  # job 14 compilers and test binaries at once. With seven jobs side by side
+  # that ran it out of memory (a test binary and a compiler killed, Jan 1
+  # 2027). Four each still keeps every CPU busy. Compiling radui/widget's
+  # tests alone takes over 2 GB.
+  GOFLAGS: -buildvcs=false -p=4
 
 jobs:
   # Which trees this change needs (see the header). Outputs "true" or

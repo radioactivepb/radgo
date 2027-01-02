@@ -750,3 +750,5 @@ func readSections(r *bitReader, f *frameHeader) [][]byte {
 }
 
 func log2Ceil(n int) int { return bits.Len(uint(n - 1)) }
+
+func log2Floor(n int) int { return bits.Len(uint(n)) - 1 }

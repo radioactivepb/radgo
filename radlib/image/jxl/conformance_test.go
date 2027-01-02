@@ -60,7 +60,7 @@ func TestConformance(t *testing.T) {
 }
 
 type npy struct {
-	f                       *os.File
+	f                      *os.File
 	frames, h, w, channels int
 }
 
@@ -104,6 +104,20 @@ func compareReference(t *testing.T, data []byte, ref *npy, report func(i int, rm
 		if h.orientation > 4 {
 			if p.w != ref.h {
 				t.Fatal("size")
+			}
+		}
+		if h.xyb && h.color.icc {
+			// The reference has linear light where the profile can't be used.
+			for c := range planes[:h.colors()] {
+				for i, v := range planes[c].pix {
+					w := float64(abs(v))
+					if w > 0.04045 {
+						w = math.Pow((w+0.055)/1.055, 2.4)
+					} else {
+						w /= 12.92
+					}
+					planes[c].pix[i] = float32(math.Copysign(w, float64(v)))
+				}
 			}
 		}
 		rmsWorst, peak := 0., 0.

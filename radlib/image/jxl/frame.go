@@ -28,6 +28,9 @@ type frame struct {
 	splines  *splines
 	noise    *noise
 	dct      *dctFrame // or nil
+	baseX    float32   // how much of the luma is in X and B
+	baseB    float32
+	sigma    []float32 // for the edge-preserving filter, or nil: for each block, 1 over the strength
 }
 
 // newDecoder begins with the data after the image header.
@@ -74,7 +77,7 @@ func (d *decoder) charge(f *frameHeader) {
 
 func (d *decoder) decode(f *frameHeader) *picture {
 	d.charge(f)
-	fr := &frame{decoder: d, f: f, dcQuant: [3]float32{1. / 4096, 1. / 512, 1. / 256}}
+	fr := &frame{decoder: d, f: f, baseB: 1, dcQuant: [3]float32{1. / 4096, 1. / 512, 1. / 256}}
 	fr.sections = readSections(d.r, f)
 	if f.shown() && (f.last || f.duration > 0) {
 		d.index++
@@ -305,7 +308,7 @@ func (fr *frame) finish() *picture {
 		fr.drawPatches()
 	}
 	if fr.splines != nil {
-		fr.splines.draw(pic)
+		fr.drawSplines()
 	}
 	if f.upsampling > 1 {
 		for i := range pic.color {

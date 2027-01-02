@@ -4,6 +4,11 @@ import (
 	"bytes"
 	"compress/gzip"
 	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
@@ -101,4 +106,100 @@ func TestFallbackIssue102(t *testing.T) {
 			t.Errorf("Fallback(%s) = %s, %v; want %s, %v", tc.tag, got, ok, tc.want, tc.ok)
 		}
 	}
+}
+
+// TestPack: a packed file has the lines of the plain one, for a Store and
+// for other programs, and a Store reads only the members it needs.
+func TestPack(t *testing.T) {
+	var lines strings.Builder
+	var langs []string
+	for i := range 60 {
+		lang := fmt.Sprintf("q%c%c", 'a'+i/26, 'a'+i%26)
+		langs = append(langs, lang, lang+"-DE", lang+"-Latn-DE")
+		for k := range 200 {
+			fmt.Fprintf(&lines, "%s\tkey.%d\tvalue %d of %s\\t\n", lang, k, k*i, lang)
+		}
+		fmt.Fprintf(&lines, "%s-DE\t\t\n%s-Latn-DE\tkey.1\t%s\n", lang, lang, None)
+	}
+	lines.WriteString("und\tkey.1\troot\nund\tkey.root\troot")
+	langs = append(langs, "und")
+	gz, err := Pack(lines.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := io.ReadAll(zr); err != nil || string(b) != lines.String() {
+		t.Errorf("gzip reads %d bytes, %v; want %d", len(b), err, lines.Len())
+	}
+	members, _, ok := index(gz)
+	if !ok || len(members) < 5 {
+		t.Fatalf("%d members, %v", len(members), ok)
+	}
+	plain, packed := testStore(t, lines.String()), New(gz)
+	plain.load()
+	if v, ok := packed.Get("qaa-DE", "key.root"); !ok || v != "root" {
+		t.Errorf("Get(qaa-DE, key.root) = %q, %v", v, ok)
+	}
+	read := 0
+	for _, m := range packed.m {
+		if m.in.text != nil && m.m != nil {
+			read++
+		}
+	}
+	if read != 3 { // qaa-DE, qaa and und
+		t.Errorf("Get read %d locales, want 3", read)
+	}
+	got := packed.Locales()
+	slices.Sort(got)
+	slices.Sort(langs)
+	if !slices.Equal(got, langs) || packed.longest != plain.longest {
+		t.Errorf("Locales() has %d, the longest of %d bytes; want %d, %d", len(got), packed.longest, len(langs), plain.longest)
+	}
+	for _, l := range append(langs, "de", "qaa-FR") {
+		if p, q := plain.Prefix(l, "key."), packed.Prefix(l, "key."); !maps.Equal(p, q) || len(p) == 0 {
+			t.Errorf("Prefix(%s): %d and %d values", l, len(p), len(q))
+		}
+		if p, q := plain.Local(l, ""), packed.Local(l, ""); !maps.Equal(p, q) {
+			t.Errorf("Local(%s): %q and %q", l, p, q)
+		}
+		if plain.Has(l) != packed.Has(l) {
+			t.Errorf("Has(%s) differs", l)
+		}
+	}
+	// A small file needs no index.
+	if gz, err = Pack("und\tk\tv\n"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := New(gz).Get("en", "k"); v != "v" {
+		t.Errorf("Get from a small file = %q", v)
+	}
+}
+
+// TestConcurrent is for the race detector.
+func TestConcurrent(t *testing.T) {
+	var lines strings.Builder
+	for i := range 3000 {
+		fmt.Fprintf(&lines, "l%04d\tk\tvalue %d, some more text for a longer line\n", i, i)
+	}
+	gz, err := Pack(lines.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(gz)
+	var wg sync.WaitGroup
+	for g := range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := g; i < 3000; i += 3 {
+				if v, _ := s.Get(fmt.Sprintf("l%04d", i), "k"); !strings.HasPrefix(v, fmt.Sprintf("value %d,", i)) {
+					t.Errorf("l%04d has %q", i, v)
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }

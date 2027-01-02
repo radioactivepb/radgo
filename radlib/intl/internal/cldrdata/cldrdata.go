@@ -4,9 +4,16 @@
 package cldrdata
 
 import (
-	"bufio"
 	"bytes"
+	"cmp"
+	"compress/flate"
 	"compress/gzip"
+	"encoding/binary"
+	"errors"
+	"io"
+	"maps"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -14,7 +21,11 @@ import (
 )
 
 // Store is loaded lazily from a gzipped file of lines
-// "locale \t key \t value", with \t, \n and \\ escaped in values.
+// "locale \t key \t value", with \t, \n and \\ escaped in values, all
+// lines of a locale together. Pack makes such a file of several gzip
+// members, each with the lines of a few languages, and an index of them, so
+// that a program unpacks only the languages it asks for: all of them take
+// tens of milliseconds and megabytes.
 type Store struct {
 	gz []byte
 	// gated is set by NewService: Resolve picks only locales in icu,
@@ -23,9 +34,76 @@ type Store struct {
 	svc   Service
 	icu   map[string]bool
 	once  sync.Once
-	m     map[string]map[string]string
+	m     map[string]*values
 	// longest is the byte length of the longest locale in m.
 	longest int
+}
+
+// member is one member of a Store's gzip file.
+type member struct {
+	gz   []byte
+	once sync.Once
+	text map[string]string // the lines of each locale
+}
+
+// values are what one locale holds.
+type values struct {
+	loc  string
+	in   *member
+	once sync.Once
+	m    map[string]string
+}
+
+// get returns the values by key, reading them the first time. v may be nil,
+// for a locale that the Store doesn't have.
+func (v *values) get() map[string]string {
+	if v == nil {
+		return nil
+	}
+	v.once.Do(func() {
+		v.in.unpack()
+		text := v.in.text[v.loc]
+		v.m = make(map[string]string, strings.Count(text, "\n"))
+		for line := range strings.Lines(text) {
+			_, rest, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
+			key, val, _ := strings.Cut(rest, "\t")
+			v.m[key] = unescape(val)
+		}
+	})
+	return v.m
+}
+
+// unpack reads the member the first time. It ends the program where the
+// file, which is part of it, is damaged.
+func (m *member) unpack() {
+	m.once.Do(func() {
+		zr, err := gzip.NewReader(bytes.NewReader(m.gz))
+		if err != nil {
+			panic("cldrdata: " + err.Error())
+		}
+		var b strings.Builder
+		b.Grow(int(binary.LittleEndian.Uint32(m.gz[len(m.gz)-4:]))) // gzip's ISIZE
+		if _, err := io.Copy(&b, zr); err != nil {
+			panic("cldrdata: " + err.Error())
+		}
+		m.text = map[string]string{}
+		for s := b.String(); s != ""; {
+			loc, _, ok := strings.Cut(s, "\t")
+			if !ok {
+				break
+			}
+			n := 0
+			for strings.HasPrefix(s[n:], loc) && strings.HasPrefix(s[n+len(loc):], "\t") {
+				i := strings.IndexByte(s[n:], '\n')
+				if i < 0 {
+					n = len(s)
+					break
+				}
+				n += i + 1
+			}
+			m.text[loc], s = s[:n], s[n:]
+		}
+	})
 }
 
 // None is stored for a key a locale explicitly does not have (CLDR's
@@ -67,35 +145,133 @@ func unescape(s string) string {
 	return b.String()
 }
 
-func (s *Store) load() {
-	s.once.Do(func() {
-		s.m = map[string]map[string]string{}
-		zr, err := gzip.NewReader(bytes.NewReader(s.gz))
+// indexID marks the index in the gzip header's extra field.
+const indexID = "RL"
+
+// index splits a file of Pack into its members, each with its locales. ok
+// is false for any other gzip file.
+func index(gz []byte) (members []*member, locs [][]string, ok bool) {
+	zr, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		panic("cldrdata: " + err.Error())
+	}
+	x := zr.Header.Extra
+	if len(x) < 4 || string(x[:2]) != indexID {
+		return nil, nil, false
+	}
+	text, err := io.ReadAll(flate.NewReader(bytes.NewReader(x[4:])))
+	if err != nil {
+		panic("cldrdata: " + err.Error())
+	}
+	var sizes []int
+	total := 0
+	for line := range strings.Lines(string(text)) {
+		f := strings.Fields(line)
+		n, err := strconv.Atoi(f[0])
 		if err != nil {
 			panic("cldrdata: " + err.Error())
 		}
-		sc := bufio.NewScanner(zr)
-		sc.Buffer(nil, 1<<20)
-		for sc.Scan() {
-			line := sc.Text()
-			loc, rest, ok := strings.Cut(line, "\t")
-			if !ok {
-				continue
+		sizes, locs = append(sizes, n), append(locs, f[1:])
+		total += n
+	}
+	rest := gz[len(gz)-total:] // after the empty member with the index
+	for _, n := range sizes {
+		members = append(members, &member{gz: rest[:n:n]})
+		rest = rest[n:]
+	}
+	return members, locs, true
+}
+
+func (s *Store) load() {
+	s.once.Do(func() {
+		s.m = map[string]*values{}
+		members, locs, ok := index(s.gz)
+		if !ok {
+			all := &member{gz: s.gz}
+			all.unpack()
+			members, locs = []*member{all}, [][]string{slices.Collect(maps.Keys(all.text))}
+		}
+		for i, m := range members {
+			for _, l := range locs[i] {
+				s.m[l] = &values{loc: l, in: m}
+				s.longest = max(s.longest, len(l))
 			}
-			key, val, _ := strings.Cut(rest, "\t")
-			m := s.m[loc]
-			if m == nil {
-				m = map[string]string{}
-				s.m[loc] = m
-				s.longest = max(s.longest, len(loc))
-			}
-			m[key] = unescape(val)
 		}
 		if s.gated {
 			s.icu = icuLocales(s.svc)
 		}
 	})
 }
+
+// packSize is the least text that Pack puts into a member, but for the
+// last. Smaller members would hardly be read faster, and take more room.
+const packSize = 32 << 10
+
+// Pack compresses lines, those of each locale together and of each
+// language too, into a file for New. It is a gzip file of the same lines
+// for any other program, such as zcat.
+func Pack(lines string) ([]byte, error) {
+	var body, idx bytes.Buffer
+	member := func(w io.Writer, extra []byte, text string) error {
+		zw, err := gzip.NewWriterLevel(w, gzip.BestCompression)
+		if err != nil {
+			return err
+		}
+		zw.Header.Extra = extra
+		return cmp.Or(second(io.WriteString(zw, text)), zw.Close())
+	}
+	flush := func(text string, locs []string) error {
+		before := body.Len()
+		err := member(&body, nil, text)
+		idx.WriteString(strconv.Itoa(body.Len()-before) + " " + strings.Join(locs, " ") + "\n")
+		return err
+	}
+	var locs []string
+	start, at := 0, 0
+	lang, loc := "", ""
+	for line := range strings.Lines(lines) {
+		l, _, _ := strings.Cut(line, "\t")
+		if l != loc {
+			next, _, _ := strings.Cut(l, "-")
+			if next != lang && at-start >= packSize {
+				if err := flush(lines[start:at], locs); err != nil {
+					return nil, err
+				}
+				start, locs = at, nil
+			}
+			lang, loc, locs = next, l, append(locs, l)
+		}
+		at += len(line)
+	}
+	if err := flush(lines[start:], locs); err != nil {
+		return nil, err
+	}
+	if start == 0 {
+		return body.Bytes(), nil // one member needs no index
+	}
+	var z bytes.Buffer
+	z.WriteString(indexID + "\x00\x00")
+	fw, err := flate.NewWriter(&z, flate.BestCompression)
+	if err != nil {
+		return nil, err
+	}
+	if err := cmp.Or(second(fw.Write(idx.Bytes())), fw.Close()); err != nil {
+		return nil, err
+	}
+	x := z.Bytes()
+	if len(x) > 0xffff {
+		return nil, errors.New("cldrdata: the index is too long for gzip's extra field")
+	}
+	binary.LittleEndian.PutUint16(x[2:], uint16(len(x)-4))
+	var out bytes.Buffer
+	if err := member(&out, x, ""); err != nil {
+		return nil, err
+	}
+	out.Write(body.Bytes())
+	return out.Bytes(), nil
+}
+
+func second[T any](_ T, err error) error { return err }
 
 // Has reports whether the store has an entry for exactly this locale.
 func (s *Store) Has(loc string) bool {
@@ -118,7 +294,7 @@ func (s *Store) Locales() []string {
 func (s *Store) Get(loc, key string) (string, bool) {
 	s.load()
 	for l := loc; l != ""; l = locale.Parent(l) {
-		if v, ok := s.m[l][key]; ok {
+		if v, ok := s.m[l].get()[key]; ok {
 			if v == None {
 				return "", false
 			}
@@ -134,7 +310,7 @@ func (s *Store) Prefix(loc, prefix string) map[string]string {
 	s.load()
 	out := map[string]string{}
 	for l := loc; l != ""; l = locale.Parent(l) {
-		for k, v := range s.m[l] {
+		for k, v := range s.m[l].get() {
 			if strings.HasPrefix(k, prefix) {
 				if _, ok := out[k[len(prefix):]]; !ok {
 					out[k[len(prefix):]] = v
@@ -155,7 +331,7 @@ func (s *Store) Prefix(loc, prefix string) map[string]string {
 func (s *Store) Local(loc, prefix string) map[string]string {
 	s.load()
 	out := map[string]string{}
-	for k, v := range s.m[loc] {
+	for k, v := range s.m[loc].get() {
 		if strings.HasPrefix(k, prefix) {
 			out[k[len(prefix):]] = v
 		}

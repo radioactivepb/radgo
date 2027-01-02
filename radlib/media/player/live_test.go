@@ -224,7 +224,7 @@ func TestLiveScreens(t *testing.T) {
 		if words != "" {
 			s.Cues = []subtitle.Cue{{Start: s.Start, End: s.Start + 16*time.Second, Text: words}}
 		}
-		track.show(s, r)
+		track.show(s, r, maxCueBytes)
 	}
 	all := func() (s []string) {
 		for _, c := range track.cues {
@@ -260,5 +260,45 @@ func TestLiveScreens(t *testing.T) {
 	screen(reader(), 1, "early") // after a seek far back
 	if c := track.cues[0]; c.Text != "early" || len(track.cues) > maxLiveScreens {
 		t.Errorf("the first cue of %d is %+v", len(track.cues), c)
+	}
+}
+
+// Screens with much in them are bounded by their size, not only their number.
+func TestLiveScreensSize(t *testing.T) {
+	track := &textTrack{live: &live{}}
+	r := &reading{before: map[*textTrack]time.Duration{}}
+	const budget = 1 << 20
+	runs := make([]subtitle.Run, 2000)
+	screen := func(at int) {
+		s := subtitle.TextScreen{Start: time.Duration(at) * time.Second}
+		s.Cues = []subtitle.Cue{{Start: s.Start, End: s.Start + 16*time.Second, Text: "full", Runs: runs}}
+		track.show(s, r, budget)
+	}
+	kept := func() (n int) {
+		for _, c := range track.cues {
+			n += cueSize(c)
+		}
+		return n
+	}
+	for i := range 100 {
+		screen(i)
+		// A screen that says more takes the place of one of the same time.
+		screen(i)
+		if n := kept(); n > budget || n != track.live.bytes {
+			t.Fatalf("%d bytes are kept after %d screens, counted as %d", n, i+1, track.live.bytes)
+		}
+		if last := track.cues[len(track.cues)-1]; last.Start != time.Duration(i)*time.Second {
+			t.Fatalf("the screen at %d s is gone", i)
+		}
+	}
+	screen(-100) // after a seek far back
+	if n := kept(); n > budget || n != track.live.bytes || track.cues[0].Start != -100*time.Second {
+		t.Errorf("%d bytes are kept, counted as %d, from %v", n, track.live.bytes, track.cues[0].Start)
+	}
+	// One screen is kept even if it alone is over.
+	big := &textTrack{live: &live{}}
+	big.show(subtitle.TextScreen{Cues: []subtitle.Cue{{Text: "all", Runs: runs}}}, r, 1)
+	if len(big.cues) != 1 {
+		t.Errorf("%d cues of a screen over the budget", len(big.cues))
 	}
 }

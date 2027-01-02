@@ -7,7 +7,7 @@
 # govulncheck also runs weekly, alone, so new advisories show up between
 # pushes.
 #
-# go test -race (radlib-test, radui-test) runs here only on a manual
+# go test -race (the race jobs) runs here only on a manual
 # dispatch (Josh, Dec 20). The per-push -race runs are on GitHub
 # (.github/workflows/ci-desktop.yml, linux-amd64 and linux-arm64, plus
 # macOS and Windows) through the push mirror, where runners are free and
@@ -143,7 +143,7 @@ on:
   workflow_dispatch:
     inputs:
       race:
-        description: "Also run the two -race jobs"
+        description: "Also run the three -race jobs"
         type: boolean
         default: true
 
@@ -280,30 +280,33 @@ jobs:
           RADLIB_REQUIRE_386_GLIBC: "1"
         run: GOARCH=386 CGO_ENABLED=0 go test -short -timeout 20m ./radlib/... ./internal/...
 
-  radlib-test:
+  # ---------------------------------------------------------------- -race
+
+  # Both trees in three shards of about equal time (scripts/ci-shard.sh, with
+  # the times of GitHub's Linux runners). The two radlib halves and the radui
+  # job that this replaces took 64, 38 and 30 minutes.
+  race:
+    name: race (${{ matrix.shard }} of 3)
     needs: changes
     # Dispatch only: per-push -race runs on GitHub (see the header).
-    if: github.event_name == 'workflow_dispatch' && inputs.race != false && inputs.race != 'false' && needs.changes.outputs.radlib == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.race != false && inputs.race != 'false' && (needs.changes.outputs.radlib == 'true' || needs.changes.outputs.radui == 'true')
     runs-on: ubuntu-latest
     # With four -race jobs running at once on the runners, one run took 57
     # minutes and compress/lzma alone hit the 45-minute limit (radlib-go
     # #143). The heaviest tests now use smaller inputs under -race
     # (testutil.RaceEnabled). Since Dec 2026 eight runners share the host and
     # a run took over 45 minutes, so the job may take 75. go test's
-    # 20-minute -timeout is per package binary: when one package hangs or is
-    # far slower than the rest, it fires first, fails that package and
-    # prints every goroutine's stack. When the whole run is uniformly slow
-    # (an overloaded runner host), the 75-minute job kill can fire first
-    # instead, with no stacks. These limits assume at most one or two -race
-    # jobs on a runner host at a time.
+    # -timeout is per package binary: when one package hangs or is far slower
+    # than the rest, it fires first, fails that package and prints every
+    # goroutine's stack. When the whole run is uniformly slow (an overloaded
+    # runner host), the 75-minute job kill can fire first instead, with no
+    # stacks. These limits assume at most one or two -race jobs on a runner
+    # host at a time.
     timeout-minutes: 75
-    # Two halves: with every runner busy the whole set did not fit into 75
-    # minutes (0.5.1, all tests passing). storage/filesync, image/docscan,
-    # math/geom, text/regex and font/outlinetext take the longest.
     strategy:
       fail-fast: false
       matrix:
-        half: [0, 1]
+        shard: [1, 2, 3]
     container:
       image: golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 # has gcc, which -race needs
     steps:
@@ -322,7 +325,17 @@ jobs:
         # -timeout is per package binary. A package past it is a hang or a
         # test that needs a smaller race input (radlib-go #143), not a
         # reason to raise the limit.
-        run: CGO_ENABLED=1 go test -race -timeout 35m $(go list ./radlib/... ./internal/... | awk 'int(NR/3)%2==${{ matrix.half }}')
+        env:
+          RADLIB: ${{ needs.changes.outputs.radlib }}
+          RADUI: ${{ needs.changes.outputs.radui }}
+        run: |
+          pkgs=
+          if [ "$RADLIB" = true ]; then pkgs="./radlib/... ./internal/..."; fi
+          if [ "$RADUI" = true ]; then pkgs="$pkgs ./radui/..."; fi
+          all=$(go list $pkgs)
+          list=$(scripts/ci-shard.sh ${{ matrix.shard }} 3 <<<"$all")
+          echo "$list"
+          CGO_ENABLED=1 go test -race -timeout 35m $list
 
   # Live sys/ffi tests on linux/amd64 with Mesa's software drivers
   # (radlib-go #119): libc, libm, lavapipe Vulkan and llvmpipe EGL/GLES 2,
@@ -392,38 +405,6 @@ jobs:
         run: CGO_ENABLED=0 go build ./radui/...
       - name: go test -short (linux/386; 32-bit is required for 1.0)
         run: GOARCH=386 CGO_ENABLED=0 go test -short -timeout 20m ./radui/...
-
-  radui-test:
-    needs: changes
-    # Dispatch only: per-push -race runs on GitHub (see the header).
-    if: github.event_name == 'workflow_dispatch' && inputs.race != false && inputs.race != 'false' && needs.changes.outputs.radui == 'true'
-    runs-on: ubuntu-latest
-    # Same limits as radlib-test (radlib-go #143). go test's 20-minute
-    # -timeout is per package binary: when one package hangs or is far
-    # slower than the rest, it fires first, fails that package and prints
-    # every goroutine's stack. When the whole run is uniformly slow (an
-    # overloaded runner host), the 45-minute job kill can fire first
-    # instead, with no stacks.
-    timeout-minutes: 75
-    container:
-      image: golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 # has gcc, which -race needs
-    steps:
-      - name: checkout
-        env:
-          GIT_TOKEN: ${{ github.token }}
-        run: |
-          git config --global --add safe.directory '*'
-          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
-          export GIT_CONFIG_VALUE_0="Authorization: token $GIT_TOKEN"
-          git init -q .
-          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
-          git fetch -q --depth 1 origin "${{ github.sha }}"
-          git checkout -q FETCH_HEAD
-      - name: go test -race
-        # -timeout is per package binary. A package past it is a hang or a
-        # test that needs a smaller race input, not a reason to raise the
-        # limit.
-        run: CGO_ENABLED=1 go test -race -timeout 35m ./radui/...
 
   radui-desktop:
     # radui-go #53: every desktop target builds and vets on every push.

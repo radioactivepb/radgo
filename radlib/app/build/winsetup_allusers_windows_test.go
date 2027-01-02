@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,6 +99,19 @@ func TestWindowsSetupAllUsersRuns(t *testing.T) {
 		if inst, err := install.FindAllUsers(id, name); err == nil && inst != nil {
 			t.Log("cleaning up:", install.UninstallAllUsers(context.Background(), id, name, nil))
 		}
+	})
+	t.Cleanup(func() { // before the clean-up above: what a failure left
+		if !t.Failed() {
+			return
+		}
+		inst, err := install.FindAllUsers(id, name)
+		t.Logf("installed: %+v, %v", inst, err)
+		_ = filepath.WalkDir(folder, func(p string, _ fs.DirEntry, err error) error {
+			t.Logf("left: %s %v", p, err)
+			return nil
+		})
+		away, _ := filepath.Glob(filepath.Join(programs, ".radgo-*"))
+		t.Logf("moved away: %q", away)
 	})
 	there := func(want bool, paths ...string) {
 		t.Helper()

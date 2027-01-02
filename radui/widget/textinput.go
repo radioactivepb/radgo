@@ -123,6 +123,7 @@ type TextField struct {
 	focusHook  func(focused bool)   // told of focus changes (spin box)
 	spin       *SpinBox             // the spin box the field belongs to, if any
 	combo      *ComboBox            // the combo box the field belongs to, if any
+	date       *DateField           // the date field it belongs to: its calendar button
 
 	lead      Icon        // drawn at the start (SetLeadingIcon)
 	leadHook  func() Icon // the start icon instead of lead (search field's glass)
@@ -141,6 +142,7 @@ const (
 	noButton fieldButton = iota
 	clearButton
 	revealButton
+	calendarButton
 )
 
 // NewTextField returns an empty field.
@@ -413,7 +415,11 @@ func (f *TextField) endPad() float64 {
 
 // buttons returns the buttons shown, the first at the end edge, the
 // next one inward.
-func (f *TextField) buttons() (b [2]fieldButton, n int) {
+func (f *TextField) buttons() (b [3]fieldButton, n int) {
+	if f.date != nil && !f.ed.readOnly {
+		b[n] = calendarButton
+		n++
+	}
 	if f.revealBtn && f.ed.password {
 		b[n] = revealButton
 		n++
@@ -510,10 +516,16 @@ func (f *TextField) paintIcons(p *Painter) {
 			col = t.Text
 		}
 		ic := closeIcon
-		if b[k] == revealButton {
+		switch b[k] {
+		case revealButton:
 			ic = eyeIcon
 			if f.ed.revealed {
 				col = t.Accent
+			}
+		case calendarButton:
+			ic = CalendarIcon
+			if f.Disabled() {
+				col = t.TextDisabled
 			}
 		}
 		ic(p, gfx.Rect{X: cr.X + (cr.W-is)/2, Y: y, W: is, H: is}, col)
@@ -579,6 +591,8 @@ func (f *TextField) pressButton(b fieldButton) {
 		f.reveal()
 	case revealButton:
 		f.setRevealed(!f.ed.revealed)
+	case calendarButton:
+		f.date.toggle()
 	}
 }
 

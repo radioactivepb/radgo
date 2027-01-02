@@ -126,16 +126,19 @@ func rations(t *testing.T, d device.Device, source string, inside bool) {
 		{"clear", device.Clear, [4]byte{}, true}, {"enough", device.Clear, [4]byte{}, false},
 		{"keep", device.Keep, [4]byte{1, 2, 3, 4}, true},
 	} {
-		f := Frame(t, d)
-		f.Pass(target, device.Clear, [4]float32{3. / 255, 2. / 255, 1. / 255, 4. / 255})
 		block := code.Block(nil, &shade.Set{}, w, h)
 		ration := code.Work().Most + 1
 		if c.half {
 			ration = turn*20 + turn/2
 		}
 		shade.Limit(block, ration)
-		f.Run(device.Run{Program: p, Target: target, Load: c.load, Ration: ration, Block: f.Block(block), Size: 4 * len(block)})
-		Submit(t, d, f)
+		draw := func() device.Ticket {
+			f := Frame(t, d)
+			f.Pass(target, device.Clear, [4]float32{3. / 255, 2. / 255, 1. / 255, 4. / 255})
+			f.Run(device.Run{Program: p, Target: target, Load: c.load, Ration: ration, Block: f.Block(block), Size: 4 * len(block)})
+			return Submit(t, d, f)
+		}
+		draw()
 		got := make([]byte, 4*w*h)
 		if err := d.Read(target, image.Rect(0, 0, w, h), got, 4*w); err != nil {
 			t.Fatal(err)
@@ -156,8 +159,9 @@ func rations(t *testing.T, d device.Device, source string, inside bool) {
 			t.Errorf("%s: %d pixels are as before", c.name, short)
 		}
 		for until := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-			if took := p.Took(); took.Count > count {
-				if count = took.Count; took.Short != short || took.Ration != ration || took.Pixels != w*h {
+			// One with another ration is late, of the case before.
+			if took := p.Took(); took.Count > count && took.Ration == ration {
+				if count = took.Count; took.Short != short || took.Pixels != w*h {
 					t.Errorf("%s: %+v, and %d pixels are as before", c.name, took, short)
 				}
 				break
@@ -165,7 +169,9 @@ func rations(t *testing.T, d device.Device, source string, inside bool) {
 			if time.Now().After(until) {
 				t.Fatal("nobody says how long it took")
 			}
-			Submit(t, d, Frame(t, d)).Wait(time.Minute)
+			// A card doesn't know the time of each: on virtual Macs one in
+			// forty has none.
+			draw().Wait(time.Minute)
 		}
 	}
 	f := Frame(t, d)

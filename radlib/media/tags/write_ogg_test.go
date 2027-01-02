@@ -404,6 +404,7 @@ func FuzzWriteOgg(f *testing.F) {
 	}
 	f.Add(tagsWriteOpus(f, 300, "TITLE=x"), 100, true)
 	f.Add(tagsWriteOpus(f, 0, "TITLE=x", "METADATA_BLOCK_PICTURE=AAAAAw=="), 3000, false)
+	f.Add(tagsSkeleton(f, "x", 0), 16000, false)
 	f.Fuzz(func(t *testing.T, b []byte, grow int, keep bool) {
 		lim := &Options{MaxBytes: 1 << 20, MaxFields: 64, MaxPictures: 4}
 		tg, err := tagsRead(t, b, lim)

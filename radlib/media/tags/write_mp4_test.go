@@ -276,6 +276,11 @@ func FuzzWriteMP4(f *testing.F) {
 		f.Add(b, 0, false)
 		f.Add(b, 5000, true)
 	}
+	// saio and iloc boxes, whose offsets move too.
+	where, _ := tagsMP4Where(f, false)
+	f.Add(where, 5000, false)
+	where, _ = tagsMP4Where(f, true)
+	f.Add(where, 100, false)
 	f.Fuzz(func(t *testing.T, b []byte, grow int, keep bool) {
 		lim := &Options{MaxBytes: 1 << 20, MaxFields: 64, MaxPictures: 4}
 		tg, err := tagsRead(t, b, lim)

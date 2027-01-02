@@ -34,6 +34,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/player: what it reads ahead stays under 48 MB also for hostile files with millions of empty packets.
 - media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
 - media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
+- video/av1: decodes 1.5 to 2.1 times as fast on four cores. Push reads the symbols of several frames at once, so it may report damage some calls later than before.
+- video/vp9: decodes 1.2 to 1.7 times as fast on four cores.
 - video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), HDR a quarter or less, and as few cores as it needs (#736).
 - net/mdns: on Windows Browse and ResolveService work, through Windows' own mDNS service, which needs no firewall rule. The Responder and Resolve work there too, through sockets. On every system it sends on all network interfaces, not only on the one the system picks.
 - net/mdns: Browse asks at most once a second, whatever lifetimes the answers have. ResolveService drops the addresses of a host that another one replaced.

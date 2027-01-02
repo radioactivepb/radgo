@@ -132,6 +132,12 @@ func (d *debouncer) add(ev Event, o over, ignored, fromIgn bool) {
 				// renamed here. (Or a->b->a: a was changed.)
 				p.from, p.fromIgn = "", false
 			}
+		} else if src != nil && src.replaced && !src.exists && src.from != "" {
+			// The file was first renamed over another one, and from there
+			// to here.
+			if p.from, p.fromIgn = src.from, src.fromIgn; src.from == ev.Name {
+				p.from, p.fromIgn = "", false
+			}
 		}
 	case ev.Op&(Remove|Rename) != 0:
 		if first {

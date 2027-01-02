@@ -39,6 +39,14 @@ type inotify struct {
 	// arrival, and Options.Debounce has to tell that from a new name.
 	// Kept only with Debounce; nil for a directory that cannot be listed.
 	names map[int]map[string]bool
+
+	last move // the latest complete rename; only loop uses it
+}
+
+// move is a rename, from and to a name in a watched directory.
+type move struct {
+	fromWd, toWd     int
+	fromName, toName string
 }
 
 // moveFrom is the source of a rename, kept to pair IN_MOVED_FROM with
@@ -436,11 +444,52 @@ func (in *inotify) handle(wd int, mask, cookie uint32, name string, moves map[ui
 	case mask&syscall.IN_MOVE_SELF != 0:
 		bases = in.movedSelf(wd, bases)
 	}
+	if mf, ok := moves[cookie]; ok && mask&syscall.IN_MOVED_TO != 0 {
+		m := move{mf.wd, wd, mf.name, name}
+		if in.last == (move{m.toWd, m.fromWd, m.toName, m.fromName}) {
+			in.exchanged(m)
+			m = move{}
+		}
+		in.last = m
+	}
 	for _, base := range bases {
 		in.emit(base, wd, o, mask, cookie, name, selfDir, moves)
 	}
 	if mask&syscall.IN_MOVED_TO != 0 {
 		delete(moves, cookie) // paired; the cookie is not used again
+	}
+}
+
+// exchanged is called for m, which is the way back of the rename before
+// it. The two can be one exchange of two names (renameat2), which the
+// kernel reports as if the second file had been renamed over and then
+// away. If there still is a file with that name, exchanged reports it.
+func (in *inotify) exchanged(m move) {
+	in.mu.Lock()
+	bases, tos := slices.Clone(in.wd[m.fromWd]), slices.Clone(in.wd[m.toWd])
+	in.mu.Unlock()
+	if len(bases) == 0 || len(tos) == 0 {
+		return
+	}
+	fi, err := os.Lstat(filepath.Join(bases[0], m.fromName))
+	if err != nil {
+		return
+	}
+	in.mu.Lock()
+	if names := in.names[m.fromWd]; names != nil {
+		names[m.fromName] = fi.IsDir()
+	}
+	in.mu.Unlock()
+	for _, base := range bases {
+		ev := Event{Name: filepath.Join(base, m.fromName), Op: Create, IsDir: fi.IsDir()}
+		if in.w.merges {
+			// The debouncer makes a trade of it. Event by event it would
+			// say that the file came back from where it has just gone.
+			if ev.From = filepath.Join(tos[0], m.toName); m.fromWd == m.toWd {
+				ev.From = filepath.Join(base, m.toName)
+			}
+		}
+		in.w.emit(ev)
 	}
 }
 

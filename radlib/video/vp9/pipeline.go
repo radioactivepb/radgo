@@ -188,6 +188,8 @@ func (f *frame) rebuild() {
 				}
 				f.putBuilder(b)
 			})
+			for range f.queue { // f is being read until this is closed
+			}
 		}()
 	}
 	workers.Wait()

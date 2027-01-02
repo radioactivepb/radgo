@@ -152,20 +152,21 @@ func (d *Decoder) Decode(data []byte) ([]*Frame, error) {
 // The Tag of the frames is the tag of the call they came with, such as a time
 // stamp. Release them when they were shown.
 //
-// An error may be about data of an earlier call. The decoder can go on after
-// it with the next key frame.
+// An error may be about data of an earlier call, and frames may come with it.
+// The decoder can go on after it with the next key frame.
 func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error) {
 	err := d.decode(data, tag)
 	clear(d.frames)
 	d.frames = d.frames[:0]
-	if err != nil {
-		return nil, err
+	frames, earlier := d.ready(false)
+	if err == nil {
+		err = earlier
 	}
-	return d.ready(false)
+	return frames, err
 }
 
-// Drain waits for the frames that are still in work and returns them. After
-// an error the next call returns those that follow.
+// Drain waits for the frames that are still in work and returns them, with the
+// first error if some failed.
 func (d *Decoder) Drain() ([]*Frame, error) { return d.ready(true) }
 
 // decode decodes a packet. Its frames may still be in work then.
@@ -178,8 +179,8 @@ func (d *Decoder) decode(data []byte, tag int64) (err error) {
 			err = asError(r)
 		}
 	}()
-	pictures, err := d.headers.Decode(data)
-	last := len(pictures) - 1 // the last one to show
+	pictures, damage := d.headers.Decode(data) // of the frame after them
+	last := len(pictures) - 1                  // the last one to show
 	for last > 0 && !pictures[last].Show {
 		last--
 	}
@@ -214,7 +215,7 @@ func (d *Decoder) decode(data []byte, tag int64) (err error) {
 			return err
 		}
 	}
-	return headerError(err)
+	return headerError(damage)
 }
 
 // headerError makes an error of the header parser one of this package.

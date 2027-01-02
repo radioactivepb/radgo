@@ -41,7 +41,7 @@ type held struct {
 	p  media.Packet
 }
 
-func (h held) size() int { return len(h.p.Data) + 128 }
+func (h held) size() int { return weight(h.p) }
 
 func newScreens(t media.Track) (*screens, error) {
 	dec, err := subtitle.NewPictureDecoder(t)

@@ -72,7 +72,7 @@ func New(r io.Reader, bits int, pack Packing, left int64) (*Stream, bool) {
 // Frames returns how many samples n bytes of codes hold, or -1 when n is
 // too large to say.
 func Frames(bits int, n int64) int64 {
-	if n < 0 || n > 1<<60 {
+	if n < 0 || n >= 1<<60 {
 		return -1
 	}
 	if bits == 0 {

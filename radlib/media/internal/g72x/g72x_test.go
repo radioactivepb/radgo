@@ -109,6 +109,9 @@ func TestNew(t *testing.T) {
 			t.Error("took codes of", bits, "bits")
 		}
 	}
+	if n := Frames(4, 1<<60); n != -1 {
+		t.Error("Frames of a size whose bits cannot be counted is", n)
+	}
 	if n := Frames(0, 1<<62); n != -1 {
 		t.Error("Frames of a size that cannot be is", n)
 	}

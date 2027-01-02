@@ -3,7 +3,7 @@
 The reading of scripts, the layout, the outlines of borders, the blurs and the
 way pictures are put together are translated into Go and adapted from libass
 0.17.1 (https://github.com/libass/libass, ISC License, the full notice is in
-section 34 of [NOTICE](../../../../NOTICE)):
+section 35 of [NOTICE](../../../../NOTICE)):
 
 | Here | There |
 |------|-------|

@@ -40,6 +40,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/player (Experimental): captions stay after a seek back in a long film. A seek to where a file leaves pictures out shows the one before. media/avi: sound keeps its place to the sample after a seek. media/flv: mu-law is named "ulaw", as elsewhere, and plays.
 - media/player: what it reads ahead stays under 48 MB also for hostile files with millions of empty packets.
 - media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
+- media/subtitle/ass (new, Experimental): draws ASS and SSA subtitles as their authors styled them, as libass does, with limits for hostile files. media/subtitle gives their events (Cue.ASS), and an event that only draws a shape is now a Cue with an empty Text. media/matroska and media/demux give the files inside a film, such as fonts (Attachments). media/player: SubtitleFonts and CuesAt. font/sfnt: Outline.Work.
 - media/subtitle (Experimental): reads TTML.
 - media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
 - video/av1, video/vp9, video/mpeg2, video/mpeg4: pictures that a damaged packet shows before its fault come out with the error. They piled up in memory, which a hostile film could use.
@@ -47,6 +48,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/av1: decodes 1.5 to 2.1 times as fast on four cores. Push reads the symbols of several frames at once, so it may report damage some calls later than before.
 - video/vp9: decodes 1.2 to 1.7 times as fast on four cores.
 - video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), HDR a quarter or less, and as few cores as it needs (#736).
+- net/dlna (new, Experimental): finds media servers and TVs in the home network, browses and searches a server, and plays on a TV.
 - net/mdns: on Windows Browse and ResolveService work, through Windows' own mDNS service, which needs no firewall rule. The Responder and Resolve work there too, through sockets. On every system it sends on all network interfaces, not only on the one the system picks.
 - net/mdns: Browse asks at most once a second, whatever lifetimes the answers have. ResolveService drops the addresses of a host that another one replaced.
 - net/airplay: Browse finds speakers on Windows.
@@ -71,6 +73,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget: a Form's label stays beside the box of a ComboBox that shows a message. widget/emojipicker: with no colour emoji font the picker says so (Strings.NoFont).
 - widget/icon (Experimental): 31 new icons, such as Cut, Paste, Save and Print.
 - widget/videoview: without a graphics card a picture is drawn straight into the window.
+- widget/videoview, widget/playerview: ASS subtitles are drawn with all their styling, in the fonts of the file.
 - widget/videoview: a film of 60 pictures a second no longer loses one in eight on X11.
 - widget/playerview: a screen reader hears the player's name and the film's title, what a key changed (position, volume, mute, subtitles) and why a film can't play, and no longer the seek bar's time again and again. Keyboard focus that moves into faded controls brings them back.
 - widget: lists, tables, trees, grids and CodeEditor draw only the rows and cells that scrolled into view. List.PaintRow is called only for rows in the part that is painted.

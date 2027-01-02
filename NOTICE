@@ -1332,7 +1332,7 @@ It is licensed under the three-clause BSD licence; the full text is in
 LICENSES/BSD-3-Clause-libjxl.txt.
 
 
-33. G.722 and G.726 decoders (radlib/media/internal/g72x)
+34. G.722 and G.726 decoders (radlib/media/internal/g72x)
 ---------------------------------------------------------
 
 The G.726 decoder is a translation into Go of Sun Microsystems' code for
@@ -1372,7 +1372,7 @@ use "for any research or commercial purpose, is completely unrestricted";
 the authors ask for acknowledgement of its origin, which this is.
 
 
-34. libass and FreeType (radlib/media/subtitle/ass)
+35. libass and FreeType (radlib/media/subtitle/ass)
 ---------------------------------------------------
 
 radlib/media/subtitle/ass is for the most part a translation into Go of

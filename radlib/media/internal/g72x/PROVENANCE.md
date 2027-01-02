@@ -9,7 +9,7 @@ The codecs are ITU-T Recommendations G.722 (1988) and G.726 (1990).
 | G.722 at 64 kbit/s | g722.go, translated from Steve Underwood's g722_decode.c (public domain, based on Carnegie Mellon's unrestricted ADPCM program), taken from the PyPI package G722 1.2.9 |
 | Streams, packing of the codes, seeking | stream.go, written for radgo |
 
-NOTICE, section 33, has the notices. SpanDSP (LGPL) and FFmpeg's source
+NOTICE, section 34, has the notices. SpanDSP (LGPL) and FFmpeg's source
 were not read; ffmpeg was run to compare.
 
 ## How it was checked

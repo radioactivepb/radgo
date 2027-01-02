@@ -1158,6 +1158,7 @@ Chosen: Grace
   - [func (w \*InnerWindow) FocusWithinChanged(within bool)](<#InnerWindow.FocusWithinChanged>)
   - [func (w \*InnerWindow) Intercepts(p gfx.Point) bool](<#InnerWindow.Intercepts>)
   - [func (w \*InnerWindow) Maximized() bool](<#InnerWindow.Maximized>)
+  - [func (w \*InnerWindow) NoClose() bool](<#InnerWindow.NoClose>)
   - [func (w \*InnerWindow) Overflows() bool](<#InnerWindow.Overflows>)
   - [func (w \*InnerWindow) Paint(p \*Painter)](<#InnerWindow.Paint>)
   - [func (w \*InnerWindow) PaintOver(p \*Painter)](<#InnerWindow.PaintOver>)
@@ -14167,6 +14168,17 @@ func (w *InnerWindow) Maximized() bool
 ```
 
 Maximized reports whether the window fills its Desk.
+
+<a name="InnerWindow.NoClose"></a>
+### func (\*InnerWindow) NoClose
+
+```go
+func (w *InnerWindow) NoClose() bool
+```
+
+NoClose reports whether the window has no close button: see SetNoClose.
+
+Experimental: new in 1.6.
 
 <a name="InnerWindow.Overflows"></a>
 ### func (\*InnerWindow) Overflows

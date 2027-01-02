@@ -49,6 +49,11 @@ func newFilmWindow(t *testing.T) *filmWindow {
 	t.Cleanup(runtime.UnlockOSThread)
 	w := &filmWindow{t: t, film: highlight(t), size: image.Pt(200, 120)}
 	w.light.Store(&d3d11.Light{})
+	var screens d3d11.Screens
+	defer screens.Close()
+	if l := screens.Light(0); l.HDR {
+		t.Skip("the screen has HDR, and its white is none that this test knows")
+	}
 	old := askLight
 	askLight = func(*d3d11.Screens, win32.HWND) d3d11.Light { return *w.light.Load() }
 	t.Cleanup(func() { askLight = old })

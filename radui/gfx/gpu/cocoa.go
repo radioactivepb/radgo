@@ -122,6 +122,7 @@ type cocoaChain struct {
 	layer    render.Layer
 	wide     bool // see wideChain
 	bright   bool // the layer wants to show more than white
+	short    bool // there was no memory for a wide picture of this film
 	wake     func()
 	later    *later
 	pictures []*cocoaPicture
@@ -205,6 +206,10 @@ func (c *cocoaChain) Next(size image.Point) (picture, error) {
 	if free == nil {
 		p, err := c.newPicture(size)
 		if err != nil {
+			if c.wide { // such as for lack of memory: twice as much as for a usual one
+				c.short = true
+				return nil, nil // Headroom says so
+			}
 			return nil, err
 		}
 		c.pictures = append(c.pictures, p)
@@ -265,6 +270,9 @@ func (c *cocoaChain) Show(p picture, t device.Ticket) error {
 // Headroom is for wideChain. A screen that can be brighter than white mostly
 // isn't before something wants that, so the first call says that the layer does.
 func (c *cocoaChain) Headroom() float64 {
+	if c.short {
+		return 0
+	}
 	now, most := c.layer.Headroom()
 	if most == 0 {
 		return 0
@@ -285,7 +293,10 @@ func (c *cocoaChain) SetWide(wide bool) { c.wide = wide }
 // sRGB that go on beyond white.
 func (*cocoaChain) Encoding() device.Encoding { return device.Encoding{} }
 
-func (c *cocoaChain) Rest() { c.setBright(false) }
+func (c *cocoaChain) Rest() {
+	c.short = false // the next film may have more luck
+	c.setBright(false)
+}
 
 func (c *cocoaChain) setBright(on bool) {
 	if c.bright != on {

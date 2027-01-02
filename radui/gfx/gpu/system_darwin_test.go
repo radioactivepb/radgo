@@ -106,6 +106,16 @@ type cocoaWindow struct {
 	fakeLayer
 }
 
+// fullCard has no memory for wide pictures.
+type fullCard struct{ cocoaCard }
+
+func (c fullCard) NewShared(f device.Format, surface uintptr, w, h int) (device.Texture, error) {
+	if f == device.RGBA16F {
+		return nil, errors.New("no memory")
+	}
+	return c.cocoaCard.NewShared(f, surface, w, h)
+}
+
 // fakeLayer is a render.Layer.
 type fakeLayer struct {
 	shown     []uintptr // surfaces, by frames
@@ -316,6 +326,25 @@ func TestCocoaHDR(t *testing.T) {
 	frame(false)
 	if look(false); w.bright || w.brights != 2 {
 		t.Errorf("the film is over, the layer wants more than white: %v, %d changes", w.bright, w.brights)
+	}
+
+	// Without the memory for wide pictures the film goes on in usual ones.
+	w.chain.card = fullCard{w.chain.card}
+	wide := false
+	for late := time.Now().Add(20 * time.Second); !w.chain.short; time.Sleep(time.Millisecond) {
+		w.hdr.changed = time.Time{}
+		if frame(true); time.Now().After(late) {
+			t.Fatal("no surface of floats is asked for")
+		}
+		wide = wide || w.chain.last.wide
+	}
+	frame(true)
+	if look(false); wide || w.HDR() {
+		t.Error("a wide picture without memory")
+	}
+	frame(false)
+	if w.chain.short || w.bright {
+		t.Error("the next film has no chance")
 	}
 
 	frame(true)

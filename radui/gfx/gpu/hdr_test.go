@@ -313,32 +313,38 @@ func TestHDRFollows(t *testing.T) {
 type full struct {
 	device.Device
 	full bool
+	size image.Point // of those that it has no memory for, or any
 }
 
 func (d *full) NewTexture(f device.Format, w, h int, target bool) (device.Texture, error) {
-	if d.full && f == device.RGBA16F {
+	if z := image.Pt(w, h); d.full && f == device.RGBA16F && (z == d.size || d.size == image.Point{}) {
 		return nil, errors.New("no memory")
 	}
 	return d.Device.NewTexture(f, w, h, target)
 }
 
-// Without the memory for it a film looks as on any screen, and the window goes
-// on.
-func TestHDRNoMemory(t *testing.T) {
-	f := newFixture(t, 2)
-	old := openCard
-	var card *full
+// fill has the card that is opened next be a full one.
+func fill(t *testing.T) *full {
+	old, card := openCard, &full{full: true}
 	openCard = func(n uint64) (device.Device, error) {
 		d, err := old(n)
 		if err != nil {
 			return nil, err
 		}
 		c := d.(*testCard)
-		card = &full{Device: c.Device, full: true}
+		card.Device = c.Device
 		c.Device = card
 		return c, nil
 	}
-	defer func() { openCard = old }()
+	t.Cleanup(func() { openCard = old })
+	return card
+}
+
+// Without the memory for it a film looks as on any screen, and the window goes
+// on.
+func TestHDRNoMemory(t *testing.T) {
+	f := newFixture(t, 2)
+	card := fill(t)
 	x := newCinema(f)
 	defer x.s.Close()
 	x.c.headroom = 4
@@ -406,5 +412,98 @@ func TestHDROff(t *testing.T) {
 	}
 	if x.wide() || x.c.turns > 0 || x.s.Again() {
 		t.Error("HDR, though it is turned off")
+	}
+}
+
+// Memory for the canvas that comes back in the middle of a film makes a new
+// canvas, which then isn't said to have kept its pixels.
+func TestHDRMemoryBack(t *testing.T) {
+	f := newFixture(t, 2)
+	card := fill(t)
+	x := newCinema(f)
+	defer x.s.Close()
+	x.frame(true)
+	card.size = x.at.Size().Add(x.at.Size().Div(8)) // what the canvas asks for
+	x.c.headroom = 4
+	x.ready()
+	if x.s.canvas.Format() != device.BGRA8 {
+		t.Fatal("the canvas is a wide one without memory")
+	}
+	card.full = false
+	if x.frame(true) || x.s.canvas.Format() != device.RGBA16F {
+		t.Error("a new canvas is said to have the pixels of the old one")
+	}
+	x.c.free()
+	x.s.freeEncoded() // as on a new card
+	x.frame(false)
+}
+
+// If there is no memory for the pictures the window goes back to usual ones.
+func TestHDRNoPicture(t *testing.T) {
+	f := newFixture(t, 2)
+	x := newCinema(f)
+	defer x.s.Close()
+	x.c.headroom, x.c.full = 4, true
+	for late := time.Now().Add(20 * time.Second); x.c.turns < 2; time.Sleep(time.Millisecond) {
+		if ok, err := x.s.Ready(x.size); !ok || err != nil {
+			t.Fatalf("Ready = %v, %v", ok, err)
+		}
+		if x.frame(true); time.Now().After(late) {
+			t.Fatal("nobody asked for a wide picture")
+		}
+	}
+	if x.frame(true); x.wide() || x.s.HDR() || x.s.hdr.encoded != nil {
+		t.Error("the window stays a wide one")
+	}
+}
+
+// A step of the brightness soon after another doesn't wait for the next look
+// for the film, which can be a minute away.
+func TestHDRSoon(t *testing.T) {
+	f := newFixture(t, 2)
+	x := newCinema(f)
+	defer x.s.Close()
+	x.c.headroom = 4
+	x.ready()
+	h := &x.s.hdr
+	h.stopTimer()
+	x.frame(true)
+	h.look = hdrLookLongest
+	x.frame(false)
+	if x.s.Again() || h.timer == nil || time.Until(h.until) < hdrLookLongest/2 {
+		t.Fatalf("the look is due %v", h.until)
+	}
+	x.c.headroom, h.lit = 8, time.Now()
+	if x.s.Again() {
+		t.Error("the window follows each step at once")
+	}
+	for late := time.Now().Add(20 * time.Second); !h.due.Load(); time.Sleep(time.Millisecond) {
+		if time.Now().After(late) {
+			t.Fatal("nobody wakes the window")
+		}
+	}
+	if !x.s.Again() {
+		t.Error("the window isn't drawn again")
+	}
+}
+
+// A change that is over before the window is drawn isn't the last one.
+func TestHDRAsksAgain(t *testing.T) {
+	f := newFixture(t, 2)
+	x := newCinema(f)
+	defer x.s.Close()
+	x.c.headroom = 4
+	x.ready()
+	for range 2 {
+		x.later()
+		x.c.headroom = 8
+		if !x.s.Again() {
+			t.Fatal("the window doesn't ask for a frame")
+		}
+		x.c.headroom = 4
+		if _, err := x.s.Ready(x.size); err != nil {
+			t.Fatal(err)
+		}
+		x.frame(true)
 	}
 }

@@ -180,6 +180,7 @@ type testChain struct {
 	turns    int // how often wide changed
 	rests    int
 	plain    bool // wide pictures have the numbers of the canvas
+	full     bool // there is no memory for a wide picture
 }
 
 // A testChain is a wideChain. Without a headroom it can't have wide pictures.
@@ -202,6 +203,10 @@ func (c *testChain) Next(size image.Point) (picture, error) {
 	}
 	if c.nextErr != nil || c.busy {
 		return nil, c.nextErr
+	}
+	if c.full && c.wide {
+		c.headroom = 0
+		return nil, nil
 	}
 	format := device.BGRA8
 	if c.wide {

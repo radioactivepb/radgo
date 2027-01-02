@@ -61,8 +61,9 @@ type hdr struct {
 	changed time.Time // wide
 	lit     time.Time // light
 
-	asked bool // the app is asked for a frame that changes something
-	timed bool // due is set after a while
+	asked bool        // the app is asked for a frame that changes something
+	timer *time.Timer // sets due, nil without one
+	until time.Time   // when it does
 	due   atomic.Bool
 
 	encoded device.Texture // the whole picture as the screen wants it, when wide
@@ -105,10 +106,11 @@ func (s *surface) hdrNext() (wide bool, headroom float64, change bool) {
 		return wide, headroom, false
 	}
 	wait := time.Until(at)
-	if wait > 0 && !h.timed {
-		h.timed = true
+	if wait > 0 && (h.timer == nil || at.Before(h.until)) {
+		h.stopTimer() // such as the one for the next look, in a minute
 		wake := s.display.wake
-		time.AfterFunc(wait, func() {
+		h.until = at
+		h.timer = time.AfterFunc(wait, func() {
 			h.due.Store(true)
 			wake()
 		})
@@ -116,13 +118,21 @@ func (s *surface) hdrNext() (wide bool, headroom float64, change bool) {
 	return wide, headroom, wait <= 0
 }
 
+func (h *hdr) stopTimer() {
+	if h.timer != nil {
+		h.timer.Stop()
+		h.timer = nil
+	}
+}
+
 // hdrChange makes the next frame a wide one or not. The app then draws all of
 // it, which is also how a film is found that is there no more.
 func (s *surface) hdrChange(size image.Point) {
 	h := &s.hdr
 	if h.due.Swap(false) {
-		h.timed = false
+		h.stopTimer()
 	}
+	h.asked = false // this is the frame, even if nothing is to change any more
 	wide, headroom, change := s.hdrNext()
 	if !change {
 		return
@@ -147,14 +157,14 @@ func (s *surface) hdrChange(size image.Point) {
 		}
 	}
 	h.light, h.lit = paint.Light{Headroom: headroom, Curve: h.chain.Encoding().Curve}, now
-	h.asked, s.whole = false, false
+	s.whole = false
 }
 
 // Again is for render.ChangingWindow.
 func (s *surface) Again() bool {
 	h := &s.hdr
 	if h.due.Swap(false) {
-		h.timed = false
+		h.stopTimer()
 	}
 	if _, _, change := s.hdrNext(); !change || h.asked {
 		return false
@@ -172,7 +182,12 @@ var _ render.ChangingWindow = (*surface)(nil)
 
 // setLight has the canvas be one for the next frame.
 func (s *surface) setLight() error {
-	h := &s.hdr
+	h, was := &s.hdr, s.canvas.Format()
+	defer func() {
+		if s.canvas.Format() != was {
+			s.whole = false // also if there is memory for it only now, in the middle of a film
+		}
+	}()
 	if !h.wide {
 		return s.canvas.SetLight(nil)
 	}

@@ -318,3 +318,31 @@ func TestLightFilm(t *testing.T) {
 	}
 	end(t, a)
 }
+
+// A sum of usual colours is no brighter than white on a wide canvas either.
+func TestLightPlus(t *testing.T) {
+	const w, h = 16, 16
+	d := openWide(t)
+	t.Parallel()
+	p := New(d, 1<<20)
+	defer p.Close()
+	a, b := newCanvas(t, p, w, h), wideCanvas(t, p, w, h, Light{Headroom: 4})
+	defer a.Close()
+	defer b.Close()
+	for _, c := range []*Canvas{a, b} {
+		begin(t, c)
+		c.FillRect(gfx.Rect{W: w, H: h}, gfx.RGB(200, 100, 20))
+		c.SetBlendMode(gfx.Plus)
+		c.FillRect(gfx.Rect{W: w, H: h}, gfx.RGB(200, 100, 20))
+		c.SetBlendMode(gfx.SrcOver)
+		c.FillRect(gfx.Rect{W: w / 2, H: h}, gfx.RGBA(0, 0, 0, 128))
+		end(t, c)
+	}
+	got := toBytes(lights(t, d, b.Texture(), b.size), b.size)
+	if n, worst := difference(got, read(t, a), 1); n > 0 {
+		t.Errorf("%d pixels, %s", n, worst)
+	}
+	if v := lights(t, d, b.Texture(), b.size); v[4*(w-1)] > 1 || v[4*(w-1)+3] > 1 {
+		t.Errorf("the sum is %v", v[4*(w-1):4*w])
+	}
+}

@@ -16,6 +16,10 @@ ffmpeg -v error -y $(src 128x96 0.04) -pix_fmt yuv420p $aom -still-picture 1 -fr
 ffmpeg -v error -y $(src 128x96 0.3) -pix_fmt yuv420p $aom -aom-params timing-info=model -f ivf timing.ivf
 ffmpeg -v error -y $(src 128x96 0.3) -pix_fmt yuv420p $aom -aom-params enable-qm=1:deltaq-mode=1:delta-lf-mode=1:enable-chroma-deltaq=1 -aq-mode 1 -f ivf qm.ivf
 ffmpeg -v error -y $(src 128x96 0.6) -pix_fmt yuv420p $svt -g 30 -svtav1-params film-grain=20 -f ivf svt.ivf
+# Pictures take their film grain from one that is never shown and has none.
+ffmpeg -v error -y -f lavfi -i life=rate=30:size=96x64:mold=10:random_seed=24 -frames:v 20 -pix_fmt yuv420p $aom -crf 63 -b:v 0 -g 10 -lag-in-frames 20 -aom-params film-grain-test=5 -f ivf grainref.ivf
+# Its pictures are larger than its sequence header says. From package av1.
+ffmpeg -v error -y -f obu -i ../../../av1/testdata/clip-svtoddsr.obu -c copy -f ivf svtodd.ivf
 
 gcc -O2 gen.c -laom -lm -o gen
 for m in superres resize fwdkf sframe svc; do ./gen $m $m.ivf; done

@@ -67,6 +67,19 @@ type pool struct {
 
 func (x *surface) retain() { x.users.Add(1) }
 
+// hold is retain for who has no use of x yet. It reports false if nobody has.
+func (x *surface) hold() bool {
+	for {
+		n := x.users.Load()
+		if n <= 0 {
+			return false
+		}
+		if x.users.CompareAndSwap(n, n+1) {
+			return true
+		}
+	}
+}
+
 // release may be called from any goroutine.
 func (x *surface) release() {
 	if x.users.Add(-1) != 0 {
@@ -524,15 +537,20 @@ func give(f *video.Frame, x holder) {
 }
 
 // loadLent brings the samples of all frames that are out, since nobody can do it
-// when the decoder is closed.
+// when the decoder is closed. Others may release them meanwhile.
 func (d *Decoder) loadLent() {
 	var xs []*surface
 	lent.Range(func(_, v any) bool {
-		if x := v.(*lending).x; x.pool == d.pool && !slices.Contains(xs, x) {
+		if x := v.(*lending).x; x.pool == d.pool && !slices.Contains(xs, x) && x.hold() {
 			xs = append(xs, x)
 		}
 		return true
 	})
+	defer func() {
+		for _, x := range xs {
+			x.release()
+		}
+	}()
 	for _, x := range xs {
 		if d.load(x) != nil && d.err != nil {
 			return

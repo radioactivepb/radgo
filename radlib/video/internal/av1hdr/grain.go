@@ -72,9 +72,8 @@ func (p *frameParser) filmGrain() error {
 		if err != nil {
 			return err
 		}
-		if !ref.grain.ApplyGrain {
-			return invalid("film grain from reference %d, which has none", idx)
-		}
+		// If that has none, neither has this picture: ApplyGrain is false then.
+		// libaom refers to pictures that are never shown, which have none.
 		seed := g.GrainSeed
 		*g = ref.grain
 		g.GrainSeed, g.UpdateGrain, g.ParamsRefIdx = seed, false, idx

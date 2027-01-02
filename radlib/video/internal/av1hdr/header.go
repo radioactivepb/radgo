@@ -712,10 +712,9 @@ func (p *frameParser) superres() {
 }
 
 func (p *frameParser) imageSize() error {
-	s, h := p.seq, &p.h
-	if h.UpscaledWidth > int(s.MaxFrameWidthMinus1)+1 || h.FrameHeight > int(s.MaxFrameHeightMinus1)+1 {
-		return invalid("frame size %dx%d exceeds the sequence maximum", h.UpscaledWidth, h.FrameHeight)
-	}
+	h := &p.h
+	// It may not be larger than the sequence header says, but SVT-AV1 writes such
+	// frames; see package av1.
 	h.MiCols = 2 * ((h.FrameWidth + 7) >> 3)
 	h.MiRows = 2 * ((h.FrameHeight + 7) >> 3)
 	return nil

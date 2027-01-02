@@ -299,7 +299,7 @@ Draw draws the picture scaled into dst, under the canvas's transform, clip, opac
 func (f *Frame) DrawTo(s *gfx.Surface)
 ```
 
-DrawTo fills s with the picture, scaled to its size, as Draw would. It works on several CPU cores at once. A frame that Check has an error for isn't drawn.
+DrawTo fills s with the picture, scaled to its size, as Draw would. A large one is drawn on several CPU cores at once. A frame that Check has an error for isn't drawn.
 
 <a name="Frame.Load"></a>
 ### func (\*Frame) Load

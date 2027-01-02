@@ -586,7 +586,7 @@ func TestRenderer(t *testing.T) {
 	if err := r.Load(ctx, film); err != nil || !strings.Contains(f.calls[len(f.calls)-1], "http://s/a.mkv") {
 		t.Error("without a list, the best", err)
 	}
-	if err := r.Load(ctx, Entry{}); !errors.Is(err, ErrUnsupported) {
+	if err := r.Load(ctx, Entry{}); !errors.Is(err, ErrUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
 		t.Error(err)
 	}
 

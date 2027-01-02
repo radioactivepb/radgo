@@ -222,7 +222,7 @@ const Video Kind
 var ErrForeign
 var ErrNotDevice = errors.New("dlna: not such a device")
 var ErrTooLarge = errors.New("dlna: too large")
-var ErrUnsupported = errors.New("dlna: the device can't do this")
+var ErrUnsupported = errs.Unsupported("dlna: the device can't do this")
 func Find(ctx context.Context, o *Options) (Found, error)
 func OpenRenderer(ctx context.Context, location string, o *Options) (*Renderer, error)
 func OpenServer(ctx context.Context, location string, o *Options) (*Server, error)

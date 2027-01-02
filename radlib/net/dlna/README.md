@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/net/dlna"
 
 Package dlna finds the media servers and the players of a home network, by UPnP with its DLNA additions: a NAS or a program such as MiniDLNA that holds films and music, and a TV or speaker that plays what it is told to.
 
-Find asks the network who is there. A Server's folders are read with Browse or All and searched with Search. Each Entry has its title, its picture \(Cover\), its length, the addresses of the file \(Media, the best first\) and of its subtitles. media/player/remote plays such an address on this computer:
+Find asks the network who is there. A Server's folders are read with Browse or All and searched with Search. Each Entry has its title, its picture (Cover), its length, the addresses of the file (Media, the best first) and of its subtitles. media/player/remote plays such an address on this computer:
 
 ```
 found, err := dlna.Find(ctx, nil)
@@ -31,9 +31,9 @@ A Renderer plays it there instead: Load, then Play, Pause, Seek, Stop and SetVol
 
 ### The network is not trusted
 
-Any machine on a network can claim to be a media server. Find only takes a description from the machine that answered, and only one on the local network. Every address that a device gives \(a film, a picture, subtitles, where to send commands\) must be on that same machine, or it is left out, and the client that Client returns goes nowhere else, also not by a redirect. Options.AnyHost lifts this for films, pictures and subtitles, never for commands. Answers have size, depth and count limits. Titles and names have no control characters, but they are still a stranger's text.
+Any machine on a network can claim to be a media server. Find only takes a description from the machine that answered, and only one on the local network. Every address that a device gives (a film, a picture, subtitles, where to send commands) must be on that same machine, or it is left out, and the client that Client returns goes nowhere else, also not by a redirect. Options.AnyHost lifts this for films, pictures and subtitles, never for commands. Answers have size, depth and count limits. Titles and names have no control characters, but they are still a stranger's text.
 
-A sender on the network can forge the address that an answer to Find comes from. Find can so be made to ask any machine on the network for a description \(one GET, at most 4 of them per machine and 64 in all\), and can be given so many that real devices are left out.
+A sender on the network can forge the address that an answer to Find comes from. Find can so be made to ask any machine on the network for a description (one GET, at most 4 of them per machine and 64 in all), and can be given so many that real devices are left out.
 
 UPnP has no passwords and no encryption: whoever is on the network can read what is listed and played, and can command a renderer.
 
@@ -94,42 +94,42 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func TitleContains\(text string\) string](<#TitleContains>)
+- [func TitleContains(text string) string](<#TitleContains>)
 - [type Device](<#Device>)
-  - [func \(d \*Device\) Client\(\) \*http.Client](<#Device.Client>)
-  - [func \(d \*Device\) Fetch\(ctx context.Context, address string, max int64\) \(\[\]byte, error\)](<#Device.Fetch>)
+  - [func (d \*Device) Client() \*http.Client](<#Device.Client>)
+  - [func (d \*Device) Fetch(ctx context.Context, address string, max int64) ([]byte, error)](<#Device.Fetch>)
 - [type Entry](<#Entry>)
-  - [func \(e Entry\) Duration\(\) time.Duration](<#Entry.Duration>)
+  - [func (e Entry) Duration() time.Duration](<#Entry.Duration>)
 - [type Error](<#Error>)
-  - [func \(e \*Error\) Error\(\) string](<#Error.Error>)
-  - [func \(e \*Error\) Is\(target error\) bool](<#Error.Is>)
+  - [func (e \*Error) Error() string](<#Error.Error>)
+  - [func (e \*Error) Is(target error) bool](<#Error.Is>)
 - [type Found](<#Found>)
-  - [func Find\(ctx context.Context, o \*Options\) \(Found, error\)](<#Find>)
+  - [func Find(ctx context.Context, o \*Options) (Found, error)](<#Find>)
 - [type Icon](<#Icon>)
 - [type Kind](<#Kind>)
 - [type Options](<#Options>)
 - [type Page](<#Page>)
 - [type Renderer](<#Renderer>)
-  - [func OpenRenderer\(ctx context.Context, location string, o \*Options\) \(\*Renderer, error\)](<#OpenRenderer>)
-  - [func \(r \*Renderer\) Accepts\(ctx context.Context\) \(\[\]string, error\)](<#Renderer.Accepts>)
-  - [func \(r \*Renderer\) Load\(ctx context.Context, e Entry\) error](<#Renderer.Load>)
-  - [func \(r \*Renderer\) Muted\(ctx context.Context\) \(bool, error\)](<#Renderer.Muted>)
-  - [func \(r \*Renderer\) Pause\(ctx context.Context\) error](<#Renderer.Pause>)
-  - [func \(r \*Renderer\) Play\(ctx context.Context\) error](<#Renderer.Play>)
-  - [func \(r \*Renderer\) Seek\(ctx context.Context, t time.Duration\) error](<#Renderer.Seek>)
-  - [func \(r \*Renderer\) SetMuted\(ctx context.Context, on bool\) error](<#Renderer.SetMuted>)
-  - [func \(r \*Renderer\) SetVolume\(ctx context.Context, v float64\) error](<#Renderer.SetVolume>)
-  - [func \(r \*Renderer\) Status\(ctx context.Context\) \(Status, error\)](<#Renderer.Status>)
-  - [func \(r \*Renderer\) Stop\(ctx context.Context\) error](<#Renderer.Stop>)
-  - [func \(r \*Renderer\) Volume\(ctx context.Context\) \(float64, error\)](<#Renderer.Volume>)
+  - [func OpenRenderer(ctx context.Context, location string, o \*Options) (\*Renderer, error)](<#OpenRenderer>)
+  - [func (r \*Renderer) Accepts(ctx context.Context) ([]string, error)](<#Renderer.Accepts>)
+  - [func (r \*Renderer) Load(ctx context.Context, e Entry) error](<#Renderer.Load>)
+  - [func (r \*Renderer) Muted(ctx context.Context) (bool, error)](<#Renderer.Muted>)
+  - [func (r \*Renderer) Pause(ctx context.Context) error](<#Renderer.Pause>)
+  - [func (r \*Renderer) Play(ctx context.Context) error](<#Renderer.Play>)
+  - [func (r \*Renderer) Seek(ctx context.Context, t time.Duration) error](<#Renderer.Seek>)
+  - [func (r \*Renderer) SetMuted(ctx context.Context, on bool) error](<#Renderer.SetMuted>)
+  - [func (r \*Renderer) SetVolume(ctx context.Context, v float64) error](<#Renderer.SetVolume>)
+  - [func (r \*Renderer) Status(ctx context.Context) (Status, error)](<#Renderer.Status>)
+  - [func (r \*Renderer) Stop(ctx context.Context) error](<#Renderer.Stop>)
+  - [func (r \*Renderer) Volume(ctx context.Context) (float64, error)](<#Renderer.Volume>)
 - [type Resource](<#Resource>)
 - [type Server](<#Server>)
-  - [func OpenServer\(ctx context.Context, location string, o \*Options\) \(\*Server, error\)](<#OpenServer>)
-  - [func \(s \*Server\) All\(ctx context.Context, id string\) iter.Seq2\[Entry, error\]](<#Server.All>)
-  - [func \(s \*Server\) Browse\(ctx context.Context, id string, start, count int\) \(Page, error\)](<#Server.Browse>)
-  - [func \(s \*Server\) Entry\(ctx context.Context, id string\) \(Entry, error\)](<#Server.Entry>)
-  - [func \(s \*Server\) Search\(ctx context.Context, id, criteria string, start, count int\) \(Page, error\)](<#Server.Search>)
-  - [func \(s \*Server\) Subtitles\(ctx context.Context, sub Subtitle\) \(\*subtitle.Script, error\)](<#Server.Subtitles>)
+  - [func OpenServer(ctx context.Context, location string, o \*Options) (\*Server, error)](<#OpenServer>)
+  - [func (s \*Server) All(ctx context.Context, id string) iter.Seq2[Entry, error]](<#Server.All>)
+  - [func (s \*Server) Browse(ctx context.Context, id string, start, count int) (Page, error)](<#Server.Browse>)
+  - [func (s \*Server) Entry(ctx context.Context, id string) (Entry, error)](<#Server.Entry>)
+  - [func (s \*Server) Search(ctx context.Context, id, criteria string, start, count int) (Page, error)](<#Server.Search>)
+  - [func (s \*Server) Subtitles(ctx context.Context, sub Subtitle) (\*subtitle.Script, error)](<#Server.Subtitles>)
 - [type State](<#State>)
 - [type Status](<#Status>)
 - [type Subtitle](<#Subtitle>)
@@ -155,8 +155,9 @@ var (
     ErrForeign = errors.New("dlna: an address that doesn't belong to the device")
     // ErrTooLarge is matched by the error for an answer over a limit.
     ErrTooLarge = errors.New("dlna: too large")
-    // ErrUnsupported is matched by the error for what a device can't do.
-    ErrUnsupported = errors.New("dlna: the device can't do this")
+    // ErrUnsupported is matched by the error for what a device can't do. It
+    // matches errors.ErrUnsupported.
+    ErrUnsupported = errs.Unsupported("dlna: the device can't do this")
     // ErrNotDevice is matched by the error for a description that has no
     // media server, or no renderer, as asked.
     ErrNotDevice = errors.New("dlna: not such a device")
@@ -190,16 +191,16 @@ type Device struct {
 ```
 
 <a name="Device.Client"></a>
-### func \(\*Device\) Client
+### func (\*Device) Client
 
 ```go
 func (d *Device) Client() *http.Client
 ```
 
-Client returns an HTTP client that only reaches the device's machine \(unless Options.AnyHost is set\), for the addresses that the device gives: in particular for media/player/remote's Options.Client.
+Client returns an HTTP client that only reaches the device's machine (unless Options.AnyHost is set), for the addresses that the device gives: in particular for media/player/remote's Options.Client.
 
 <a name="Device.Fetch"></a>
-### func \(\*Device\) Fetch
+### func (\*Device) Fetch
 
 ```go
 func (d *Device) Fetch(ctx context.Context, address string, max int64) ([]byte, error)
@@ -234,7 +235,7 @@ type Entry struct {
 ```
 
 <a name="Entry.Duration"></a>
-### func \(Entry\) Duration
+### func (Entry) Duration
 
 ```go
 func (e Entry) Duration() time.Duration
@@ -256,7 +257,7 @@ type Error struct {
 ```
 
 <a name="Error.Error"></a>
-### func \(\*Error\) Error
+### func (\*Error) Error
 
 ```go
 func (e *Error) Error() string
@@ -265,7 +266,7 @@ func (e *Error) Error() string
 
 
 <a name="Error.Is"></a>
-### func \(\*Error\) Is
+### func (\*Error) Is
 
 ```go
 func (e *Error) Is(target error) bool
@@ -361,6 +362,9 @@ Page is a part of a folder or of a search.
 type Page struct {
     Entries []Entry
     Total   int // of all parts; 0 if the server doesn't say
+    // Next is where the following part starts. That is not always the start
+    // plus the number of entries: one with no usable ID is left out.
+    Next int
 }
 ```
 
@@ -429,7 +433,7 @@ func OpenRenderer(ctx context.Context, location string, o *Options) (*Renderer, 
 OpenRenderer is OpenServer for a renderer.
 
 <a name="Renderer.Accepts"></a>
-### func \(\*Renderer\) Accepts
+### func (\*Renderer) Accepts
 
 ```go
 func (r *Renderer) Accepts(ctx context.Context) ([]string, error)
@@ -438,7 +442,7 @@ func (r *Renderer) Accepts(ctx context.Context) ([]string, error)
 Accepts returns what the renderer says it can play, as MIME types in lower case, such as "video/mp4". "\*" in it means anything.
 
 <a name="Renderer.Load"></a>
-### func \(\*Renderer\) Load
+### func (\*Renderer) Load
 
 ```go
 func (r *Renderer) Load(ctx context.Context, e Entry) error
@@ -449,7 +453,7 @@ Load gives the renderer an entry to play, with its subtitles, and stops what it 
 For a file that no server lists, make an Entry with a Title, a Kind and one Resource with its URL and MIME; the renderer must be able to reach the URL.
 
 <a name="Renderer.Muted"></a>
-### func \(\*Renderer\) Muted
+### func (\*Renderer) Muted
 
 ```go
 func (r *Renderer) Muted(ctx context.Context) (bool, error)
@@ -458,7 +462,7 @@ func (r *Renderer) Muted(ctx context.Context) (bool, error)
 Muted reports whether the sound is off.
 
 <a name="Renderer.Pause"></a>
-### func \(\*Renderer\) Pause
+### func (\*Renderer) Pause
 
 ```go
 func (r *Renderer) Pause(ctx context.Context) error
@@ -467,7 +471,7 @@ func (r *Renderer) Pause(ctx context.Context) error
 Pause holds the playing. Not every renderer can.
 
 <a name="Renderer.Play"></a>
-### func \(\*Renderer\) Play
+### func (\*Renderer) Play
 
 ```go
 func (r *Renderer) Play(ctx context.Context) error
@@ -476,7 +480,7 @@ func (r *Renderer) Play(ctx context.Context) error
 Play starts or goes on playing.
 
 <a name="Renderer.Seek"></a>
-### func \(\*Renderer\) Seek
+### func (\*Renderer) Seek
 
 ```go
 func (r *Renderer) Seek(ctx context.Context, t time.Duration) error
@@ -485,7 +489,7 @@ func (r *Renderer) Seek(ctx context.Context, t time.Duration) error
 Seek goes to a time from the start, to the second. Most renderers only can while they play or pause.
 
 <a name="Renderer.SetMuted"></a>
-### func \(\*Renderer\) SetMuted
+### func (\*Renderer) SetMuted
 
 ```go
 func (r *Renderer) SetMuted(ctx context.Context, on bool) error
@@ -494,7 +498,7 @@ func (r *Renderer) SetMuted(ctx context.Context, on bool) error
 SetMuted turns the sound off or on.
 
 <a name="Renderer.SetVolume"></a>
-### func \(\*Renderer\) SetVolume
+### func (\*Renderer) SetVolume
 
 ```go
 func (r *Renderer) SetVolume(ctx context.Context, v float64) error
@@ -503,7 +507,7 @@ func (r *Renderer) SetVolume(ctx context.Context, v float64) error
 SetVolume sets the loudness, from 0 to 1.
 
 <a name="Renderer.Status"></a>
-### func \(\*Renderer\) Status
+### func (\*Renderer) Status
 
 ```go
 func (r *Renderer) Status(ctx context.Context) (Status, error)
@@ -512,7 +516,7 @@ func (r *Renderer) Status(ctx context.Context) (Status, error)
 Status asks what the renderer is doing.
 
 <a name="Renderer.Stop"></a>
-### func \(\*Renderer\) Stop
+### func (\*Renderer) Stop
 
 ```go
 func (r *Renderer) Stop(ctx context.Context) error
@@ -521,7 +525,7 @@ func (r *Renderer) Stop(ctx context.Context) error
 Stop ends the playing.
 
 <a name="Renderer.Volume"></a>
-### func \(\*Renderer\) Volume
+### func (\*Renderer) Volume
 
 ```go
 func (r *Renderer) Volume(ctx context.Context) (float64, error)
@@ -573,7 +577,7 @@ func OpenServer(ctx context.Context, location string, o *Options) (*Server, erro
 OpenServer reads the description at location, as Find would. It is for a server whose address is known; location is what Device.Location held.
 
 <a name="Server.All"></a>
-### func \(\*Server\) All
+### func (\*Server) All
 
 ```go
 func (s *Server) All(ctx context.Context, id string) iter.Seq2[Entry, error]
@@ -582,16 +586,16 @@ func (s *Server) All(ctx context.Context, id string) iter.Seq2[Entry, error]
 All goes through all entries of a folder, asking for them page by page. An error ends it.
 
 <a name="Server.Browse"></a>
-### func \(\*Server\) Browse
+### func (\*Server) Browse
 
 ```go
 func (s *Server) Browse(ctx context.Context, id string, start, count int) (Page, error)
 ```
 
-Browse lists count entries of a folder from start on. An empty id is the top folder. Zero count means 200; more than 1000 are not asked for at once. A server may give fewer than asked for, so go on at start plus the number of entries until there are none.
+Browse lists count entries of a folder from start on. An empty id is the top folder. Zero count means 200; more than 1000 are not asked for at once. A server may give fewer than asked for, so go on at the page's Next until it is no further than where you asked.
 
 <a name="Server.Entry"></a>
-### func \(\*Server\) Entry
+### func (\*Server) Entry
 
 ```go
 func (s *Server) Entry(ctx context.Context, id string) (Entry, error)
@@ -600,7 +604,7 @@ func (s *Server) Entry(ctx context.Context, id string) (Entry, error)
 Entry returns one entry by its ID, as it is now. The error matches fs.ErrNotExist if the server has none of that ID.
 
 <a name="Server.Search"></a>
-### func \(\*Server\) Search
+### func (\*Server) Search
 
 ```go
 func (s *Server) Search(ctx context.Context, id, criteria string, start, count int) (Page, error)
@@ -612,16 +616,16 @@ Search lists what is in a folder, and in those inside it, that fits criteria, wh
 upnp:class derivedfrom "object.item.videoItem" and dc:title contains "moon"
 ```
 
-start and count are as in Browse. The error matches ErrUnsupported if the server can't search.
+start, count and the page are as in Browse. The error matches ErrUnsupported if the server can't search.
 
 <a name="Server.Subtitles"></a>
-### func \(\*Server\) Subtitles
+### func (\*Server) Subtitles
 
 ```go
 func (s *Server) Subtitles(ctx context.Context, sub Subtitle) (*subtitle.Script, error)
 ```
 
-Subtitles reads and parses a subtitle file, for the player's AddSubtitles. The formats are those of media/subtitle's Parse: SRT, WebVTT and ASS.
+Subtitles reads and parses a subtitle file, for the player's AddSubtitles. The formats are those of media/subtitle's Parse: SRT, WebVTT, ASS and TTML.
 
 <a name="State"></a>
 ## type State

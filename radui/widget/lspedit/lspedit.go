@@ -42,8 +42,8 @@ type Options struct {
 	// EditFolders are the folders in which rename and code actions may
 	// change files that no editor holds (lsp.ApplyFile). A workspace
 	// edit that touches any other file is refused as a whole, with a
-	// toast, and so is one that touches a file in a .git, .hg or .svn
-	// folder, wherever it is. Nil refuses every file that is not open.
+	// toast, and so is one that touches a file in a .git, .hg, .svn or
+	// .jj folder, wherever it is. Nil refuses every file that is not open.
 	EditFolders []string
 	// NoHover turns off hover text; diagnostics still show when the
 	// pointer rests on them. NoSignatureHelp turns off signature help.
@@ -471,7 +471,7 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 			if it.HasSpan && p.Version() == asked {
 				w.HasRange, w.Start, w.End = true, it.Span.Start, it.Span.End
 			}
-			if it.InsertTextFormat == 2 && !b.opt.NoSnippets && snippetRoom > 0 && snippetTime < maxSnippetTime {
+			if it.InsertTextFormat == lsp.InsertSnippet && !b.opt.NoSnippets && snippetRoom > 0 && snippetTime < maxSnippetTime {
 				began := time.Now()
 				if vars == nil {
 					vars = b.snippetVars(off)

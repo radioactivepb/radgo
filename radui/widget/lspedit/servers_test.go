@@ -32,6 +32,30 @@ func goFile(t *testing.T, text string) string {
 	return path
 }
 
+// TestServersSameCommand checks that the callbacks tell apart two servers
+// that the same program runs.
+func TestServersSameCommand(t *testing.T) {
+	ed := widget.NewCodeEditor()
+	h := widgettest.New(t, ed, nil)
+	var asked []string
+	s := NewServers(h.Root(), []lsp.ServerConfig{
+		{Command: "node", Args: []string{"a.js"}, Languages: map[string]string{".a": "a"}},
+		{Command: "node", Args: []string{"b.js"}, Languages: map[string]string{".b": "b"}},
+	}, &ServersOptions{Allow: func(cfg *lsp.ServerConfig, _ string) bool {
+		asked = append(asked, cfg.Args[0])
+		return false
+	}})
+	defer s.Close(context.Background())
+	for _, name := range []string{"x.b", "x.a"} {
+		if _, err := s.Open(ed, filepath.Join(t.TempDir(), name), nil); !errors.Is(err, ErrNotAllowed) {
+			t.Error(name, err)
+		}
+	}
+	if want := []string{"b.js", "a.js"}; !slices.Equal(asked, want) {
+		t.Errorf("asked about %v", asked)
+	}
+}
+
 func TestServersNotInstalled(t *testing.T) {
 	ed := widget.NewCodeEditor()
 	h := widgettest.New(t, ed, nil)
@@ -41,8 +65,8 @@ func TestServersNotInstalled(t *testing.T) {
 		Command:   "radgo-no-such-server",
 		Languages: map[string]string{".go": "go"}, RootMarkers: []string{"go.mod"},
 	}}, &ServersOptions{
-		OnStatus: func(_, _ string, st Status, _ string) { statuses = append(statuses, st) },
-		Allow:    func(_, _ string) bool { return allow },
+		OnStatus: func(_ *lsp.ServerConfig, _ string, st Status, _ string) { statuses = append(statuses, st) },
+		Allow:    func(*lsp.ServerConfig, string) bool { return allow },
 	})
 	defer s.Close(context.Background())
 	path := goFile(t, "package main\n")
@@ -322,7 +346,7 @@ func TestServersCloseFromOnStatus(t *testing.T) {
 	h := widgettest.New(t, ed, nil)
 	var s *Servers
 	s = NewServers(h.Root(), []lsp.ServerConfig{{Command: "radgo-no-such-server", Languages: map[string]string{".go": "go"}}},
-		&ServersOptions{OnStatus: func(string, string, Status, string) { s.Close(context.Background()) }})
+		&ServersOptions{OnStatus: func(*lsp.ServerConfig, string, Status, string) { s.Close(context.Background()) }})
 	if b, err := s.Open(ed, goFile(t, ""), nil); b != nil || !errors.Is(err, lsp.ErrClosed) {
 		t.Errorf("Open = %v, %v", b, err)
 	}
@@ -338,7 +362,7 @@ func TestServersOpenFromOnStatus(t *testing.T) {
 	var inner *Binding
 	called := false
 	s = NewServers(h.Root(), []lsp.ServerConfig{{Command: "radgo-no-such-server", Languages: map[string]string{".go": "go"}, RootMarkers: []string{"go.mod"}}},
-		&ServersOptions{OnStatus: func(string, string, Status, string) {
+		&ServersOptions{OnStatus: func(*lsp.ServerConfig, string, Status, string) {
 			if called {
 				return
 			}

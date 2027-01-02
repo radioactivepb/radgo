@@ -44,7 +44,7 @@ type Options struct {
 	Locale string
 
 	// Snippets tells the server that completion may answer with snippets
-	// (CompletionItem.InsertTextFormat 2), for a program that handles them
+	// (InsertSnippet), for a program that handles them
 	// with CompletionItem.Snippet or ParseSnippet. CompletionItem.Text
 	// removes the placeholders.
 	//

@@ -127,7 +127,7 @@ func (v *View) pointer(e *widget.PointerEvent) bool {
 	if e.Kind == widget.PointerDown && e.Button == window.ButtonMiddle {
 		if v.Root() != nil {
 			v.Focus()
-			clipwait.PasteText(v, true, v.Paste)
+			clipwait.PasteText(v, true, func(s string) { v.Paste(s) })
 		}
 		return true
 	}

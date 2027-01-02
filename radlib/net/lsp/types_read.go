@@ -81,24 +81,67 @@ type CompletionList struct {
 	Items        []CompletionItem
 }
 
+// CompletionItemKind says what a completion is, for an icon beside it. Zero
+// means the server gave none.
+type CompletionItemKind int
+
+// Completion item kinds.
+const (
+	CompletionText          CompletionItemKind = 1
+	CompletionMethod        CompletionItemKind = 2
+	CompletionFunction      CompletionItemKind = 3
+	CompletionConstructor   CompletionItemKind = 4
+	CompletionField         CompletionItemKind = 5
+	CompletionVariable      CompletionItemKind = 6
+	CompletionClass         CompletionItemKind = 7
+	CompletionInterface     CompletionItemKind = 8
+	CompletionModule        CompletionItemKind = 9
+	CompletionProperty      CompletionItemKind = 10
+	CompletionUnit          CompletionItemKind = 11
+	CompletionValue         CompletionItemKind = 12
+	CompletionEnum          CompletionItemKind = 13
+	CompletionKeyword       CompletionItemKind = 14
+	CompletionSnippet       CompletionItemKind = 15
+	CompletionColor         CompletionItemKind = 16
+	CompletionFile          CompletionItemKind = 17
+	CompletionReference     CompletionItemKind = 18
+	CompletionFolder        CompletionItemKind = 19
+	CompletionEnumMember    CompletionItemKind = 20
+	CompletionConstant      CompletionItemKind = 21
+	CompletionStruct        CompletionItemKind = 22
+	CompletionEvent         CompletionItemKind = 23
+	CompletionOperator      CompletionItemKind = 24
+	CompletionTypeParameter CompletionItemKind = 25
+)
+
+// InsertTextFormat says how the text of a completion is written. Zero means
+// the server gave none: plain text.
+type InsertTextFormat int
+
+// Insert text formats.
+const (
+	InsertPlainText InsertTextFormat = 1
+	InsertSnippet   InsertTextFormat = 2 // with tab stops and placeholders: see ParseSnippet
+)
+
 // CompletionItem is one completion. Text gives what to insert.
 type CompletionItem struct {
 	Label string `json:"label"`
 	// LabelDetail and LabelDescription are labelDetails' detail (shown
 	// right after the label, such as a signature) and description.
-	LabelDetail, LabelDescription string `json:"-"`
-	Kind                          int    `json:"kind,omitempty"`
-	Detail                        string `json:"detail,omitempty"`
+	LabelDetail, LabelDescription string             `json:"-"`
+	Kind                          CompletionItemKind `json:"kind,omitempty"`
+	Detail                        string             `json:"detail,omitempty"`
 	Documentation                 *MarkupContent
 	Deprecated                    bool
 	Preselect                     bool   `json:"preselect,omitempty"`
 	SortText                      string `json:"sortText,omitempty"`
 	FilterText                    string `json:"filterText,omitempty"`
 	InsertText                    string `json:"insertText,omitempty"`
-	// InsertTextFormat is 2 for a snippet, which servers send when
+	// InsertTextFormat is InsertSnippet for a snippet, which servers send when
 	// Options.Snippets asks for them (and some always): Text removes the
 	// placeholders, Snippet keeps them as tab stops.
-	InsertTextFormat int `json:"insertTextFormat,omitempty"`
+	InsertTextFormat InsertTextFormat `json:"insertTextFormat,omitempty"`
 	// TextEdit replaces a range with its NewText; the client takes the
 	// insert range of an InsertReplaceEdit.
 	TextEdit            *TextEdit
@@ -183,7 +226,7 @@ func (it *CompletionItem) Text() string {
 	case it.InsertText != "":
 		s = it.InsertText
 	}
-	if it.InsertTextFormat == 2 {
+	if it.InsertTextFormat == InsertSnippet {
 		s = stripSnippet(s)
 	}
 	return s

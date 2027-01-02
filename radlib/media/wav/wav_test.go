@@ -667,7 +667,8 @@ func FuzzReader(f *testing.F) {
 			return
 		}
 		ch := fl.Format().Channels
-		if fl.Format() != st.Format() || ch < 1 || ch > MaxChannels || fl.Length() < 0 || fl.Length()*int64(ch) > int64(len(b)) {
+		// A byte of G.726 holds up to four samples, one of ADPCM two.
+		if fl.Format() != st.Format() || ch < 1 || ch > MaxChannels || fl.Length() < 0 || fl.Length()*int64(ch) > 4*int64(len(b)) {
 			t.Fatalf("%+v, %+v, length %d", fl.Format(), st.Format(), fl.Length())
 		}
 		x, y := readAll(t, fl.ReadFloat32, ch), readAll(t, st.ReadFloat32, ch)

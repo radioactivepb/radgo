@@ -31,10 +31,12 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/wav: reads IMA, Microsoft and QuickTime ADPCM, also for the tracks of AIFF, CAF, MOV, AVI and Matroska files. media/mp4 reads Microsoft ADPCM in packets of one byte right.
 - media/ogg reads and times Speex streams. media/player plays WavPack, Speex, ADPCM and G.711.
 - media/dash (new, Experimental): plays MPEG-DASH streams, static and live, in MP4 and WebM, and changes the picture's size by the measured speed.
+- media/player: what it reads ahead stays under 48 MB also for hostile files with millions of empty packets.
 - media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
 - media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
 - video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), HDR a quarter or less, and as few cores as it needs (#736).
 - net/mdns: on Windows Browse and ResolveService work, through Windows' own mDNS service, which needs no firewall rule. The Responder and Resolve work there too, through sockets. On every system it sends on all network interfaces, not only on the one the system picks.
+- net/mdns: Browse asks at most once a second, whatever lifetimes the answers have. ResolveService drops the addresses of a host that another one replaced.
 - net/airplay: Browse finds speakers on Windows.
 - media/tags: writing tags keeps MP4's saio and iloc offsets and Ogg Skeleton's offsets right when data moves.
 - sys/fswatch: Debounce reports a new file saved through a temporary name as Create, and keeps a swap of two files as Renames and Creates.
@@ -56,6 +58,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - gfx/effect (Experimental): an effect that suddenly asks far too much no longer loses the graphics card; it stands still until it asks for less (#709). After a lost card only the effect that caused it goes to the processor.
 - widget (Experimental): DocView and MarkdownView zoom their text with a pinch when Zoomable is set.
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
+- docs/tour (new): a tour of RadUI, from a first window to a packaged app, with a tested program for each chapter in examples/tour.
 - examples/gallery (new): a program that shows every widget with the code that makes it, with switches for theme, size and direction.
 
 ## 1.4.0 (2027-01-01)

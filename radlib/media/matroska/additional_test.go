@@ -56,3 +56,36 @@ func TestAdditional(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A small packet does not keep what lay beside it in a large BlockGroup.
+func TestPacketKeepsLittle(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewWriter(&buf)
+	if _, err := w.AddTrack(media.Track{Kind: media.KindVideo, Codec: media.CodecVP9, Width: 16, Height: 16}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.WritePacket(media.Packet{Track: 1, Key: true, Data: []byte("frame"), Additional: make([]byte, 1<<20)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Make the additions an element that nobody knows.
+	file := buf.Bytes()
+	at := bytes.Index(file, []byte{0x75, 0xA1})
+	if at < 0 {
+		t.Fatal("no BlockAdditions")
+	}
+	file[at+1] = 0xAF
+	r, err := NewReader(bytes.NewReader(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.ReadPacket()
+	if err != nil || string(p.Data) != "frame" || p.Additional != nil {
+		t.Fatalf("%+v, %v", p, err)
+	}
+	if cap(p.Data) > 1000 {
+		t.Errorf("a packet of %d bytes keeps %d", len(p.Data), cap(p.Data))
+	}
+}

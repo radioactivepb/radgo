@@ -441,6 +441,12 @@ func FuzzPathMatch(f *testing.F) {
 			!utf8.ValidString(pattern) { // a byte of its own is one character here, part of a rune to path
 			return
 		}
+		// After a "*", path.Match also tries from the middle of a
+		// character, so that "*??" matches a single one of three bytes.
+		if strings.Contains(pattern, "*") && (strings.Contains(pattern, "?") || strings.Contains(pattern, "[^")) &&
+			strings.IndexFunc(name, func(r rune) bool { return r >= utf8.RuneSelf }) >= 0 {
+			return
+		}
 		want, perr := path.Match(pattern, name)
 		got, err := Match(pattern, name)
 		if perr != nil || err != nil {

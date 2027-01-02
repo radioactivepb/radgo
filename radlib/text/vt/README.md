@@ -49,6 +49,10 @@ One text has at most 4096 bytes, as the protocol says; a longer one is shown at 
 
 With Options.LineSizes a program can give lines twice the width, or twice the width and height (DECDWL, DECDHL), and Screen.LineSize tells the front end which are so. Their text wraps in the middle of the screen. Resize keeps such a line while its text has room in half of the new width; if it has not, the line becomes normal text.
 
+### Right\\\-to\\\-left text
+
+The cells lie in the order of the text, in which programs send it. With Screen.SetBidi the front end draws Hebrew and Arabic in the order that Screen.Order gives, which follows the Unicode bidirectional algorithm and the freedesktop specification for terminals (https://terminal-wg.pages.freedesktop.org/bidi/). Programs can turn that off (CSI 8 l), make paragraphs go from right to left (CSI 2 SP k) or let their first letters decide (CSI ? 2501 h). These hold for all lines of the screen, the main or the alternate one, and not for each paragraph as in the specification: a program can't mix them. The modes to mirror line drawing (2500) and to swap the arrow keys (1243) are not supported, nor is SPD.
+
 ### Differences from xterm and kitty
 
 What the public test suites esctest and vttest (for xterm) and kitty's own tests show to be different. radlib/internal/vtsuite runs them, and its testdata names each test.
@@ -194,6 +198,7 @@ func main() {
 - [type ProgressState](<#ProgressState>)
 - [type PromptMark](<#PromptMark>)
 - [type Query](<#Query>)
+- [type RowOrder](<#RowOrder>)
 - [type Screen](<#Screen>)
   - [func NewScreen(cols, rows int, opt \*Options) \*Screen](<#NewScreen>)
   - [func (s \*Screen) AbsLine(n int64) []Cell](<#Screen.AbsLine>)
@@ -227,6 +232,7 @@ func main() {
   - [func (s \*Screen) LinkURI(id uint16) string](<#Screen.LinkURI>)
   - [func (s \*Screen) MainText(rows int) string](<#Screen.MainText>)
   - [func (s \*Screen) Modes() Modes](<#Screen.Modes>)
+  - [func (s \*Screen) Order(n int64) \*RowOrder](<#Screen.Order>)
   - [func (s \*Screen) OutputAt(n int64) (a, b Pos, ok bool)](<#Screen.OutputAt>)
   - [func (s \*Screen) Placeholders(line []Cell) []PlaceholderView](<#Screen.Placeholders>)
   - [func (s \*Screen) PointerShape() string](<#Screen.PointerShape>)
@@ -243,6 +249,7 @@ func main() {
   - [func (s \*Screen) ResizePending() bool](<#Screen.ResizePending>)
   - [func (s \*Screen) Resume()](<#Screen.Resume>)
   - [func (s \*Screen) SetAmbiguousWide(on bool)](<#Screen.SetAmbiguousWide>)
+  - [func (s \*Screen) SetBidi(on bool)](<#Screen.SetBidi>)
   - [func (s \*Screen) SetCellPixels(w, h int)](<#Screen.SetCellPixels>)
   - [func (s \*Screen) SetClearKeeps(on bool)](<#Screen.SetClearKeeps>)
   - [func (s \*Screen) SetClipboardHandler(f func(ClipboardRequest))](<#Screen.SetClipboardHandler>)
@@ -1014,6 +1021,21 @@ type Query struct {
 }
 ```
 
+<a name="RowOrder"></a>
+## type RowOrder
+
+RowOrder is where the cells of a row are drawn.
+
+Experimental: new in 1.6.
+
+```go
+type RowOrder struct {
+    Col  []int  // the column that cell x is drawn in
+    Cell []int  // the cell that is drawn in column x
+    RTL  []bool // whether the text of cell x runs from right to left
+}
+```
+
 <a name="Screen"></a>
 ## type Screen
 
@@ -1331,6 +1353,23 @@ func (s *Screen) Modes() Modes
 
 Modes returns the current terminal modes.
 
+<a name="Screen.Order"></a>
+### func (\*Screen) Order
+
+```go
+func (s *Screen) Order(n int64) *RowOrder
+```
+
+Order returns how line n (see Pos) is drawn, or nil if its cells are drawn as they lie, as those of nearly all lines are. It says where each cell goes: the cells themselves, and with them the cursor, Pos, copying and searching, are in the order of the text. To draw a character whose RTL is set, take its mirror image if it has one (see bidi.Mirror), and join Arabic letters.
+
+A line that was wrapped is put in order with the rest of its paragraph, at most 200 rows at a time. Paragraphs go from left to right unless a program asks for something else (SCP, mode 2501), and a program that puts its text in order itself can turn this off (BDSM, mode 8). Line drawing characters separate the text on their two sides, so text stays in its pane or column. The two cells of a wide character stay as they are, next to each other, and so do the cells of sized text. A row with text of several rows in it is drawn as it lies. In a line of double width (see LineSize) only the first half of the cells and of the columns changes places.
+
+Dirty also reports the rows that are drawn in another order than before because another row of their paragraph has changed.
+
+The result belongs to the Screen: don't modify it, and use it only until the next call that changes the Screen.
+
+Experimental: new in 1.6.
+
 <a name="Screen.OutputAt"></a>
 ### func (\*Screen) OutputAt
 
@@ -1490,6 +1529,17 @@ SetAmbiguousWide sets whether characters of ambiguous width (see width.Ambiguous
 The line drawing characters of ESC ( 0 always take one cell, as the program sends an ASCII character for each. SetLineEditorWidth goes first where it has an answer. It is a setting of the front end: no program can change it, and a reset leaves it alone.
 
 Experimental: new in 1.5.
+
+<a name="Screen.SetBidi"></a>
+### func (\*Screen) SetBidi
+
+```go
+func (s *Screen) SetBidi(on bool)
+```
+
+SetBidi sets whether the front end draws right\-to\-left text in the order that Order gives. Off, as in a new Screen, Order is nil for every line, and programs that ask are told that the order is theirs to make. It is a setting of the front end, and a reset leaves it alone.
+
+Experimental: new in 1.6.
 
 <a name="Screen.SetCellPixels"></a>
 ### func (\*Screen) SetCellPixels

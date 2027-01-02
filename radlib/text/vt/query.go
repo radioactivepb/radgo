@@ -105,6 +105,11 @@ func (s *Screen) modeState(mode int, private bool) int {
 		switch mode {
 		case 4:
 			return b(s.insert)
+		case 8:
+			if !s.bidi.on {
+				return 4 // the order is the program's, always
+			}
+			return b(!s.bidiMode().explicit)
 		case 20:
 			return b(s.modes.Newline)
 		}
@@ -157,14 +162,18 @@ func (s *Screen) modeState(mode int, private bool) int {
 		return b(s.modes.GraphemeCluster)
 	case 2031:
 		return b(s.modes.ColorSchemeReport)
+	case 2501:
+		if s.bidi.on {
+			return b(s.bidiMode().auto)
+		}
 	case 2048:
 		return b(s.modes.InBandResize)
 	}
 	return 0
 }
 
-// reportMode answers DECRQM: 1 for set, 2 for reset, 0 for a mode we
-// don't know.
+// reportMode answers DECRQM: 1 for set, 2 for reset, 4 for one that is always
+// reset, 0 for a mode we don't know.
 func (s *Screen) reportMode(mode int, private bool) {
 	prefix := "\x1b["
 	if private {

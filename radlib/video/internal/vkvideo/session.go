@@ -8,10 +8,11 @@ import (
 	"image"
 
 	"git.radon.win/radon/radgo/internal/chelper"
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic"
 )
 
 const (
-	maxSlots = 17 // H.264 with 16 references
+	maxSlots = hwpic.MaxSlots // H.264 with 16 references
 	// maxFlying is how many frames the card has at once. A decoder with
 	// several units, or a copy on another queue, needs more than two to be
 	// busy all the time, and each one takes the memory of a frame.

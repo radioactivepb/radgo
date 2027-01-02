@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic/hwtest"
 )
 
 // testdata/layout.txt says what Vulkan's headers do: the size of each struct
@@ -116,7 +118,7 @@ func fromHeaders(t *testing.T, dir string) string {
 	t.Helper()
 	cc, err := exec.LookPath("cc")
 	if err != nil {
-		missing(t, "no C compiler")
+		hwtest.Missing(t, "no C compiler")
 	}
 	files := []string{"vulkan/vulkan_core.h"}
 	for _, c := range []string{"h264", "h265", "av1", "vp9"} {

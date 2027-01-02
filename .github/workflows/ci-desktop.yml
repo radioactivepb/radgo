@@ -263,6 +263,8 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers vulkan-validationlayers libvulkan-dev glslang-tools
+          # The driver shares memory (dma-bufs) only if it can open this.
+          sudo touch /dev/udmabuf && sudo chmod a+rw /dev/udmabuf
       - name: go test
         env:
           RADUI_GPU_TEST: need

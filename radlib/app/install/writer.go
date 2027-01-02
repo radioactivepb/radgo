@@ -37,6 +37,18 @@ type writer struct {
 	saved time.Time
 	// defaultsErr is for Installation.DefaultsErr.
 	defaultsErr error
+	wait        patience // for files that others have open
+}
+
+// hash is hashFile, tried again while another program keeps the file to
+// itself: a file that cannot be read for a moment would count as somebody
+// else's.
+func (w *writer) hash(path string) (sum string, err error) {
+	err = w.wait.again(func() (err error) {
+		sum, err = hashFile(path)
+		return err
+	})
+	return sum, err
 }
 
 // check reports whether Install may write path (SR0 M3: never replace
@@ -69,7 +81,7 @@ func (w *writer) check(path string, newSum func() (string, error)) error {
 		if inDir && path == w.rec.Target || e.SHA256 == "" && e.Next == "" && w.roots.plannedOurs(path) {
 			return nil
 		}
-		if cur, err := hashFile(path); err == nil {
+		if cur, err := w.hash(path); err == nil {
 			if e.has(cur) {
 				return nil
 			}
@@ -82,7 +94,7 @@ func (w *writer) check(path string, newSum func() (string, error)) error {
 	// for a file the record does not list too: an uninstall left it
 	// there, or the record was lost.
 	if newSum != nil && fi.Mode().IsRegular() && (listed && e.Link == "" || w.adopt && within(path, w.roots.dir)) {
-		if cur, err := hashFile(path); err == nil {
+		if cur, err := w.hash(path); err == nil {
 			if want, err := newSum(); err == nil && want == cur {
 				return nil
 			}
@@ -236,7 +248,7 @@ func (w *writer) mkdirAll(dir string) error {
 				return err
 			}
 		}
-		if err := os.Mkdir(p, 0o755); err != nil {
+		if err := w.wait.mkdir(p, 0o755); err != nil {
 			return err
 		}
 	}
@@ -300,7 +312,7 @@ func (w *writer) writeFile(path string, src io.Reader, perm fs.FileMode) error {
 		err = w.plan(path)
 	}
 	if err == nil {
-		err = replaceFile(w, tmp.Name(), path)
+		err = w.wait.again(func() error { return replaceFile(w, tmp.Name(), path) })
 	}
 	if err != nil {
 		os.Remove(tmp.Name())

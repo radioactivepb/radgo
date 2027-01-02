@@ -36,7 +36,7 @@ Linux)
 	pkgs=(7zip xz-utils zstd lz4 bzip2 poppler-utils pandoc libimage-exiftool-perl ffmpeg
 		mkvtoolnix minisign bsdiff openssl squashfs-tools desktop-file-utils xdg-utils
 		libsecret-tools dbus appstream ncurses-bin python3 python3-venv clangd zsh fish
-		mesa-vulkan-drivers vulkan-validationlayers libvulkan-dev glslang-tools)
+		mesa-vulkan-drivers vulkan-validationlayers libvulkan-dev glslang-tools libva-dev)
 	for p in "${pkgs[@]}"; do
 		sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$p" >/dev/null 2>&1 || warn "apt-get install $p failed"
 	done
@@ -48,6 +48,8 @@ Linux)
 	# app/cli's completion script tests (bash, zsh, fish, pwsh) run only
 	# with RADGO_SHELL_TESTS=1, and skip a shell that is missing.
 	[ -n "${GITHUB_ENV:-}" ] && echo "RADGO_SHELL_TESTS=1" >>"$GITHUB_ENV"
+	# Mesa's software Vulkan driver shares memory only if it can open this.
+	sudo touch /dev/udmabuf && sudo chmod a+rw /dev/udmabuf || warn "no /dev/udmabuf"
 	# gfx/gpu's tests draw with Mesa's software Vulkan driver, and are not
 	# to skip here.
 	[ -n "${GITHUB_ENV:-}" ] && echo "RADUI_GPU_TEST=need" >>"$GITHUB_ENV"

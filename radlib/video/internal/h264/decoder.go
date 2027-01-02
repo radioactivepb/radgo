@@ -33,7 +33,9 @@ type Picture struct {
 	// Slices are the NAL units of the picture, without a start code. They
 	// are parts of the packet.
 	Slices [][]byte
-	Intra  bool // all slices are
+	// Headers are those of the slices.
+	Headers []*SliceHeader
+	Intra   bool // all slices are
 	// Scan is how the rows of the frame were filmed. The second field of a
 	// frame has that of the first.
 	Scan Scan
@@ -70,6 +72,11 @@ type Ref struct {
 	NonExisting bool   // a frame that is missing in the stream; the slot was never decoded to
 	FrameNum    uint16 // or LongTermFrameIdx
 	POC         [2]int32
+
+	// Long says which of Fields are long-term references, with the number
+	// LongTermFrameIdx; the others are short-term ones of frame_num ShortNum.
+	Long     uint8
+	ShortNum uint16
 }
 
 // Output is a frame that is to be shown now, or never. Each frame comes once.
@@ -364,7 +371,7 @@ func (d *Decoder) gather(packet []byte) (err error) {
 				fail(fmt.Errorf("%w: a picture of more than %d slices", ErrData, len(p.Slices)))
 				return
 			}
-			p.Slices = append(p.Slices, nal)
+			p.Slices, p.Headers = append(p.Slices, nal), append(p.Headers, h)
 			p.Intra = p.Intra && (h.SliceType == SliceI || h.SliceType == SliceSI)
 			prev, open = h, true
 		case nalPartitionA, nalPartitionA + 1, nalPartitionC:

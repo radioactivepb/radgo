@@ -276,6 +276,7 @@ field Options.Interfaces []net.Interface
 field Options.Wait time.Duration
 type Page struct
 field Page.Entries []Entry
+field Page.Next int
 field Page.Total int
 type Renderer struct
 func (r *Renderer) Accepts(ctx context.Context) ([]string, error)

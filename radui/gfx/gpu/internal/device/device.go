@@ -74,6 +74,9 @@ type Info struct {
 	Programs Language
 	// Card is which card it is, as in vidframe.Shared. It is zero on macOS.
 	Card [32]byte
+	// Node is the number (st_rdev) of the card's render node in /dev/dri on
+	// Linux, or zero.
+	Node uint64
 	// NoHelper is why the driver runs in the app and not in a helper
 	// process, where that is meant to be.
 	NoHelper error

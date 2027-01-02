@@ -7,18 +7,17 @@ import (
 
 	"git.radon.win/radon/radgo/internal/chelper"
 	"git.radon.win/radon/radgo/radlib/media"
-	"git.radon.win/radon/radgo/radlib/video/internal/h264"
 	"git.radon.win/radon/radgo/radlib/video/internal/h265"
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic"
 )
 
 // h265Codec tells Vulkan what package h265 finds in a stream.
 type h265Codec struct {
-	d      *h265.Decoder
-	color  media.ColorInfo // of the track, for streams that don't say
-	frames slotFrames
+	hwpic.H265Steps[picture]
+	color media.ColorInfo // of the track, for streams that don't say
 
 	params *h265Params
-	looks  map[*h265.SPS]*look
+	looks  hwpic.Looks[*h265.SPS]
 }
 
 // h265Params are the parameter sets that a picture may use: its VPS and SPS,
@@ -34,16 +33,13 @@ func newH265(t media.Track) (codec, error) {
 	if err != nil {
 		return nil, wrong(err, h265.ErrUnsupported)
 	}
-	return &h265Codec{d: d, color: t.Color}, nil
+	return &h265Codec{H265Steps: hwpic.H265Steps[picture]{D: d}, color: t.Color}, nil
 }
 
-func (c *h265Codec) reset() {
-	c.d.Reset()
-	c.frames.clear()
-}
+func (c *h265Codec) reset() { c.Reset() }
 
 func (c *h265Codec) stream() (stream, bool) {
-	for _, s := range c.d.Sets().SPS {
+	for _, s := range c.D.Sets().SPS {
 		if s != nil {
 			return h265Stream(s), true
 		}
@@ -75,60 +71,16 @@ func h265Stream(s *h265.SPS) stream {
 	return v
 }
 
-func (c *h265Codec) look(s *h265.SPS) *look {
-	if l := c.looks[s]; l != nil {
-		return l
-	}
-	x, y, w, h := s.Crop()
-	l := &look{crop: image.Rect(x, y, x+w, y+h), gray: s.ChromaFormatIDC == 0, color: c.color}
-	if v := s.VUI; v != nil {
-		if v.AspectRatioInfoPresentFlag {
-			sw, sh := h264.SampleAspect(v.AspectRatioIDC, v.SARWidth, v.SARHeight)
-			l.render = aspect(w, h, sw, sh)
-		}
-		if v.VideoSignalTypePresentFlag {
-			l.color.FullRange = v.VideoFullRangeFlag
-		}
-		if v.ColourDescriptionPresentFlag {
-			l.color.Primaries, l.color.Transfer, l.color.Matrix = int(v.ColourPrimaries), int(v.TransferCharacteristics), int(v.MatrixCoeffs)
-		}
-		l.chroma = chromaSite(v.ChromaLocInfoPresentFlag, v.ChromaSampleLocTypeTopField)
-	}
-	if len(c.looks) > 32 || c.looks == nil {
-		c.looks = map[*h265.SPS]*look{}
-	}
-	c.looks[s] = l
-	return l
-}
-
 func (c *h265Codec) next(p media.Packet) ([]step, error) {
-	pics, err := c.d.Decode(p)
-	var steps []step
-	for i := range pics {
-		v := &pics[i]
-		before := c.show(v.Before)
-		frame, gone := c.frames.put(v.Slot)
-		steps = append(steps, step{events: append(before, gone...)}, step{pic: c.picture(v, frame, p.Data), events: c.show(v.After)})
-	}
+	steps, err := c.Next(p, c.picture)
 	return steps, wrong(err, h265.ErrUnsupported)
 }
 
-func (c *h265Codec) drain() []step {
-	s := step{events: c.show(c.d.Drain())}
-	c.frames.clear()
-	return []step{s}
-}
-
-func (c *h265Codec) show(out []h265.Output) (e []event) {
-	for _, o := range out {
-		e = append(e, event{frame: c.frames.in[o.Slot], show: true})
-	}
-	return e
-}
+func (c *h265Codec) drain() []step { return c.Drain() }
 
 func (c *h265Codec) picture(p *h265.Picture, frame uint64, data []byte) *picture {
 	now := h265Params{vps: p.VPS, sps: p.SPS}
-	for i, s := range c.d.Sets().PPS {
+	for i, s := range c.D.Sets().PPS {
 		if s != nil && s.PPSSeqParameterSetID == p.SPS.SPSSeqParameterSetID {
 			now.pps[i] = s
 		}
@@ -139,7 +91,7 @@ func (c *h265Codec) picture(p *h265.Picture, frame uint64, data []byte) *picture
 	}
 	s := h265Stream(p.SPS)
 	v := &picture{
-		stream: s, coded: s.size, look: c.look(p.SPS), params: c.params, makeParams: c.params.write,
+		stream: s, coded: s.size, look: c.looks.Of(p.SPS, func() *hwpic.Look { return hwpic.H265(p.SPS, c.color) }), params: c.params, makeParams: c.params.write,
 		frame: frame, slot: p.Slot, ref: p.Info.IsReference, startCodes: true,
 		scan: scan{p.Interlaced, p.TopFirst},
 	}

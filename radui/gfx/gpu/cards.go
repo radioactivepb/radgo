@@ -257,6 +257,11 @@ func (c *cards) run(s *slot, o *opening, number uint64, open func(uint64) (devic
 		s.card, s.worked = o.card, true
 		if id := d.Info().Card; id != [32]byte{} {
 			vidframe.DrawsWith.Store(&id)
+			if node := d.Info().Node; node != 0 {
+				vidframe.DrawsOn.Store(&vidframe.DrawingCard{Card: id, Node: node})
+			} else {
+				vidframe.DrawsOn.Store(nil)
+			}
 		}
 		if alone = len(o.waiting) == 0; alone {
 			o.card.users = 1

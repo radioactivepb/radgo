@@ -22,6 +22,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - net/mdns (Experimental, breaking): NewResponder takes *Options, and NewResponderWith is gone. Resolve takes *Options, nil for the defaults.
 - net/ftp (Experimental, breaking): Conn.List is ListLines. net/webdav: Conditions.IfNoneMatch is MustNotExist. text/ansi: Cut is Rows.
 - net/netrc (breaking, was Experimental): Find also returns an error for a broken file, and Options.Path naming a missing file is an error.
+- image/jxl (new, Experimental): reads JPEG XL: stills, animations, lossy, lossless, HDR, and packed JPEGs byte for byte. It passes all 40 official conformance files. image/meta reads its EXIF and XMP.
 - video/theora (new, Experimental): decodes Theora, with the same samples as libtheora.
 - video/mjpeg (new, Experimental): decodes Motion JPEG, interlaced and QuickTime's A and B kinds too, with the same samples as FFmpeg.
 - video/decode, media/player: play Theora and Motion JPEG. The player opens Ogg files with Theora.

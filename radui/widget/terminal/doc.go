@@ -37,7 +37,7 @@
 // protocol, sixel or iTerm2's inline images, with kitty's layers (z),
 // animations, Unicode placeholders and pictures placed relative to others,
 // and they scroll with the text. With
-// Options.Pictures set to PicturesHidden programs are told that there are no
+// Options.NoPictures programs are told that there are no
 // pictures, so that they can show text instead, and pictures that come all
 // the same are ignored. After a change of the font or the scale they still
 // cover the same cells. A large one is decoded and brought to its size on
@@ -87,6 +87,7 @@
 //
 // # Status
 //
-// Experimental: the API may change. Keyboard encoding is checked on Linux
-// only.
+// Experimental: its API was read for the compatibility promise in 1.5, and
+// what had to change has changed. It stays Experimental until programs have
+// used that form for a release. Keyboard encoding is checked on Linux only.
 package terminal

@@ -62,7 +62,8 @@ const (
 type LineChart struct {
 	widget.Base
 	// OnHover, if set, is called when the hovered x changes, and with
-	// nil when hovering ends.
+	// nil when hovering ends. Each call has a Hover of its own: keep it if
+	// you like, but do not change it.
 	OnHover func(h *Hover)
 	// PointLabel, if set, gives the tooltip line and spoken text for one
 	// point. Nil means "name: value" with the y axis's number format.

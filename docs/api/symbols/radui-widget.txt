@@ -3412,9 +3412,9 @@ type Servers struct
 func (s *Servers) Close(ctx context.Context) error
 func (s *Servers) Open(ed *widget.CodeEditor, path string, opt *Options) (*Binding, error)
 type ServersOptions struct
-field ServersOptions.Allow func(command, root string) bool
-field ServersOptions.Configure func(command, root string, opt *lsp.Options)
-field ServersOptions.OnStatus func(command, root string, s Status, detail string)
+field ServersOptions.Allow func(cfg *lsp.ServerConfig, root string) bool
+field ServersOptions.Configure func(cfg *lsp.ServerConfig, root string, opt *lsp.Options)
+field ServersOptions.OnStatus func(cfg *lsp.ServerConfig, root string, s Status, detail string)
 type Status int
 func (s Status) String() string
 type Symbol struct
@@ -3572,9 +3572,6 @@ func (h *Highlighter) Theme() *highlight.Theme
 == radui/widget/terminal (experimental)
 const DefaultMaxPending = 4 << 20
 const DefaultScrollback = 10000
-const PicturesDefault PictureMode
-const PicturesHidden PictureMode
-const PicturesShown PictureMode
 var DarkPalette
 var ErrClosed = errors.New("terminal: closed")
 var LightPalette
@@ -3586,9 +3583,9 @@ field Options.FontBoxDrawing bool
 field Options.FontSize float64
 field Options.Fonts []*text.Font
 field Options.MaxPending int
+field Options.NoPictures bool
 field Options.OnLink func(uri string)
 field Options.Palette *Palette
-field Options.Pictures PictureMode
 field Options.PromptMarks bool
 field Options.Scrollback int
 field Options.TextSizing bool
@@ -3623,7 +3620,6 @@ field Palette.CursorText gfx.Color
 field Palette.Foreground gfx.Color
 field Palette.Selection gfx.Color
 field Palette.SelectionText gfx.Color
-type PictureMode uint8
 type View struct
 func (v *View) Access(ac *widget.AccessContext)
 func (v *View) AccessRequest(key int, r a11y.Request) bool
@@ -3646,14 +3642,14 @@ field View.OnPixels func(width, height int)
 field View.OnResize func(cols, rows int)
 field View.OnTitle func(title string)
 func (v *View) Paint(p *widget.Painter)
-func (v *View) Paste(s string)
+func (v *View) Paste(s string) bool
 func (v *View) PixelSize() (width, height int)
 func (v *View) Screen() *vt.Screen
 func (v *View) ScrollToPrompt(dir int) bool
 func (v *View) SelectLastOutput() bool
 func (v *View) SelectOutput(line int64) bool
 func (v *View) SelectedText() string
-func (v *View) Send(p []byte)
+func (v *View) Send(p []byte) bool
 func (v *View) Size() (cols, rows int)
 func (v *View) Start(cmd *exec.Cmd) error
 func (v *View) TextInputSpec() window.TextInputSpec

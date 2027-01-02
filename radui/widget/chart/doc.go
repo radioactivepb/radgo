@@ -52,8 +52,8 @@
 //
 // # Status
 //
-// Experimental: new in 0.3. Visual output is checked by golden tests
-// only; on macOS a line chart's values were heard with VoiceOver (0.3);
-// screen-reader output has not been heard on Windows.
-// The API may change.
+// Experimental: its API was read for the compatibility promise in 1.5, which
+// found nothing to change. What is missing is a check of what screen readers
+// say on Windows; on macOS a line chart's values were heard with VoiceOver
+// (0.3). Visual output is checked by golden tests only.
 package chart

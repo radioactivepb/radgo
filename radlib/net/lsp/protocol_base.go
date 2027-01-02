@@ -215,20 +215,26 @@ const (
 	TagDeprecated  DiagnosticTag = 2
 )
 
+// CodeDescription points to what explains a diagnostic's code.
+type CodeDescription struct {
+	// Href is the address of a page. It comes from the server: check its
+	// scheme before opening it.
+	Href string `json:"href"`
+}
+
 // Diagnostic is an error, warning or hint about a range of a document.
 type Diagnostic struct {
 	Range    Range              `json:"range"`
 	Severity DiagnosticSeverity `json:"severity,omitempty"`
 	// Code is the diagnostic's code as JSON text (a number or a
 	// string), or empty.
-	Code     json.RawMessage `json:"code,omitempty"`
-	Source   string          `json:"source,omitempty"`
-	Message  string          `json:"message"`
-	Tags     []DiagnosticTag `json:"tags,omitempty"`
-	Data     json.RawMessage `json:"data,omitempty"`
-	CodeDesc *struct {
-		Href string `json:"href"`
-	} `json:"codeDescription,omitempty"`
+	Code    json.RawMessage `json:"code,omitempty"`
+	Source  string          `json:"source,omitempty"`
+	Message string          `json:"message"`
+	Tags    []DiagnosticTag `json:"tags,omitempty"`
+	Data    json.RawMessage `json:"data,omitempty"`
+	// CodeDescription, if not nil, says where Code is explained.
+	CodeDescription *CodeDescription `json:"codeDescription,omitempty"`
 	// Span is Range as byte offsets in the text of the version the
 	// diagnostics were given for; zero for documents not open.
 	Span Span `json:"-"`

@@ -20,8 +20,10 @@ type frameState struct {
 
 	threads int
 	job     *codec.Job
+	read    *readState
+	primary *readState  // of the frame whose CDFs this one begins with, nil if none
+	cdf     cdfContext  // at the beginning of every tile
 	queue   chan *sbRow // from the first step to the second
-	started bool        // the second step runs in goroutines of its own
 	result  *decoded
 
 	miRows, miCols int
@@ -29,27 +31,29 @@ type frameState struct {
 	numPlanes      int
 	bitDepth       int
 
-	frame *picture // CurrFrame
+	frame   *picture // CurrFrame
+	filters frameFilters
 
 	// Per mode-info (4x4) arrays, indexed row*miCols+col.
-	miSizes       []uint8
-	yModes        []uint8
-	uvModes       []uint8
-	refFrames     [][2]int8
-	isInters      []bool
-	skipModes     []bool
-	skips         []bool
-	interTxSizes  []uint8
-	segmentIDs    []uint8
-	paletteSizes  [2][]uint8
-	paletteColors [2][][paletteColors]uint16 // only with allow_screen_content_tools
-	deltaLFs      [][frameLfCount]int8       // only with delta_lf_present
-	txTypes       []uint8
-	mvs           [][2]smv
-	compGroupIdxs []uint8
-	compoundIdxs  []uint8
-	interpFilters [][2]uint8
-	lfTxSizes     [3][]uint8 // LoopfilterTxSizes, indexed (row>>subY)*miCols+(col>>subX)
+	miSizes        []uint8
+	yModes         []uint8
+	uvModes        []uint8
+	refFrames      [][2]int8
+	isInters       []bool
+	skipModes      []bool
+	skips          []bool
+	interTxSizes   []uint8
+	segmentIDs     []uint8
+	prevSegmentIDs []uint8 // nil if they don't count
+	paletteSizes   [2][]uint8
+	paletteColors  [2][][paletteColors]uint16 // only with allow_screen_content_tools
+	deltaLFs       [][frameLfCount]int8       // only with delta_lf_present
+	txTypes        []uint8
+	mvs            [][2]smv
+	compGroupIdxs  []uint8
+	compoundIdxs   []uint8
+	interpFilters  [][2]uint8
+	lfTxSizes      [3][]uint8 // LoopfilterTxSizes, indexed (row>>subY)*miCols+(col>>subX)
 
 	cdefIdx    []int8 // per 64x64 block
 	cdefStride int
@@ -61,10 +65,8 @@ type frameState struct {
 	lrSgrSet               [3][]uint8
 	lrSgrXqd               [3][][2]int8
 
-	// Motion field, by 8x8 block.
-	mfRefFrames []int8
-	mfMvs       []smv
-	motionField motionFieldState
+	usePrevSegmentIDs bool
+	motionField       motionFieldState
 }
 
 // block is the state of one block, as the later stages of decoding need it.
@@ -146,7 +148,7 @@ type tileState struct {
 	maxLumaW, maxLumaH int
 	pred               *interPredState
 	itx                itxState
-	predBuf            [2][64 * 64]int32
+	intra              intraState
 }
 
 const bdStride = 35 // BlockDecoded row stride (sbSize4 + 3)
@@ -165,12 +167,13 @@ func (d *Decoder) startFrame() {
 	h := &d.fh
 	s := d.seq
 	d.dropFrame() // one without its last tiles
+	d.tiles = nil
 	t := take(&d.pools, &d.pools.frames)
 	d.cur = t
 	t.d, t.seq, t.hdr, t.fh = d, s, *h, &t.hdr
 	t.threads = d.threads()
-	t.job, t.queue, t.started = codec.NewJob(), nil, false
-	t.result = &decoded{done: make(chan struct{}), users: 1}
+	t.job, t.queue = codec.NewJob(), nil
+	t.result = &decoded{done: make(chan struct{}), users: 1, job: t.job}
 	d.findReferences(t)
 	t.miRows, t.miCols = h.miRows, h.miCols
 	t.subX, t.subY = s.SubsamplingX, s.SubsamplingY
@@ -227,17 +230,16 @@ func (d *Decoder) startFrame() {
 			t.lrSgrXqd[p] = zeroed(t.lrSgrXqd[p], m)
 		}
 	}
-	// These are kept with the reference frames.
-	t.segmentIDs = make([]uint8, n)
-	t.mfRefFrames = make([]int8, n/4)
-	t.mfMvs = make([]smv, n/4)
+	d.prepareReading(t)
 	// CurrFrame, padded to whole 128x128 superblocks plus a margin.
 	padW := (t.miCols*4 + 127) &^ 127
 	padH := (t.miRows*4 + 127) &^ 127
 	t.frame = d.newPicture(s, h.frameWidth, h.frameHeight, padW, padH)
-	if h.useRefFrameMvs {
-		d.motionFieldEstimation()
+	if !h.useSuperres {
+		t.result.pic = t.frame
 	}
+	t.prepareFilters()
+	t.result.lastBand = t.filters.bands
 }
 
 func countUnitsInFrame(unitSize, frameSize int) int {

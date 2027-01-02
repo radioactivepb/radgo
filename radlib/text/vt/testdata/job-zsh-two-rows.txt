@@ -1,0 +1,88 @@
+write "\x1b[1m\x1b[7m#\x1b[27m\x1b[1m\x1b[0m                                                           \r \r\x1b[?2027r\x1b[?2027s\x1b[?2027l\r\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a\x1b[K\x1b[?2004hs\bseq 10 29 | sed 's/.*/line & of the output/'\x1b[?2004l\r\r\n\x1b[?2027r\x1b]133;C\aline 10 of the output\r\nline 11 of the output\r\nline 12 of the output\r\nline 13 of the output\r\nline 14 of the output\r\nline 15 of the output\r\nline 16 of the output\r\nline 17 of the output\r\nline 18 of the output\r\nline 19 of the output\r\nline 20 of the output\r\nline 21 of the output\r\nline 22 of the output\r\nline 23 of the output\r\nline 24 of the output\r\nline 25 of the output\r\nline 26 of the output\r\nline 27 of the output\r\nline 28 of the output\r\nline 29 of the output\r\n\x1b[1m\x1b[7m#\x1b[27m\x1b[1m\x1b[0m                                                           \r \r\x1b[?2027r\x1b[?2027s\x1b[?2027l\r\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a\x1b[K\x1b[?2004h"
+resize 53 14
+write "(\b(for i in $(seq 101 120); do sleep 0.02; echo JOB$i; done) \r\x1b[K \r &\x1b[?2004l\r\r\n\x1b[?2027r\x1b]133;C\a"
+write "[1] 28466\r\n\x1b[1m\x1b[7m#\x1b[27m\x1b[1m\x1b[0m                                                           \r \r\x1b[?2027r\x1b[?2027s\x1b[?2027l\r\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a\x1b[K\x1b[?2004h"
+resize 46 14
+write "JOB101\r\n"
+resize 39 14
+resize 32 14
+write "JOB102\r\n"
+write "JOB103\r\n"
+write "JOB104\r\n"
+resize 25 14
+resize 18 14
+write "JOB105\r\n"
+write "JOB106\r\n"
+write "JOB107\r\n"
+pty 18 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+resize 11 14
+write "JOB108\r\n"
+write "JOB109\r\n"
+write "JOB110\r\n"
+pty 11 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+write "JOB111\r\n"
+resize 19 14
+write "JOB112\r\n"
+write "JOB113\r\n"
+pty 19 14
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+write "JOB114\r\n"
+resize 28 14
+write "JOB115\r\n"
+write "JOB116\r\n"
+write "JOB117\r\n"
+pty 28 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+resize 37 14
+write "JOB118\r\n"
+write "JOB119\r\n"
+resize 46 14
+write "JOB120\r\n"
+write "\r\r\n[1]  + done       ( for i in $(seq 101 120); do; sleep 0.02; echo JOB$i; done; )\r\n\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a\x1b[K"
+resize 55 14
+resize 64 14
+pty 64 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+resize 62 14
+pty 62 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+resize 60 14
+pty 60 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+resize 58 14
+resize 55 14
+resize 53 14
+pty 53 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+resize 51 14
+pty 51 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+resize 49 14
+pty 49 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+resize 46 14
+resize 44 14
+resize 42 14
+resize 39 14
+pty 39 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+resize 35 14
+resize 31 14
+pty 31 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+resize 26 14
+pty 26 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+resize 22 14
+resize 17 14
+pty 17 14
+resize 55 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+pty 55 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"
+resize 77 14
+resize 100 14
+pty 100 14
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\a\x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n# \x1b]133;B\a"

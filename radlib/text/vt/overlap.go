@@ -83,7 +83,7 @@ func (s *Screen) zshAgain() {
 	if s.up.to == here {
 		to = s.up.from
 	}
-	if l := s.lineStarts(from, to); len(l) == 0 || s.wentUp() < l[0].rows {
+	if !s.edit.below && s.more(from, to) {
 		from = here // something else has printed there
 	}
 	s.redrawBegins(from)
@@ -94,6 +94,55 @@ func (s *Screen) zshAgain() {
 		p.marked, p.unmarked = d.marked, d.unmarked
 	}
 	p.doubt = doubt
+}
+
+// belowJob is called before zshAgain. Lines that a job has printed since zsh drew its
+// prompt stand between that and the cursor. zsh doesn't know of them: it goes up by
+// the rows of its prompt, which ends on the job's last lines, and erases them. It
+// is sent back down to the row that the last of them ended above, and its
+// prompt is drawn there.
+func (s *Screen) belowJob() {
+	p, here := &s.prompt, s.hist.total+int64(s.cur.y)
+	if s.shell != ShellZsh || !s.edit.back || s.cur.wrapNext || !p.moved || !s.ownPrompt() {
+		return
+	}
+	end := here
+	if s.up.to == here {
+		end = s.up.from
+	}
+	if here > p.after.Line || end < p.after.Line || p.after.Line >= s.hist.total+int64(s.rows) {
+		return
+	}
+	from := p.at.Line
+	if p.at.Col > 0 {
+		from++ // the row is shared with the end of a command's output
+	}
+	rows := end - from
+	if s.edit.cols != 0 && p.told > 0 && end-from <= lineMost && from >= s.FirstLine() {
+		// A Resize has laid them out anew, from a start in the history. zsh counts
+		// them at the width it drew for.
+		var l [][]Cell
+		for n := from; n <= end; n++ {
+			l = append(l, append([]Cell(nil), s.AbsLine(n)...))
+		}
+		_, y, _ := rewrap(l, len(l)-1, 0, p.told, from, nil)
+		rows = max(rows, int64(y))
+	}
+	// The rows are as the shell counts them, unless its drawing may be for another
+	// width: then they can all be rows of the prompt and the typed line.
+	if doubt := p.doubt || s.owed > 1; doubt && !s.more(from, end) ||
+		!doubt && rows <= int64(s.wentUp()) {
+		return
+	}
+	s.cur.y = int(p.after.Line - s.hist.total)
+	s.edit.below = true
+}
+
+// more reports whether the rows from line from to before to are more than the shell
+// has just gone up over, at whatever width it was told of.
+func (s *Screen) more(from, to int64) bool {
+	l := s.lineStarts(from, to)
+	return len(l) == 0 || s.wentUp() < l[0].rows
 }
 
 // padded reports whether a Resize has padded a row that goes on in the next, from
@@ -191,8 +240,11 @@ func (s *Screen) promptInLine() {
 
 // redraws reports whether the shell is at its prompt, and the grid takes each
 // size at once. (ResizeAtRedraw has the grid wait for the shell instead.)
-func (s *Screen) redraws() bool {
-	return s.prompt.set && !s.prompt.partial && s.shellEditing && s.buf == s.primary && !s.repaints && !s.pend.set &&
+func (s *Screen) redraws() bool { return !s.pend.set && s.ownPrompt() }
+
+// ownPrompt reports whether the shell is at its prompt and draws all of it again.
+func (s *Screen) ownPrompt() bool {
+	return s.prompt.set && !s.prompt.partial && s.shellEditing && s.buf == s.primary && !s.repaints &&
 		!s.commandRuns() && s.atPrompt()
 }
 

@@ -213,7 +213,8 @@ func TestTagsMP4Iloc(t *testing.T) {
 		t.Errorf("same moves: %x %v %v, want %x", b, changed, err, want)
 	}
 	// An offset that no longer fits 4 bytes, and no base to take it.
-	b = tagsBE(4, 0, 1, 0x44, 1, 0x00, 2, 1, 2, 1, 2, 0, 2, 1, 4, 1<<32-50, 4, 5)
+	b = tagsBE(4, 0, 1, 0x44, 1, 0x00, 2, 1, 2, 1, 2, 0, 2, 1)
+	b = append(b, 0xFF, 0xFF, 0xFF, 0xCE, 0, 0, 0, 5) // 50 bytes short of 4 GiB
 	if _, err := mp4Iloc(b, nil, mm); !errors.Is(err, ErrWriteUnsupported) {
 		t.Errorf("past 4 GiB: %v", err)
 	}

@@ -18,7 +18,7 @@ Then read the whole documentation of what it finds:
 
 ## Docs
 
-- [Packages](docs/api/packages.md): one line for each of the 324 public packages
+- [Packages](docs/api/packages.md): one line for each of the 325 public packages
 - [API rules](API.md): conventions and the compatibility promise
 - [Platforms](SUPPORT.md): what is supported and tested
 - [RadLib](radlib/README.md): the guide to radlib

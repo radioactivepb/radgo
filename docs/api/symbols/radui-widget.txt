@@ -132,6 +132,7 @@ const PointerScrollEnd PointerKind
 const PointerUp PointerKind
 const QuitAfterLastWindow LastWindowPolicy
 const Regular FontStyle
+const RepeatForever = -1  (experimental)
 const TypeBody TypeRole
 const TypeCaption TypeRole
 const TypeCode TypeRole
@@ -157,6 +158,7 @@ func ActionCommands(actions ...*Action) []Command
 func B(s string) Span
 func Bind[T any](v *Value[T], apply func(T)) (edited func(T), unbind func())
 func CalendarIcon(p *Painter, r gfx.Rect, c gfx.Color)
+func Centered(w Widget) *Stack  (experimental)
 func Code(s string) Span
 func Column(children ...Widget) *Flex
 func CombineStylers(stylers ...TextStyler) TextStyler
@@ -1657,6 +1659,9 @@ func (g *RadioGroup) NewRadio(label string) *Radio
 field RadioGroup.OnChange func(index int)
 func (g *RadioGroup) Select(i int)
 func (g *RadioGroup) Selected() int
+type Repeat struct  (experimental)
+field Repeat.Reverse bool  (experimental)
+field Repeat.Times int  (experimental)
 type RichEditor struct
 func (e *RichEditor) Arrange()
 field RichEditor.Autoformat bool
@@ -1839,6 +1844,7 @@ func (r *Root) Tasks() []*Task
 func (r *Root) Theme() *Theme
 field Root.Transitions bool
 func (r *Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop func())
+func (r *Root) TweenRepeat(d time.Duration, ease Easing, rep Repeat, fn func(t float64)) (stop func())  (experimental)
 func (r *Root) UIScale() float64
 func (r *Root) Window() *window.Window
 func (r *Root) WindowFocused() bool
@@ -2003,6 +2009,7 @@ field Size.W float64
 type Slider struct
 func (s *Slider) Access(c *AccessContext)
 func (s *Slider) AccessRequest(key int, r a11y.Request) bool
+field Slider.Axis Axis  (experimental)
 embedded Slider.Base Base
 func (s *Slider) BindValue(v *Value[float64]) (unbind func())
 func (s *Slider) Event(e Event) bool

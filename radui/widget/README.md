@@ -162,7 +162,7 @@ docs/mvvm.md in the radui\-go repository shows a simple MVVM built on these piec
 
 ### Animation
 
-Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). When the desktop asks for reduced motion (window.AppearanceEvent.ReduceMotion), or the app sets Root.ReduceMotion, Root.ReducedMotion reports it: Tween and the transitions jump to their end, scroll views jump instead of gliding, and animated Images hold their frame; apps check it for their own Animate calls. Status: tested offscreen only, not yet on a real desktop.
+Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Root.TweenRepeat plays a timed animation several times or until it is stopped, and back and forth with Repeat.Reverse. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). When the desktop asks for reduced motion (window.AppearanceEvent.ReduceMotion), or the app sets Root.ReduceMotion, Root.ReducedMotion reports it: Tween and the transitions jump to their end, scroll views jump instead of gliding, and animated Images hold their frame; apps check it for their own Animate calls. Status: tested offscreen only, not yet on a real desktop.
 
 ### Zero values
 
@@ -1319,6 +1319,7 @@ Chosen: Grace
   - [func (g \*RadioGroup) NewRadio(label string) \*Radio](<#RadioGroup.NewRadio>)
   - [func (g \*RadioGroup) Select(i int)](<#RadioGroup.Select>)
   - [func (g \*RadioGroup) Selected() int](<#RadioGroup.Selected>)
+- [type Repeat](<#Repeat>)
 - [type RichEditor](<#RichEditor>)
   - [func NewRichEditor(opt \*RichEditorOptions) \*RichEditor](<#NewRichEditor>)
   - [func (e \*RichEditor) Arrange()](<#RichEditor.Arrange>)
@@ -1471,6 +1472,7 @@ Chosen: Grace
   - [func (r \*Root) Tasks() []\*Task](<#Root.Tasks>)
   - [func (r \*Root) Theme() \*Theme](<#Root.Theme>)
   - [func (r \*Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop func())](<#Root.Tween>)
+  - [func (r \*Root) TweenRepeat(d time.Duration, ease Easing, rep Repeat, fn func(t float64)) (stop func())](<#Root.TweenRepeat>)
   - [func (r \*Root) UIScale() float64](<#Root.UIScale>)
   - [func (r \*Root) Window() \*window.Window](<#Root.Window>)
   - [func (r \*Root) WindowFocused() bool](<#Root.WindowFocused>)
@@ -1649,6 +1651,7 @@ Chosen: Grace
   - [func (s \*SplitView) Measure(c Constraints) Size](<#SplitView.Measure>)
   - [func (s \*SplitView) SetRatio(r float64)](<#SplitView.SetRatio>)
 - [type Stack](<#Stack>)
+  - [func Centered(w Widget) \*Stack](<#Centered>)
   - [func NewStack(children ...Widget) \*Stack](<#NewStack>)
   - [func (s \*Stack) Arrange()](<#Stack.Arrange>)
 - [type StateKeeper](<#StateKeeper>)
@@ -2245,6 +2248,14 @@ const MaxZoom = 8
 const ModWord = window.ModCtrl
 ```
 
+<a name="RepeatForever"></a>RepeatForever as Repeat.Times repeats an animation until it is stopped.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+const RepeatForever = -1
+```
+
 ## Variables
 
 <a name="LightPalette"></a>LightPalette and DarkPalette are the built\-in colors, and the base Tokens derive palettes from. Treat them as read\-only: to change colours, use Theme.WithTokens or copy a theme and set its Palette.
@@ -2380,6 +2391,55 @@ func main() {
 ```
 4 unread true
 false
+```
+
+</p>
+</details>
+
+<details><summary>Example (Number)</summary>
+<p>
+
+A number shown on a progress bar and in a label, and typed into a text field. Bind takes any widget with a setter, and hands back the function to call when the user edits; no formatting is built in, so strconv or fmt say how the number reads.
+
+```go
+package main
+
+import (
+	"fmt"
+	"strconv"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	progress := widget.NewValue(0.25)
+
+	bar := widget.NewProgressBar(0)
+	widget.Bind(progress, bar.SetValue)
+
+	percent := widget.NewLabel("")
+	widget.Bind(progress, func(v float64) { percent.SetText(fmt.Sprintf("%.0f%%", v*100)) })
+
+	field := widget.NewTextField("0 to 1")
+	edited, _ := widget.Bind(progress, func(v float64) { field.SetText(strconv.FormatFloat(v, 'f', -1, 64)) })
+	field.OnChange = func(s string) {
+		if v, err := strconv.ParseFloat(s, 64); err == nil && v >= 0 && v <= 1 {
+			edited(v) // the others follow; the field keeps what was typed
+		}
+	}
+
+	progress.Set(0.5)
+	fmt.Println(percent.Text(), field.Text())
+	field.OnChange("0.80") // as if typed
+	fmt.Println(percent.Text(), progress.Get())
+}
+```
+
+#### Output
+
+```
+50% 0.5
+80% 0.8
 ```
 
 </p>
@@ -16509,6 +16569,25 @@ func (g *RadioGroup) Selected() int
 
 Selected returns the selected index, or \-1.
 
+<a name="Repeat"></a>
+## type Repeat
+
+Repeat says how TweenRepeat plays an animation more than once. The zero Repeat plays it once, as Tween does.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type Repeat struct {
+    // Times is how many passes to play, each lasting the duration given:
+    // 0 and 1 play once, a negative number (RepeatForever) repeats until
+    // stop is called.
+    Times int
+    // Reverse plays every second pass backwards, so that the value goes
+    // to the end and comes back the way it went, without a jump.
+    Reverse bool
+}
+```
+
 <a name="RichEditor"></a>
 ## type RichEditor
 
@@ -18708,6 +18787,51 @@ func main() {
 </p>
 </details>
 
+<a name="Root.TweenRepeat"></a>
+### func (\*Root) TweenRepeat
+
+```go
+func (r *Root) TweenRepeat(d time.Duration, ease Easing, rep Repeat, fn func(t float64)) (stop func())
+```
+
+TweenRepeat is Tween for an animation that is played several times: each pass lasts d, with its own easing (Linear keeps an endless movement even). After the last pass fn is called a last time with exactly 1, or exactly 0 when that pass ran backwards (Reverse with an even number of passes).
+
+When d is 0 or less, or motion is reduced (ReducedMotion), fn is called once before TweenRepeat returns, with the value it would end on, or 0 for an endless animation; motion becoming reduced while it runs does the same and ends it. Call stop when what is animated goes away: an endless animation keeps the window drawing until then.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+A saved mark that pulses twice: TweenRepeat plays the fade there and back. With RepeatForever it goes on until stop is called.
+
+```go
+package main
+
+import (
+	"time"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	var root *widget.Root // the window's, as widget.NewRoot returns it
+	pulse := func(mark *widget.Label) (stop func()) {
+		return root.TweenRepeat(300*time.Millisecond, widget.EaseInOut,
+			widget.Repeat{Times: 4, Reverse: true},
+			func(t float64) {
+				mark.Color = widget.Mix(gfx.RGB(128, 128, 128), gfx.RGB(0, 150, 0), t)
+				mark.Invalidate()
+			})
+	}
+	_ = pulse // called once the window is up
+}
+```
+
+</p>
+</details>
+
 <a name="Root.UIScale"></a>
 ### func (\*Root) UIScale
 
@@ -20242,9 +20366,16 @@ Slider picks a number in [Min, Max] by dragging a knob along a track, or with th
 
 In a right\-to\-left layout (Base.Direction) Min is at the right, as GTK, Qt, Windows, Material and Apple's guidelines all do, and Left raises the value; Up and Page Up always raise it. Pin a slider that stands for time going by, such as a media position, to DirLTR with SetDirection: those are not mirrored on any platform.
 
+With Axis set to Vertical the slider stands upright, Min at the bottom in either direction, as the sliders of an equalizer or a volume mixer. The keys are the same. Give it room along its length: a Row stretches it to the row's height.
+
 ```go
 type Slider struct {
     Base
+    // Axis is the way the track runs: Horizontal, the zero value, or
+    // Vertical.
+    //
+    // Experimental: new in 1.5, may change in a minor release.
+    Axis Axis
     // Min and Max are the ends of the range (Max may be below Min).
     // SetValue clamps to them; changing them does not move the value
     // until it is next set.
@@ -20262,6 +20393,44 @@ type Slider struct {
 }
 ```
 
+<details><summary>Example (Vertical)</summary>
+<p>
+
+The bands of an equalizer: upright sliders, as tall as the row.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	var bands []widget.Widget
+	for _, hz := range []string{"60 Hz", "1 kHz", "12 kHz"} {
+		s := widget.NewSlider(-12, 12, 0, func(db float64) { fmt.Println(hz, db) })
+		s.Axis = widget.Vertical
+		s.Step = 1
+		s.Label = hz
+		bands = append(bands, widget.Column(s, widget.NewLabel(hz)))
+		s.Grow = 1
+	}
+	row := widget.Row(bands...)
+	fmt.Println(len(row.Children()), "bands")
+}
+```
+
+#### Output
+
+```
+3 bands
+```
+
+</p>
+</details>
+
 <a name="NewSlider"></a>
 ### func NewSlider
 
@@ -20269,7 +20438,7 @@ type Slider struct {
 func NewSlider(lo, hi, v float64, onChange func(float64)) *Slider
 ```
 
-NewSlider returns a horizontal slider.
+NewSlider returns a horizontal slider; set Axis for an upright one.
 
 <a name="Slider.Access"></a>
 ### func (\*Slider) Access
@@ -20941,6 +21110,47 @@ Stack shows its children on top of each other, each filling it (or aligned, for 
 ```go
 type Stack struct{ Base }
 ```
+
+<a name="Centered"></a>
+### func Centered
+
+```go
+func Centered(w Widget) *Stack
+```
+
+Centered returns a widget that shows w at its own size in the middle of the room it is given: a sign\-in form in a window, a button on an empty page. It takes the free space of a Row or Column (Grow is 1), and it sets w's AlignSelf to AlignCenter.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+A sign\-in button in the middle of the window.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	signIn := widget.NewButton("Sign in", nil)
+	page := widget.Column(widget.NewHeading("Welcome"), widget.Centered(signIn))
+	fmt.Println(len(page.Children()), signIn.AlignSelf == widget.AlignCenter)
+}
+```
+
+#### Output
+
+```
+2 true
+```
+
+</p>
+</details>
 
 <a name="NewStack"></a>
 ### func NewStack

@@ -625,7 +625,9 @@ func (r *Root) panStart(w Widget, p, d gfx.Point) Widget {
 // sets off another way scrolls what is around.
 type touchDragger interface{ touchDrags(p gfx.Point) (x, y bool) }
 
-func (*Slider) touchDrags(gfx.Point) (x, y bool)      { return true, false }
+func (s *Slider) touchDrags(gfx.Point) (x, y bool) {
+	return s.Axis == Horizontal, s.Axis == Vertical
+}
 func (*colorSlider) touchDrags(gfx.Point) (x, y bool) { return true, false }
 func (*colorPlane) touchDrags(gfx.Point) (x, y bool)  { return true, true }
 func (*splitHandle) touchDrags(gfx.Point) (x, y bool) { return true, true }

@@ -506,7 +506,9 @@
 // progress, from 0 to exactly 1, over a duration. Easing curves are
 // Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's
 // cubic-bezier); Lerp, LerpRect and Mix move a number, a rectangle
-// and a colour part of the way. Setting Root.Transitions (off by
+// and a colour part of the way. Root.TweenRepeat plays a timed
+// animation several times or until it is stopped, and back and forth
+// with Repeat.Reverse. Setting Root.Transitions (off by
 // default) plays the built-in transitions: Tabs fade the new page in,
 // an Expander slides open and closed, and toasts slide in. They change
 // only what is drawn: Tabs.Selected, Expander.Expanded and what is

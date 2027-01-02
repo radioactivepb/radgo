@@ -167,11 +167,11 @@ func (s *sysLink) can(q question) bool {
 }
 
 func (s *sysLink) renew(q question) {
-	s.stop(q)
+	s.drop(q)
 	s.ask(q)
 }
 
-func (s *sysLink) stop(q question) {
+func (s *sysLink) drop(q question) {
 	for _, sq := range s.running[q] {
 		sq.stop()
 	}
@@ -180,7 +180,7 @@ func (s *sysLink) stop(q question) {
 
 func (s *sysLink) close() {
 	for q := range s.running {
-		s.stop(q)
+		s.drop(q)
 	}
 }
 
@@ -247,8 +247,14 @@ func (r *dnsRecord) record(service string) (rec record, ok bool) {
 	p := unsafe.Pointer(&r.data)
 	switch r.rtype {
 	case typeA:
+		if r.dataLen < 4 {
+			return record{}, false
+		}
 		rec.data = append(rec.data, (*[4]byte)(p)[:]...)
 	case typeAAAA:
+		if r.dataLen < 16 {
+			return record{}, false
+		}
 		rec.data = append(rec.data, (*[16]byte)(p)[:]...)
 	case typePTR:
 		t := *(**uint16)(p)

@@ -19,6 +19,8 @@ type system interface {
 	can(q question) bool
 	// renew asks the network again at once.
 	renew(q question)
+	// drop stops asking for q.
+	drop(q question)
 	close()
 }
 

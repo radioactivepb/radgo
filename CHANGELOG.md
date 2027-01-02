@@ -72,7 +72,6 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/player: turning on or changing the sound track while a file was being read could leave the sound playing from the wrong place from then on.
 - media/tags: a short file that ends in an APEv2 tag is no longer also read as ID3v1.
 - video/decode: on Linux, AV1 films with odd sizes, as SVT-AV1 writes them, and with film grain from libaom are decoded on the graphics card too.
-- gfx/effect: an effect gets its full size back if the graphics card was busy with something else when its speed was measured.
 - sys/fswatch: on Linux, two files exchanged in one step (mv --exchange) are both reported, and exchanged folders stay watched. A file renamed twice keeps its first name in From.
 
 ### RadUI
@@ -102,6 +101,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - gfx/gpu: draws the pictures of VA-API without a copy. No crash when the Vulkan driver refuses memory for a decoded picture.
 - gfx/gpu: on macOS a graphics driver that stops answering no longer freezes a window when the driver runs in the app, and a card that gives up an effect in the middle of a frame is always noticed (#508).
 - gfx/effect (Experimental): an effect that suddenly asks far too much no longer loses the graphics card; it stands still until it asks for less (#709). An effect with long loops is drawn by the processor until the card's speed is known. Loops that begin with "if (i >= n) break" are faster on the card, 18 percent on an Apple M5. After a lost card only the effect that caused it goes to the processor.
+- gfx/effect: an effect gets its full size back if the graphics card was busy with something else when its speed was measured. After a lost card an effect that stands still no longer keeps the others on the processor.
 - widget (Experimental): DocView and MarkdownView zoom their text with a pinch when Zoomable is set.
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
 - docs/tour (new): a tour of RadUI, from a first window to a packaged app, with a tested program for each chapter in examples/tour.

@@ -19,7 +19,7 @@ const root = "../.."
 func guides(t *testing.T) []string {
 	files := []string{"README.md", "API.md", "PROJECT.md", "SUPPORT.md", "SECURITY.md", "MIGRATING.md",
 		"radlib/README.md", "radui/README.md"}
-	for _, dir := range []string{"docs", "radlib/docs", "radui/docs"} {
+	for _, dir := range []string{"docs", "docs/tour", "radlib/docs", "radui/docs"} {
 		m, err := filepath.Glob(filepath.Join(root, dir, "*.md"))
 		if err != nil {
 			t.Fatal(err)

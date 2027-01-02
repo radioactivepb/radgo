@@ -37,7 +37,8 @@ under Known gaps. Intel Macs are compiled and vetted only.
 Windows is **supported**: it is tested on GitHub's Windows
 machines and on Windows 11 PCs; [Windows](#windows) lists the parts
 that are not.
-Looking for how to do something? The [cookbook](../docs/cookbook.md) maps
+New to RadUI? [The tour](../docs/tour/README.md) builds a small app in nine
+short steps. Looking for how to do something? The [cookbook](../docs/cookbook.md) maps
 tasks to packages and examples; [docs/apps.md](../docs/apps.md) says how to
 lay out an app.
 

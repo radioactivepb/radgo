@@ -3,8 +3,6 @@
 package present
 
 import (
-	"math"
-
 	"git.radon.win/radon/radgo/internal/yuv"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
@@ -182,7 +180,7 @@ func (c *colors) found(m *colorManager, headroom float64) {
 	}
 	p.SetTransfer(wayland.ColorTransferPQ)
 	p.SetPrimaries(wayland.ColorPrimaries2020)
-	most := uint32(math.Ceil(headroom * white))
+	most := uint32(headroom * white) // cut, so that it is no more than the screen has
 	if m.features.mastering {
 		p.SetMasteringLuminance(50, most)
 	}

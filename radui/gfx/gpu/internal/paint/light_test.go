@@ -162,21 +162,21 @@ func TestEncodeKeepsColours(t *testing.T) {
 				got = devicetest.Shown(e, v[i:])
 			}
 			for k, x := range got {
-				limit := 1.0 // colours that lack a primary have it back as a trace
+				off := math.Abs(x - float64(at[2-k]))
 				if at[0] == at[1] && at[1] == at[2] {
-					limit = 0.4 // half a step of 10 bits is as much
-				}
-				if off := math.Abs(x - float64(at[2-k])); off > worst {
-					if worst = off; off > limit {
-						t.Errorf("%+v: %v is shown as %.2f, red first", e, at[:3], got)
-					}
+					worst = max(worst, off)
+				} else if shine := func(v float64) float64 { return math.Pow(v/255, 2.2) }; math.Abs(shine(x)-shine(float64(at[2-k]))) > 0.006*shine(float64(max(at[0], at[1], at[2]))) {
+					// The primaries of BT.2020 mix the three.
+					t.Errorf("%+v: %v is shown as %.2f, red first", e, at[:3], got)
 				}
 			}
 			if t.Failed() {
 				break
 			}
 		}
-		t.Logf("%+v: off by %.3f at most", e, worst)
+		if worst > 0.4 { // half a step of 10 bits is as much
+			t.Errorf("%+v: greys are off by %.3f", e, worst)
+		}
 	}
 }
 

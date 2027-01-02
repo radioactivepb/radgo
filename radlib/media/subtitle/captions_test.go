@@ -1,6 +1,7 @@
 package subtitle_test
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image/color"
@@ -385,4 +386,47 @@ func FuzzTeletext(f *testing.F) {
 			}
 		}
 	})
+}
+
+// Captions of another encoder: the Rust crate cea708-types 0.4.1 (MIT) wrote
+// the caption bytes of each frame, each behind its length. It was told to
+// show, hide, toggle and delete a window, to print every character that it
+// knows, and to use two further services, a colored pen and a reset.
+func TestCaptionsOfAnotherEncoder(t *testing.T) {
+	b, err := os.ReadFile("testdata/cea708-types.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := subtitle.NewCaptionDecoder(media.Track{Kind: media.KindVideo, Codec: media.CodecMPEG2, Timescale: 90000, Width: 1920, Height: 1080})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var screens []subtitle.TextScreen
+	for frame := 0; len(b) >= 2; frame++ {
+		n := int(binary.BigEndian.Uint16(b))
+		data := append([]byte("\x00\x00\x01\xb2GA94\x03"), b[2:2+n]...)
+		b = b[2+n:]
+		s, err := d.Decode(media.Packet{PTS: int64(frame) * 3003, DTS: int64(frame) * 3003, Data: data})
+		if err != nil {
+			t.Fatal(err)
+		}
+		screens = append(screens, s...)
+	}
+	screens = append(screens, d.Flush()...)
+	check(t, "service 1", of(screens, subtitle.CaptionService(1))[:5], []string{
+		"Independent encoder\nsecond row", "-", "Independent encoder\nsecond row", "-",
+		"!\"#$%&'()*+,-./0123456789:;<=>?\n@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_\n`abcdefghij",
+	})
+	// The whole table of characters is on the last screen before it goes.
+	// ® and Ð are Latin-1's, where that encoder writes their look-alikes.
+	one := of(screens, subtitle.CaptionService(1))
+	all := one[len(one)-2]
+	for _, want := range []string{"ÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâ", "ÿÐŒœ", "ŠšŸ‘’“”…™⅛⅜⅝⅞®█♪", "¬\u00ad¯°±²³"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no %q in %q", want, all)
+		}
+	}
+	check(t, "service 2", of(screens, subtitle.CaptionService(2)), []string{"service two"})
+	check(t, "service 9", of(screens, subtitle.CaptionService(9)), []string{"service nine"})
+	check(t, "service 3", of(screens, subtitle.CaptionService(3)), []string{"red on blue", "Red on blue", "-"})
 }

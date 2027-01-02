@@ -41,6 +41,16 @@ var (
 	hebrew    = []rune(" !\"£$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ←½→↑#אבגדהוזחטיךכלםמןנסעףפץצקרשת₪‖¾÷■")
 )
 
+// Arabic teletext sends the shape that a letter has where it stands, and in
+// the order that it is seen. Here the shapes are the letters, which the
+// renderer shapes again. The tail that ends a wide letter is therefore
+// dropped, and the ligature of lam and alef is read as its two letters.
+var arabic = []rune(" !\"£$%\ufe73ي()*+،-./0123456789:؛<=>؟" +
+	"ةءببتتااب" + "ةتثجحخد" +
+	"ذرزسشصضطظعغثجحخ#" +
+	"ـفقكلمنهوىيثجحخي" +
+	"ىعغففققكللممنن\ufefb■")
+
 // The supplementary sets, columns 2 to 7 of sixteen characters each. Column 4
 // holds the diacritical marks.
 func g2Set(columns ...string) *[6][16]rune {
@@ -60,6 +70,10 @@ var (
 		"―¹®©™♪€‰αŁłß⅛⅜⅝⅞", "DEFGIJKLNQRSUVWZ", "defgijklnqrsuvwz")
 	greekG2 = g2Set(" ab£ehi§:‘“k←↑→↓", "°±²³xmnp÷’”t¼½¾x", marks,
 		"?¹®©™♪€‰αΊΎΏ⅛⅜⅝⅞", "CDFGJLQRSUVWYZΆΉ", "cdfgjlqrsuvwyzΈ■")
+	// The last three of the second column are shapes of heh, and the one
+	// before them is a lam and alef.
+	arabicG2 = g2Set(" عآأؤإئئچچچپپپژگ", "٠١٢٣٤٥٦٧٨٩غغ\ufefbههه",
+		"àABCDEFGHIJKLMNO", "PQRSTUVWXYZëêùîع", "éabcdefghijklmno", "pqrstuvwxyzâôûç ")
 )
 
 // languageSet is the region of table 32 that a language needs when the stream
@@ -70,6 +84,7 @@ var languageSet = map[string]struct{ region, national int }{
 	"est": {4, -1}, "lav": {4, -1}, "lit": {4, -1},
 	"rus": {4, 4}, "bul": {4, 4}, "ukr": {4, 5},
 	"gre": {6, 7}, "ell": {6, 7}, "heb": {10, 5},
+	"ara": {8, -1}, "fas": {8, -1}, "per": {8, -1},
 }
 
 // charset returns the sets that the page is written in.
@@ -120,9 +135,18 @@ func (d *TeletextDecoder) charset() charset {
 		if national == 7 {
 			c.alphabet, c.supplement = greek, greekG2
 		}
+	case 8:
+		c.supplement = arabicG2
+		if national == 7 {
+			c.alphabet, c.rightToLeft = arabic, true
+		}
 	case 10:
-		if national == 5 {
+		c.supplement = arabicG2
+		switch national {
+		case 5:
 			c.alphabet, c.rightToLeft = hebrew, true
+		case 7:
+			c.alphabet, c.rightToLeft = arabic, true
 		}
 	}
 	c.national = latin[national&7]

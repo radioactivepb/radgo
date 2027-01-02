@@ -365,6 +365,13 @@ func TestTeletextAlphabets(t *testing.T) {
 		{"heb", -1, 5, "`ab 12", "12 גבא"},
 		{"", 4<<3 | 4, 0, "ab", "аб"},
 		{"", 0<<3 | 2, 0, "{|", "äö"},
+		// Arabic comes as it is seen, from left to right. The tail of a wide
+		// letter is dropped, and lam with alef is two letters again.
+		{"ara", -1, 7, "{~S", "سلام"},
+		{"", 8<<3 | 7, 0, "){~S( 25", "25 (سلام)"},
+		{"per", -1, 7, "&Sf\\", "جنس"},
+		{"ara", -1, 0, "ab #", "ab £"},
+		{"ara", -1, 4, "#", "é"},
 	} {
 		sub.national = c.national
 		stream := teletextStream(append([]byte(c.language + "   ")[:3], 2<<3|1, 0x01), page(c.set, c.text))
@@ -372,6 +379,22 @@ func TestTeletextAlphabets(t *testing.T) {
 		if len(got) != 1 || got[0] != c.want {
 			t.Errorf("%s set %d: %q, want %q", c.language, c.set, got, c.want)
 		}
+	}
+}
+
+// Arabic's supplementary set has the digits and letters of Persian.
+func TestTeletextArabicSupplement(t *testing.T) {
+	sub := header{magazine: 1, page: 0x01, erase: true, subtitle: true, national: 7}
+	stream := teletextStream([]byte{'a', 'r', 'a', 2<<3 | 1, 0x01}, pesData(sub.line(),
+		packet26(1, 0,
+			triplet(62, 0x04, 0),
+			triplet(10, 0x0f, 0x32),  // ٢
+			triplet(11, 0x0f, 0x35),  // ٥
+			triplet(13, 0x0f, 0x2b)), // پ
+		row(1, 22, "     "+box+"           "+unbox)))
+	got := texts(decodeTeletext(t, stream, 0))
+	if len(got) != 1 || got[0] != "پ ٢٥" {
+		t.Errorf("got %q", got)
 	}
 }
 

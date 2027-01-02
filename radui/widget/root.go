@@ -2680,7 +2680,7 @@ func paintTree(p *Painter, w Widget, clip gfx.Rect) {
 		return
 	}
 	p.Save()
-	if b.themeFn != nil || (b.parent == nil && b.owner != nil) {
+	if b.themeFn != nil || b.textZoom != 0 || (b.parent == nil && b.owner != nil) {
 		saved := p.Theme
 		p.Theme = b.Theme()
 		defer func() { p.Theme = saved }()

@@ -213,5 +213,6 @@ type Value struct
 field Value.Max float64
 field Value.Min float64
 field Value.Now float64
+field Value.Quiet bool  (experimental)
 field Value.Step float64
 field Value.Text string

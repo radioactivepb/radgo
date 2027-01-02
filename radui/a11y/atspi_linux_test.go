@@ -323,6 +323,23 @@ func TestAdapter(t *testing.T) {
 			t.Fatal("no text event", want)
 		}
 	}
+	// A value that moved by itself is not told, but is there when asked.
+	still := sampleTree("Saved", "héllo, wörld!", 3)
+	still.Nodes[4].Value.Now, still.Nodes[4].Value.Quiet = 5, true
+	still.Nodes[3].Description = "Copy"
+	a.Update(7, still)
+	select {
+	case m := <-cl.sig:
+		vs, _ := m.Values()
+		if got := fmt.Sprintf("%s %s", m.Member, vs[0]); got != "PropertyChange accessible-name" {
+			t.Errorf("a quiet value: %s on %s", got, m.Path)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no name event")
+	}
+	if got := cl.call(app, slider, ifProps, "Get", "ss", ifValue, "CurrentValue"); got[0] != 5.0 {
+		t.Errorf("value %v", got)
+	}
 	a.Remove(7)
 	select {
 	case m := <-cl.sig:

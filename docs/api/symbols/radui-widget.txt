@@ -995,6 +995,7 @@ type DocView struct
 func (d *DocView) BlockAt(p gfx.Point) (b *Block, r gfx.Rect, ok bool)
 func (d *DocView) Blocks() []Block
 field DocView.Custom func(b *Block) Widget
+func (d *DocView) Event(e Event) bool
 embedded DocView.Flex Flex
 field DocView.Highlight func(code, lang string) []Span
 field DocView.LoadImage func(src any) image.Image
@@ -1003,11 +1004,14 @@ field DocView.OnLink func(target any)
 field DocView.OnTask func(item *Block, checked bool)
 func (d *DocView) Rebuild()
 func (d *DocView) SetBlocks(blocks []Block)
+func (d *DocView) SetZoom(z float64)  (experimental)
 func (d *DocView) SourceAt(p gfx.Point) (offset int, ok bool)
 func (d *DocView) SourceBlock(offset int) (*Block, gfx.Rect, bool)
 func (d *DocView) SourceRect(offset int) (gfx.Rect, bool)
 func (d *DocView) ThemeChanged()
 func (d *DocView) WidgetFor(b *Block) Widget
+func (d *DocView) Zoom() float64  (experimental)
+field DocView.Zoomable bool  (experimental)
 type DocumentController struct
 func (c *DocumentController) Actions() []*Action
 func (c *DocumentController) Close()
@@ -2350,6 +2354,7 @@ field Strings.Undo string
 field Strings.Unmute string
 field Strings.UnsavedChangesLost string
 field Strings.Untitled string
+field Strings.VideoPlayer string  (experimental)
 field Strings.Volume string
 field Strings.WholeWord string
 type Suggestion struct
@@ -3180,6 +3185,7 @@ const Still Motion
 func New(e *effect.Effect) *View
 type Motion uint8
 type View struct
+func (v *View) Access(c *widget.AccessContext)
 embedded View.Base widget.Base
 func (v *View) Detached()
 func (v *View) Effect() *effect.Effect
@@ -3772,6 +3778,7 @@ method Source.Watch(fn func()) (stop func())
 type Subtitler interface
 method Subtitler.Cues() (cues []subtitle.Cue, stays time.Duration)
 type View struct
+func (v *View) Access(c *widget.AccessContext)
 field View.AllowSleep bool
 func (v *View) Attached()
 field View.Background gfx.Color

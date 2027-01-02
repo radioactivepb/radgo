@@ -15,6 +15,10 @@ func TestPrograms(t *testing.T) {
 	devicetest.Programs(t, func(t testing.TB) device.Device { return open(t) })
 }
 
+func TestRations(t *testing.T) {
+	devicetest.Rations(t, func(t testing.TB) device.Device { return open(t) })
+}
+
 func effectCode(t testing.TB) []byte {
 	t.Helper()
 	p, err := shade.Compile("void mainImage(out vec4 c, in vec2 p) { c = vec4(fract(p.x * 0.1), 0.0, 0.0, 1.0); }")

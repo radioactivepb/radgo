@@ -126,6 +126,7 @@ const (
 	spLabel               = 248
 	spBranch              = 249
 	spBranchConditional   = 250
+	spKill                = 252
 	spReturn              = 253
 	spReturnValue         = 254
 	spUnreachable         = 255
@@ -193,6 +194,8 @@ type spirv struct {
 	std     uint32
 	block   uint32
 	place   uint32
+	left    uint32  // of the ration, if loops are counted
+	counted []*Loop // around, with their Until
 	begun   map[*Type]uint32
 	loops   []spLoop
 	stopped bool // the block has its end
@@ -408,6 +411,9 @@ func (s *spirv) module() []byte {
 	out := global(storeOutput, s.typ(vec4))
 	put(&s.marks, spDecorate, out, decorationLocation, 0)
 	s.place = global(storePrivate, s.typ(vec4))
+	if s.p.work.Counted {
+		s.left = global(storePrivate, s.typ(intType))
+	}
 	for _, v := range s.p.Globals {
 		if fixedValue(v) == nil {
 			s.where[v] = global(storePrivate, s.typ(v.Type))
@@ -425,6 +431,9 @@ func (s *spirv) module() []byte {
 	x := s.op(spCompositeExtract, floatType, xy, 0)
 	y := s.op(spFSub, floatType, height, s.op(spCompositeExtract, floatType, xy, 1))
 	put(&s.b, spStore, s.place, s.op(spCompositeConstruct, vec4, x, y, s.float(floatType, 0), s.float(floatType, 1)))
+	if s.left != 0 {
+		put(&s.b, spStore, s.left, s.op(spBitcast, intType, s.op(spCompositeExtract, uintType, s.row(0), rationAt)))
+	}
 	for _, v := range s.p.Globals {
 		if fixedValue(v) == nil {
 			put(&s.b, spStore, s.where[v], s.value(v.Init, v.Type))
@@ -433,6 +442,15 @@ func (s *spirv) module() []byte {
 	c := s.local(vec4)
 	put(&s.b, spStore, c, s.constant(vec4, make([]uint32, 4)))
 	s.op(spFunctionCall, voidType, s.fns[s.p.Main], c, s.op(spCompositeConstruct, vector(kFloat, 2), x, y))
+	if s.left != 0 {
+		kill, further := s.id(), s.id()
+		short := s.op(spSLessThanEqual, boolType, s.op(spLoad, intType, s.left), s.int(0))
+		put(&s.b, spSelectionMerge, further, 0)
+		s.stop(spBranchConditional, short, kill, further)
+		s.label(kill)
+		s.stop(spKill)
+		s.label(further)
+	}
 	v := s.op(spLoad, vec4, c)
 	v = s.op(spSelect, vec4, s.noNumber(vec4, v), s.float(vec4, 0), v)
 	v = s.ext(exNMin, vec4, s.ext(exNMax, vec4, v, s.float(vec4, -halfMost)), s.float(vec4, halfMost))
@@ -571,10 +589,17 @@ func (s *spirv) stmt(x Stmt) {
 	case *Continue:
 		s.stop(spBranch, s.loops[len(s.loops)-1].next)
 	case *Return:
+		v := uint32(0)
+		if x.X != nil {
+			v = s.expr(x.X)
+		}
+		for _, l := range s.counted {
+			s.takeOff(l)
+		}
 		if x.X == nil {
 			s.stop(spReturn)
 		} else {
-			s.stop(spReturnValue, s.expr(x.X))
+			s.stop(spReturnValue, v)
 		}
 	case *Perform:
 		r := s.apply(x.F, x.Args)
@@ -590,6 +615,19 @@ func (s *spirv) loop(x *Loop) {
 		turns = s.local(intType)
 		put(&s.b, spStore, turns, s.int(0))
 	}
+	cond, until := x.Cond, x.Until
+	if x.Ration == 0 {
+		until = nil
+	}
+	if until != nil {
+		cond = until.cond
+		left := s.op(spLoad, intType, s.left)
+		n := s.op(spIAdd, intType, s.op(spSDiv, intType, left, s.int(int32(x.Ration))), s.int(1))
+		n = s.ext(exSMin, intType, n, s.int(int32(x.Max)))
+		n = s.op(spSelect, intType, s.op(spSLessThan, boolType, s.int(0), left), n, s.int(0))
+		s.where[until.end] = s.local(intType)
+		put(&s.b, spStore, s.where[until.end], s.op(spIAdd, intType, s.int(until.first), s.op(spIMul, intType, s.int(until.by), n)))
+	}
 	head, first, body := s.id(), s.id(), s.id()
 	l := spLoop{merge: s.id(), next: s.id()}
 	s.stop(spBranch, head)
@@ -599,14 +637,24 @@ func (s *spirv) loop(x *Loop) {
 	s.label(first)
 	s.loops = append(s.loops, l)
 	s.stmts(x.Head)
-	c := s.expr(x.Cond)
+	c := s.expr(cond)
 	if turns != 0 {
 		n := s.op(spLoad, intType, turns)
 		put(&s.b, spStore, turns, s.op(spIAdd, intType, n, s.int(1)))
 		c = s.op(spLogicalAnd, boolType, c, s.op(spSLessThan, boolType, n, s.int(int32(x.Max))))
 	}
+	each := x.Ration > 0 && until == nil // turn by turn
+	if each {
+		c = s.op(spLogicalAnd, boolType, c, s.op(spSLessThan, boolType, s.int(0), s.op(spLoad, intType, s.left)))
+	}
 	s.stop(spBranchConditional, c, body, l.merge)
 	s.label(body)
+	if until != nil {
+		s.counted = append(s.counted, x)
+	}
+	if each {
+		put(&s.b, spStore, s.left, s.op(spISub, intType, s.op(spLoad, intType, s.left), s.int(int32(x.Ration))))
+	}
 	s.stmts(x.Body)
 	s.stop(spBranch, l.next)
 	s.loops = s.loops[:len(s.loops)-1]
@@ -614,6 +662,19 @@ func (s *spirv) loop(x *Loop) {
 	s.stmts(x.Next)
 	s.stop(spBranch, head)
 	s.label(l.merge)
+	if until != nil {
+		s.counted = s.counted[:len(s.counted)-1]
+		s.takeOff(x)
+	}
+}
+
+// takeOff takes the turns of a loop off the ration, with the one that it is in.
+func (s *spirv) takeOff(l *Loop) {
+	u := l.Until
+	n := s.op(spISub, intType, s.op(spLoad, intType, s.where[u.of]), s.int(u.first))
+	n = s.op(spIAdd, intType, s.op(spSDiv, intType, n, s.int(u.by)), s.int(1))
+	n = s.op(spIMul, intType, n, s.int(int32(l.Ration)))
+	put(&s.b, spStore, s.left, s.op(spISub, intType, s.op(spLoad, intType, s.left), n))
 }
 
 func (s *spirv) assign(to Expr, v uint32) {

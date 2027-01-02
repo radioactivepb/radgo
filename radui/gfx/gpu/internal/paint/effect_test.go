@@ -510,8 +510,11 @@ void mainImage(out vec4 c, in vec2 p) {
 }`}})
 	w.onCard(t, c)
 	p.mu.Lock()
-	known, unit := p.programs.speed.known, p.programs.speed.unit
+	known, unit, size, by := p.programs.speed.known, p.programs.speed.unit, p.programs.speed.size, p.programs.speed.by
 	p.mu.Unlock()
+	if took := by.Took().Time; size < speedLarge && took < speedLong {
+		t.Errorf("the last measurement took %v, with a picture of %d", took, size)
+	}
 	if known < speedRuns || unit <= 0 {
 		t.Fatalf("the card has the effect after %d of %d measurements, with a speed of %v", known, speedRuns, unit)
 	}

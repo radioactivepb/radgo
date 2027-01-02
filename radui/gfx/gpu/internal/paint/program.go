@@ -430,6 +430,7 @@ func (c *Canvas) ShowPicture(p shade.Picture, dst gfx.Rect) {
 type speed struct {
 	by    *making
 	on    shade.Picture
+	size  int // of the picture, in both directions
 	runs  int
 	began time.Time // the last run
 	waits bool      // for the time of that one
@@ -442,6 +443,11 @@ const (
 	// speedRuns is how many times are wanted. The first ones a card may still be
 	// waking up.
 	speedRuns = 4
+	// A run shorter than speedLong says more about how the card gets started than
+	// about how fast it is, so the picture grows, up to speedLarge.
+	speedLong  = 2 * time.Millisecond
+	speedSmall = 128
+	speedLarge = 1024
 	// speedMost is how often it is tried, if the card doesn't say a time.
 	speedMost = 60
 )
@@ -479,10 +485,21 @@ func (c *Canvas) Measure() bool {
 	p.mu.Lock()
 	s.began, s.waits = time.Now(), true
 	s.runs++
+	s.size = max(s.size, speedSmall)
+	size := s.size
 	p.mu.Unlock()
+	if on != nil {
+		if w, _ := on.Size(); w != size {
+			on.Free()
+			on = nil
+		}
+	}
 	if on == nil {
 		var err error
-		if on, err = p.NewPicture(128, 128, shade.Bytes); err != nil {
+		if on, err = p.NewPicture(size, size, shade.Bytes); err != nil {
+			p.mu.Lock()
+			s.on = nil
+			p.mu.Unlock()
 			return false // there is no room now
 		}
 		p.mu.Lock()
@@ -510,7 +527,10 @@ func (p *Painter) Speed() float64 {
 	s := &p.programs.speed
 	if t.Count != s.count && t.Pixels > 0 {
 		s.count, s.waits = t.Count, false
-		s.known++
+		if s.known++; t.Time < speedLong && s.size < speedLarge {
+			s.known = 0
+			s.size *= 2
+		}
 		unit := t.Time.Seconds() / (float64(t.Pixels) * float64(by.work))
 		if s.unit == 0 || unit < s.unit {
 			s.unit = unit

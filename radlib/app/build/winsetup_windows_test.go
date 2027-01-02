@@ -277,7 +277,13 @@ func window(t *testing.T, want int, exe, title string, steps []step) {
 				}
 				t.Fatalf("setup ended with code %d while waiting for %s: %s", cmd.ProcessState.ExitCode(), what, &stderr)
 			case <-timeout:
-				t.Fatalf("time limit while waiting for %s; on the screen:%s", what, onScreen(pid))
+				// A page's text is no window, but setup writes an error
+				// to stderr before it shows it: with nothing there, it
+				// is still at work.
+				screen := onScreen(pid)
+				cmd.Process.Kill()
+				<-done
+				t.Fatalf("time limit while waiting for %s; on the screen:%s\nsetup wrote: %q", what, screen, stderr.String())
 			case <-time.After(every):
 			}
 		}

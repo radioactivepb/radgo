@@ -107,7 +107,10 @@ const (
 
 // Options configure Open. A nil *Options means all defaults.
 type Options struct {
-	// Client makes the requests; nil means http.DefaultClient.
+	// Client makes the requests; nil means http.DefaultClient. A manifest
+	// can name any host, this computer and those of its network too, as a
+	// web page can. An app that plays addresses from strangers may want to
+	// refuse some of them, in the DialContext of the Client's Transport.
 	Client *http.Client
 	// Header holds extra request header fields, sent with every request,
 	// those for other hosts that the manifest names included: put tokens

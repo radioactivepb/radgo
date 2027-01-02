@@ -714,6 +714,12 @@ func (r *Reader) index(ctx context.Context, v *rep, per *period) (*file, error) 
 		slices.SortStableFunc(segs, func(a, b segment) int { return cmp.Compare(a.start, b.start) })
 		f.segs.segs = segs
 	}
+	var short brief
+	for _, s := range f.segs.segs {
+		if err := short.add(s.end-s.start, 1); err != nil {
+			return nil, err
+		}
+	}
 	if len(f.segs.segs) == 0 {
 		return nil, fmt.Errorf("%w: an empty index", ErrFormat)
 	}

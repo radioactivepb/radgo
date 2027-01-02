@@ -61,12 +61,16 @@ func (p *period) subtitles(want Representation) *rep {
 	return like
 }
 
+// maxTexts is how many segments subtitles can have: a day's, of two seconds.
+const maxTexts = 50000
+
 // texts gathers cues.
 type texts struct {
-	r    *Reader
-	out  *subtitle.Script
-	seen map[string]bool
-	left int64 // bytes that may still be read
+	r     *Reader
+	out   *subtitle.Script
+	seen  map[string]bool
+	left  int64 // bytes that may still be read
+	asked int   // segments
 }
 
 func (t *texts) get(ctx context.Context, p part) ([]byte, error) {
@@ -103,7 +107,7 @@ func (t *texts) period(ctx context.Context, p *period, v *rep) error {
 		oldest, now := t.r.window(m)
 		at, newest = max(oldest-p.start, 0), now-p.start+v.early
 	}
-	for n := 0; n < maxSegments; n++ {
+	for {
 		seg, ok, err := v.find(at, exact)
 		if err != nil {
 			return err
@@ -115,6 +119,9 @@ func (t *texts) period(ctx context.Context, p *period, v *rep) error {
 			if _, listed := v.known(); !listed {
 				return fmt.Errorf("%w: subtitles without end", ErrFormat)
 			}
+		}
+		if t.asked++; t.asked > maxTexts {
+			return fmt.Errorf("%w: segments of subtitles", ErrTooLarge)
 		}
 		at, exact = seg.end, false
 		data, err := t.get(ctx, seg.part)
@@ -130,7 +137,6 @@ func (t *texts) period(ctx context.Context, p *period, v *rep) error {
 			return err
 		}
 	}
-	return nil
 }
 
 func (t *texts) parse(data []byte, shift time.Duration, p *period) error {

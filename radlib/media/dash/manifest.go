@@ -18,8 +18,14 @@ const (
 	maxManifest = 16 << 20
 	maxReps     = 10000
 	maxRuns     = 1 << 20
-	maxTime     = 80 * 365 * 24 * time.Hour // of a duration, so that the sum of two fits; the time since 1970 has to
-	never       = time.Duration(-1)         // a duration that isn't known
+	maxPeriods  = 10000
+	// Bytes: of one address, of all that are kept of a manifest, and of an
+	// attribute such as an ID, which is there for each representation too.
+	maxAddress   = 8 << 10
+	maxAddresses = 64 << 20
+	maxAttribute = 1 << 10
+	maxTime      = 80 * 365 * 24 * time.Hour // of a duration, so that the sum of two fits; the time since 1970 has to
+	never        = time.Duration(-1)         // a duration that isn't known
 )
 
 // The manifest as the file has it: ISO/IEC 23009-1, section 5.3.
@@ -51,7 +57,6 @@ type xmlDescriptor struct {
 }
 
 type xmlPeriod struct {
-	ID       string `xml:"id,attr"`
 	Href     string `xml:"href,attr"` // xlink
 	Start    string `xml:"start,attr"`
 	Duration string `xml:"duration,attr"`
@@ -150,7 +155,7 @@ type manifest struct {
 }
 
 type period struct {
-	id         string
+	xml        int           // its number in the file
 	start, dur time.Duration // dur can be never, for the last one
 	sets       []*set
 }
@@ -240,8 +245,7 @@ func parseManifest(data []byte, base *url.URL) (*manifest, error) {
 	}
 	b := builder{protected: len(x.Protection) > 0}
 	for _, p := range m.periods {
-		i := slices.IndexFunc(x.Period, func(q xmlPeriod) bool { return q.ID == p.id })
-		if err := b.period(p, &x.Period[i], top); err != nil {
+		if err := b.period(p, &x.Period[p.xml], top); err != nil {
 			return nil, err
 		}
 	}
@@ -250,10 +254,12 @@ func parseManifest(data []byte, base *url.URL) (*manifest, error) {
 
 // addPeriods finds out when each period is.
 func (m *manifest) addPeriods(x *xmlMPD, length time.Duration) error {
+	if len(x.Period) > maxPeriods {
+		return fmt.Errorf("%w: periods", ErrTooLarge)
+	}
 	at := time.Duration(0) // where the next one begins if it doesn't say, or never
 	for i := range x.Period {
 		q := &x.Period[i]
-		q.ID = strconv.Itoa(i) // what the file has there need not be unique
 		if q.Href == "urn:mpeg:dash:resolve-to-zero:2013" {
 			continue
 		}
@@ -281,7 +287,7 @@ func (m *manifest) addPeriods(x *xmlMPD, length time.Duration) error {
 			}
 			last.dur = start - last.start // also if it says something else
 		}
-		m.periods = append(m.periods, &period{id: q.ID, start: start, dur: dur})
+		m.periods = append(m.periods, &period{xml: i, start: start, dur: dur})
 		if at = never; dur >= 0 {
 			at = start + dur
 		}
@@ -312,6 +318,9 @@ func (p place) at(b []xmlBase) (place, error) {
 		return p, nil
 	}
 	ref := strings.TrimSpace(b[0].URL)
+	if len(ref) > maxAddress {
+		return p, fmt.Errorf("%w: an address", ErrTooLarge)
+	}
 	u, err := p.base.Parse(ref)
 	if err != nil {
 		return p, fmt.Errorf("%w: an address that cannot be read", ErrFormat)
@@ -332,9 +341,20 @@ func early(s, complete string) time.Duration {
 	return time.Duration(f * float64(time.Second))
 }
 
+// check reports whether the strings are short enough to be kept many times.
+func (c *xmlCommon) check(more ...string) error {
+	for _, s := range append(more, c.MimeType, c.Codecs, c.FrameRate, c.SampleRate) {
+		if len(s) > maxAttribute {
+			return fmt.Errorf("%w: an attribute", ErrTooLarge)
+		}
+	}
+	return nil
+}
+
 // builder makes sets and representations, and counts them.
 type builder struct {
 	reps, runs int
+	bytes      int // of addresses
 	protected  bool
 }
 
@@ -346,6 +366,9 @@ func (b *builder) period(p *period, x *xmlPeriod, at place) error {
 	for i := range x.Sets {
 		xs := &x.Sets[i]
 		s := &set{id: xs.ID, primary: len(xs.Role) == 0}
+		if err := xs.check(xs.ID, xs.ContentType, xs.Language, strings.Join(xs.Label[:min(len(xs.Label), 1)], "")); err != nil {
+			return err
+		}
 		at, err := at.at(xs.BaseURL)
 		if err != nil {
 			return err
@@ -353,7 +376,9 @@ func (b *builder) period(p *period, x *xmlPeriod, at place) error {
 		var roles []string
 		for _, r := range xs.Role {
 			if strings.HasPrefix(r.Scheme, "urn:mpeg:dash:role:") {
-				roles = append(roles, r.Value)
+				if roles = append(roles, r.Value); len(roles) > 32 || len(r.Value) > maxAttribute {
+					return fmt.Errorf("%w: roles", ErrTooLarge)
+				}
 			}
 		}
 		s.primary = s.primary || slices.Contains(roles, "main")
@@ -372,6 +397,9 @@ func (b *builder) period(p *period, x *xmlPeriod, at place) error {
 			xr := &xs.Reps[j]
 			if b.reps++; b.reps > maxReps {
 				return fmt.Errorf("%w: representations", ErrTooLarge)
+			}
+			if err := xr.check(xr.ID); err != nil {
+				return err
 			}
 			if unknown(xr.Essential) {
 				continue

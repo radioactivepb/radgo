@@ -53,6 +53,9 @@ const (
 	End   = -2
 )
 
+// maxSkip is how much is read only to get to Request.Off.
+const maxSkip = 1 << 30
+
 // Answer is what came.
 type Answer struct {
 	Data []byte
@@ -132,7 +135,7 @@ func (c *Client) try(ctx context.Context, q Request) (a Answer, err error) {
 	}
 	skip := int64(0)
 	switch {
-	case resp.StatusCode == http.StatusOK:
+	case resp.StatusCode == http.StatusOK && q.Off <= maxSkip:
 		skip = q.Off // a server that sends the whole file
 	case resp.StatusCode == http.StatusPartialContent && ranged:
 	default:

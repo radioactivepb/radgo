@@ -821,7 +821,8 @@ func (e *browseEntry) refreshDue(now time.Time) bool {
 // channel when one appears and when it leaves (a goodbye, or its record
 // expires). It queries at once, then at doubling intervals up to an hour
 // (RFC 6762 5.2), sending the instances it knows as known answers, and
-// again at 80, 85, 90 and 95% of an instance's TTL. The
+// again at 80, 85, 90 and 95% of an instance's TTL, but at most once a
+// second. The
 // channel is closed after ctx ends; read it until then. Browse tracks at
 // most MaxBrowseInstances instances.
 func Browse(ctx context.Context, service string, opt *Options) (<-chan BrowseEvent, error) {
@@ -863,6 +864,8 @@ func (b *browser) run(ctx context.Context, conns []conn, pkts <-chan *message, o
 	typeLabels := len(splitName(b.typeName))
 	interval := time.Second
 	next := time.Now()
+	var last time.Time // when it asked
+	due := false
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -880,17 +883,20 @@ func (b *browser) run(ctx context.Context, conns []conn, pkts <-chan *message, o
 		}
 		// Query on schedule or to refresh a record near the end of its
 		// TTL.
-		send := !now.Before(next)
-		if send {
+		if !now.Before(next) {
 			next = now.Add(interval)
 			interval = min(interval*2, time.Hour)
+			due = true
 		}
 		for _, e := range b.entries {
 			if e.refreshDue(now) {
-				send = true
+				due = true
 			}
 		}
-		if send {
+		// At most once a second (RFC 6762 5.2), whatever the answers'
+		// TTLs: what is due sooner waits for a later round.
+		if due && now.Sub(last) >= time.Second {
+			due, last = false, now
 			for _, q := range b.query(now) {
 				for _, c := range conns {
 					c.sendGroup(q)

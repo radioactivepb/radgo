@@ -136,7 +136,7 @@ var ErrNotFound = errors.New("mdns: name not found")
 func Browse(ctx context.Context, service string, opt *Options) (<-chan BrowseEvent, error)
 ```
 
-Browse looks for instances of service (for example "\_myapp.\_tcp", or "\_myapp.\_tcp.local") on the link and sends an event on the returned channel when one appears and when it leaves (a goodbye, or its record expires). It queries at once, then at doubling intervals up to an hour (RFC 6762 5.2), sending the instances it knows as known answers, and again at 80, 85, 90 and 95% of an instance's TTL. The channel is closed after ctx ends; read it until then. Browse tracks at most MaxBrowseInstances instances.
+Browse looks for instances of service (for example "\_myapp.\_tcp", or "\_myapp.\_tcp.local") on the link and sends an event on the returned channel when one appears and when it leaves (a goodbye, or its record expires). It queries at once, then at doubling intervals up to an hour (RFC 6762 5.2), sending the instances it knows as known answers, and again at 80, 85, 90 and 95% of an instance's TTL, but at most once a second. The channel is closed after ctx ends; read it until then. Browse tracks at most MaxBrowseInstances instances.
 
 <details><summary>Example</summary>
 <p>

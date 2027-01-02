@@ -1,6 +1,9 @@
 package h265
 
-import "fmt"
+import (
+	"bytes"
+	"fmt"
+)
 
 // Slice types (7.4.7.1).
 const (
@@ -131,6 +134,9 @@ func ParseSliceHeader(nal []byte, sets *Sets, prev *SliceHeader) (*SliceHeader, 
 		h := &SliceHeader{}
 		r.sliceHeader(h, t, sets, prev)
 		if r.err == nil {
+			if data := bytes.TrimRight(buf[r.pos/8:], "\x00"); n == len(nal)-2 && (len(data) == 0 || len(data) == 1 && data[0] == 0x80) {
+				return nil, fmt.Errorf("%w: a slice without data", ErrData)
+			}
 			h.HeaderSize = 2 + r.pos/8
 			return h, nil
 		}
@@ -323,7 +329,8 @@ func (r *reader) independent(h *SliceHeader, t NALType, sps *SPS, pps *PPS) {
 			h.UseIntegerMvFlag = sps.MotionVectorResolutionControlIDC != 0
 		}
 	}
-	h.SliceQpDelta = int8(r.sev("slice_qp_delta", -100, 100))
+	qp := 26 + int32(pps.InitQpMinus26)
+	h.SliceQpDelta = int8(r.sev("slice_qp_delta", -6*int32(sps.BitDepthLumaMinus8)-qp, 51-qp))
 	if pps.PPSSliceChromaQpOffsetsPresentFlag {
 		h.SliceCbQpOffset = int8(r.sev("slice_cb_qp_offset", -12, 12))
 		h.SliceCrQpOffset = int8(r.sev("slice_cr_qp_offset", -12, 12))

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // rangePairs matches the pairs in testdata/node_range.js.
@@ -48,7 +50,16 @@ func TestNodeRange(t *testing.T) {
 	opts := loadOptions(t)
 	fails := map[int]int{}
 	n, bad, skipped := 0, 0, 0
-	for _, rec := range readGz(t, "testdata/node-range-icu78.tsv.gz") {
+	// Under the race detector every fifth case: one goroutine, and all of
+	// them run without it.
+	step := 1
+	if testutil.RaceEnabled {
+		step = 5
+	}
+	for i, rec := range readGz(t, "testdata/node-range-icu78.tsv.gz") {
+		if i%step != 0 {
+			continue
+		}
 		loc := rec[0]
 		oi, _ := strconv.Atoi(rec[1])
 		pi, _ := strconv.Atoi(rec[2])

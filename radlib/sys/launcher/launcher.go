@@ -43,9 +43,13 @@
 // it may send a message to the window and wait for the window's thread;
 // the COM calls run on a thread of the Entry's own, and the setter waits
 // for them. The button exists only once the window
-// has been shown; calls made before then fail, and Explorer forgets
-// the overlay and progress when it restarts, so set them again after a
-// change rather than once at start.
+// has been shown; calls made before then fail. Explorer makes the
+// button anew, without overlay or progress, when a hidden window is
+// shown again and when Explorer restarts; the Entry then sends both
+// again. It learns of the new button (TaskbarButtonCreated) through a
+// hook on the window's thread, which must be handling its messages.
+// For another program's window there is no hook: set them again
+// yourself.
 //
 // On macOS, the Entry uses the application's dock tile: SetCount sets
 // its badge label, SetProgress draws a progress bar over the

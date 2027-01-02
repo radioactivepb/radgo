@@ -47,6 +47,9 @@ type Config struct {
 	Size     int // frames of a full packet
 	// Preroll is how many packets have to be decoded before one is right.
 	Preroll int
+	// Fill says that a packet whose time makes it longer than what it
+	// decodes to, by Size at most, has silence behind it.
+	Fill bool
 	// Damaged and NotSeekable are the errors of the package that match those
 	// of media/audio.
 	Damaged, NotSeekable error
@@ -252,6 +255,9 @@ func (r *Reader) Next() (lo, hi int, silent bool, err error) {
 			n -= int(min(media.FromDuration(min(p.Padding, time.Hour)+time.Second/time.Duration(2*r.Rate), int64(r.Rate)), int64(n)))
 		} else if span > 0 && span < int64(n)-r.tick {
 			n = int(span)
+		}
+		if r.Fill && span > int64(n)+r.tick && span-int64(n) <= r.size {
+			r.silence = span - int64(n)
 		}
 		if lo, hi = r.clip(n); lo < hi {
 			return lo, hi, false, nil

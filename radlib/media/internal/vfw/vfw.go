@@ -14,7 +14,11 @@ var codecs = map[string]string{
 	"H264": media.CodecH264, "X264": media.CodecH264, "AVC1": media.CodecH264,
 	"H265": media.CodecH265, "HEVC": media.CodecH265, "HEV1": media.CodecH265, "HVC1": media.CodecH265,
 	"VP80": media.CodecVP8, "VP90": media.CodecVP9, "AV01": media.CodecAV1,
-	"MJPG": "mjpeg", "DIV3": "msmpeg4v3", "MP43": "msmpeg4v3", "MPG2": media.CodecMPEG2, "MPEG": media.CodecMPEG1,
+	// Those of Motion JPEG are Microsoft's, Apple's, Matrox's, Avid's and
+	// Intergraph's.
+	"MJPG": media.CodecMJPEG, "JPEG": media.CodecMJPEG, "MJPA": media.CodecMJPEG, "MJPB": media.CodecMJPEG,
+	"DMB1": media.CodecMJPEG, "AVRN": media.CodecMJPEG, "AVDJ": media.CodecMJPEG, "IJPG": media.CodecMJPEG,
+	"DIV3": "msmpeg4v3", "MP43": "msmpeg4v3", "MPG2": media.CodecMPEG2, "MPEG": media.CodecMPEG1,
 }
 
 func init() {

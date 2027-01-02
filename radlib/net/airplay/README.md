@@ -235,7 +235,7 @@ func Browse(ctx context.Context) (<-chan []Device, error)
 
 Browse looks for speakers until ctx ends. The channel gets all that are there, sorted by name, whenever that changes; a list that was not received is replaced by the next one. It is closed when ctx ends or the network fails.
 
-The halves of a stereo pair are one Device, and what can't play sound is left out. Names and addresses are what the network says: anyone on it can claim any. Browse needs multicast, which net/mdns does not have on Windows yet.
+The halves of a stereo pair are one Device, and what can't play sound is left out. Names and addresses are what the network says: anyone on it can claim any.
 
 <a name="NewIdentity"></a>
 ## func NewIdentity

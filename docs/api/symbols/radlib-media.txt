@@ -7,12 +7,15 @@ const CodecAC3 = "ac3"
 const CodecALAC = "alac"
 const CodecASS = "ass"
 const CodecAV1 = "av1"
+const CodecCEA608 = "eia_608"  (experimental)
+const CodecCEA708 = "eia_708"
 const CodecDTS = "dts"
 const CodecDVBSub = "dvb_subtitle"  (experimental)
 const CodecEAC3 = "eac3"
 const CodecFLAC = "flac"
 const CodecH264 = "h264"
 const CodecH265 = "h265"
+const CodecMJPEG = "mjpeg"  (experimental)
 const CodecMP3 = "mp3"
 const CodecMPEG1 = "mpeg1"
 const CodecMPEG2 = "mpeg2"
@@ -20,6 +23,7 @@ const CodecMPEG4 = "mpeg4"  (experimental)
 const CodecOpus = "opus"
 const CodecPCM = "pcm"
 const CodecPGS = "pgs"
+const CodecTeletext = "dvb_teletext"  (experimental)
 const CodecText = "text"
 const CodecTheora = "theora"
 const CodecVP8 = "vp8"
@@ -355,6 +359,59 @@ type ReaderOptions struct
 field ReaderOptions.MaxHeader int64
 field ReaderOptions.MaxPacket int64
 
+== radlib/media/dash (experimental)
+const DefaultIdleTimeout = time.Minute
+const DefaultMaxSegment = 256 << 20
+const DefaultStartSpeed = 2_000_000
+var ErrFormat = errors.New("dash: malformed stream")
+var ErrProtected = errs.Kind("dash: the stream is protected", ErrUnsupported)
+var ErrTooLarge = errs.Kind("dash: too large", media.ErrTooLarge)
+var ErrUnsupported = errs.Kind("dash: unsupported stream", media.ErrUnsupported)
+func Open(ctx context.Context, rawURL string, opt *Options) (*Reader, error)
+type Options struct
+field Options.Client *http.Client
+field Options.Fixed bool
+field Options.Header http.Header
+field Options.IdleTimeout time.Duration
+field Options.Language string
+field Options.LiveDelay time.Duration
+field Options.MaxBandwidth int64
+field Options.MaxHeight int
+field Options.MaxSegment int64
+field Options.Playable func(Representation) bool
+field Options.Retry *retry.Options
+field Options.StartSpeed int64
+type Reader struct
+func (r *Reader) Close() error
+func (r *Reader) Duration() time.Duration
+func (r *Reader) Live() bool
+func (r *Reader) Playing() []Representation
+func (r *Reader) ReadPacket() (media.Packet, error)
+func (r *Reader) Representations() []Representation
+func (r *Reader) Seek(track int, t time.Duration) error
+func (r *Reader) Speed() int64
+func (r *Reader) Subtitles(ctx context.Context, i int) (*subtitle.Script, error)
+func (r *Reader) Tracks() []media.Track
+type Representation struct
+field Representation.Bandwidth int64
+field Representation.Channels int
+field Representation.Codecs string
+field Representation.FrameRate float64
+field Representation.Height int
+field Representation.ID string
+field Representation.Kind media.Kind
+field Representation.Label string
+field Representation.Language string
+field Representation.MimeType string
+field Representation.Protected bool
+field Representation.Roles []string
+field Representation.SampleRate int
+field Representation.Width int
+type StatusError struct
+func (e *StatusError) Error() string
+field StatusError.Status string
+field StatusError.StatusCode int
+
 == radlib/media/demux (experimental)
 const AVI = "avi"
 const FLV = "flv"
@@ -556,6 +613,7 @@ type Reader struct
 field Reader.Brand string
 field Reader.Brands []string
 func (rd *Reader) Chapters() []media.Chapter  (experimental)
+func (rd *Reader) Duration() time.Duration  (experimental)
 func (rd *Reader) ReadPacket() (media.Packet, error)
 func (rd *Reader) Seek(track int, t time.Duration) error
 field Reader.Title string  (experimental)
@@ -771,15 +829,34 @@ var ErrScheme = errors.New("remote: not a web address")
 func Open(ctx context.Context, rawURL string, o *Options) (*player.Player, error)
 type Options struct
 field Options.Client *http.Client
+field Options.DASH *dash.Options
 field Options.HLS *hls.Options
 field Options.Header http.Header
 field Options.Player *player.Options
+
+== radlib/media/speex (experimental)
+var ErrFormat = errors.New("speex: not a valid Speex stream")
+var ErrTooLarge = errs.Kind("speex: too large", media.ErrTooLarge)
+var ErrUnsupported = errs.Kind("speex: unsupported stream", media.ErrUnsupported)
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
+type Options struct
+field Options.NoEnhancement bool
+type Reader struct
+func (r *Reader) Format() audio.Format
+func (r *Reader) Length() int64
+func (r *Reader) ReadFloat32(dst []float32) (int, error)
+func (r *Reader) SeekFrame(frame int64) error
 
 == radlib/media/subtitle (experimental)
 const ASS Format
 const Bottom Align
 const BottomLeft Align
 const BottomRight Align
+const CC1 CaptionChannel
+const CC2 CaptionChannel
+const CC3 CaptionChannel
+const CC4 CaptionChannel
 const Center Align
 const DefaultMaxBytes = 32 << 20
 const DefaultMaxCues = 1 << 19
@@ -795,14 +872,24 @@ const TopRight Align
 const WebVTT Format
 var ErrFormat = errors.New("subtitle: malformed subtitles")
 var ErrTooLarge = errs.Kind("subtitle: too large", media.ErrTooLarge)
+func CaptionService(n int) CaptionChannel
 func Find(fsys fs.FS, video string) ([]Sidecar, error)
+func NewCaptionDecoder(t media.Track) (*CaptionDecoder, error)
 func NewDecoder(t media.Track) (*Decoder, error)
 func NewPictureDecoder(t media.Track) (*PictureDecoder, error)
 func NewSUPReader(r io.Reader) *SUPReader
+func NewTeletextDecoder(t media.Track) (*TeletextDecoder, error)
 func OpenVobSub(idx io.Reader, sub io.ReaderAt) (*VobSub, error)
 func Parse(r io.Reader) (*Script, error)
 func ParseOptions(r io.Reader, opt *ReadOptions) (*Script, error)
 type Align uint8
+type CaptionChannel uint8
+func (c CaptionChannel) String() string
+type CaptionDecoder struct
+func (d *CaptionDecoder) Channels() []CaptionChannel
+func (d *CaptionDecoder) Decode(p media.Packet) ([]TextScreen, error)
+func (d *CaptionDecoder) Flush() []TextScreen
+func (d *CaptionDecoder) Reset()
 type Cue struct
 field Cue.Align Align
 field Cue.End time.Duration
@@ -878,6 +965,14 @@ field Style.Outline color.NRGBA
 field Style.Size float64
 field Style.Strike bool
 field Style.Underline bool
+type TeletextDecoder struct
+func (d *TeletextDecoder) Decode(p media.Packet) ([]TextScreen, error)
+func (d *TeletextDecoder) Page() int
+func (d *TeletextDecoder) Reset()
+type TextScreen struct
+field TextScreen.Channel CaptionChannel
+field TextScreen.Cues []Cue
+field TextScreen.Start time.Duration
 type VobSub struct
 func (v *VobSub) Screen(stream, i int) (Screen, error)
 field VobSub.Streams []VobSubStream
@@ -1023,3 +1118,24 @@ func (e *Writer) WriteInt32(src []int32) error
 type WriterOptions struct
 field WriterOptions.Frames int64
 field WriterOptions.Large bool
+
+== radlib/media/wavpack (experimental)
+const MaxChannels = 256
+var ErrFormat = errors.New("wavpack: not a valid WavPack file")
+var ErrMD5
+var ErrTooLarge = errs.Kind("wavpack: too large", media.ErrTooLarge)
+var ErrUnsupported
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int) (*Reader, error)
+type Options struct
+field Options.CheckMD5 bool
+field Options.Correction io.Reader
+type Reader struct
+func (d *Reader) Decode(p []byte) (int, error)
+func (d *Reader) Format() audio.Format
+func (d *Reader) Length() int64
+func (d *Reader) Lossy() bool
+func (d *Reader) ReadFloat32(dst []float32) (int, error)
+func (d *Reader) ReadInt32(dst []int32) (int, error)
+func (d *Reader) Reset(bool)
+func (d *Reader) SeekFrame(frame int64) error

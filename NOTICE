@@ -60,6 +60,10 @@ Package map
                MIT (section 29)
   radlib/net/airplay  airplay-cli (PTP messages, sync packets, timing peers)
                Apache-2.0 (section 30)
+  radlib/media/wavpack  WavPack reference library (the arithmetic of the
+               format; see its PROVENANCE.md)  BSD-3-Clause (section 31)
+  radlib/media/speex  libspeex (codebooks and the arithmetic of the decoder;
+               see its PROVENANCE.md)  BSD-3-Clause (section 32)
   radlib/media/vorbis  floor1_inverse_dB_table of the Vorbis I specification
                (Xiph.Org), numbers only, no code, no notice required
   radlib/image/svg  resvg test files and subsets of Noto Sans, M PLUS 1p
@@ -1275,6 +1279,39 @@ Both source files carry the header:
 The full Apache License 2.0 text is in LICENSES/Apache-2.0.txt. Other parts
 of airplay-cli are under the GNU General Public License; none of them is
 used.
+
+31. WavPack reference library (radlib/media/wavpack)
+----------------------------------------------------
+
+The arithmetic of WavPack is defined by its reference library, which
+radlib/media/wavpack follows; the Go code was written for radgo.
+radlib/media/wavpack/PROVENANCE.md lists what it takes from it.
+https://github.com/dbry/WavPack
+
+    Copyright (c) 1998 - 2022 David Bryant. All rights reserved.
+
+It is licensed under the three-clause BSD licence; the full text is in
+LICENSES/BSD-3-Clause-WavPack.txt.
+
+32. libspeex (radlib/media/speex)
+---------------------------------
+
+radlib/media/speex takes the codebooks of Speex from the reference library,
+libspeex 1.2.1, and follows the arithmetic of its decoder; the Go code was
+written for radgo. radlib/media/speex/PROVENANCE.md lists what it takes.
+https://gitlab.xiph.org/xiph/speex
+
+    Copyright 2002-2008 Xiph.org Foundation
+    Copyright 2002-2008 Jean-Marc Valin
+    Copyright 2005-2007 Analog Devices Inc.
+    Copyright 2005-2008 Commonwealth Scientific and Industrial Research
+                        Organisation (CSIRO)
+    Copyright 1993, 2002, 2006 David Rowe
+    Copyright 2003 EpicGames
+    Copyright 1992-1994 Jutta Degener, Carsten Bormann
+
+It is licensed under the three-clause BSD licence; the full text is in
+LICENSES/BSD-3-Clause-Speex.txt.
 
 
 Part 2: radui

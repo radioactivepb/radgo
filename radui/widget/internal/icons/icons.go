@@ -508,6 +508,264 @@ func Subtitles(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
 	k.poly(6.5, 15.75, 12.5, 15.75).poly(16, 15.75, 17.5, 15.75).stroke()
 }
 
+// The icons of 1.5.
+
+func Cut(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.circle(6, 18, 2.75).circle(18, 18, 2.75)
+	k.poly(8, 16, 18, 3.5).poly(16, 16, 6, 3.5).stroke()
+}
+
+func Paste(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.poly(8.5, 4.5, 5, 4.5, 5, 21, 19, 21, 19, 4.5, 15.5, 4.5)
+	k.rrect(8.5, 2.5, 7, 4, 1).stroke()
+}
+
+func Save(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.shape(3.5, 3.5, 16, 3.5, 20.5, 8, 20.5, 20.5, 3.5, 20.5)
+	k.poly(7, 3.5, 7, 8.5, 14.5, 8.5, 14.5, 3.5)
+	k.poly(7, 20.5, 7, 13.5, 17, 13.5, 17, 20.5).stroke()
+}
+
+func Print(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.poly(7, 8.5, 7, 3, 17, 3, 17, 8.5)
+	k.poly(7, 17, 3.5, 17, 3.5, 8.5, 20.5, 8.5, 20.5, 17, 17, 17)
+	k.shape(7, 13.5, 17, 13.5, 17, 21, 7, 21).stroke()
+	k.dot(17, 11.25)
+}
+
+func FolderOpen(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.poly(3, 19, 3, 5, 9.5, 5, 11.5, 7.5, 19, 7.5, 19, 10.5)
+	k.shape(3, 19, 6.5, 10.5, 22, 10.5, 18.5, 19).stroke()
+}
+
+func NewFolder(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.shape(3, 5, 9.5, 5, 11.5, 7.5, 21, 7.5, 21, 19, 3, 19)
+	k.poly(12, 10.5, 12, 16).poly(9.25, 13.25, 14.75, 13.25).stroke()
+}
+
+func Home(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.poly(3, 11, 12, 3.5, 21, 11)
+	k.poly(5.5, 9, 5.5, 20.5, 18.5, 20.5, 18.5, 9)
+	k.poly(10, 20.5, 10, 14.5, 14, 14.5, 14, 20.5).stroke()
+}
+
+func Help(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.circle(12, 12, 9.5).stroke()
+	k.arc(12, 9.5, 3, 180, 420).lineTo(12, 12.75).lineTo(12, 14).stroke()
+	k.dot(12, 17.25)
+}
+
+func Mail(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.rrect(3, 5, 18, 14, 2)
+	k.poly(3.5, 6.5, 12, 13, 20.5, 6.5).stroke()
+}
+
+func Send(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.shape(3, 4, 21.5, 12, 3, 20, 6, 12)
+	k.poly(6, 12, 13, 12).stroke()
+}
+
+// SendLeft is Send in a right-to-left layout.
+func SendLeft(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.shape(21, 4, 2.5, 12, 21, 20, 18, 12)
+	k.poly(18, 12, 11, 12).stroke()
+}
+
+func Reply(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.poly(9, 5, 3.5, 10.5, 9, 16)
+	k.poly(3.5, 10.5, 13, 10.5).arc(13, 18, 7.5, -90, 0).lineTo(20.5, 19.5).stroke()
+}
+
+// ReplyRight is Reply in a right-to-left layout.
+func ReplyRight(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.poly(15, 5, 20.5, 10.5, 15, 16)
+	k.poly(20.5, 10.5, 11, 10.5).sweep(11, 18, 7.5, 270, 180, false).lineTo(3.5, 19.5).stroke()
+}
+
+func Attachment(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	// A paper clip: three turns of one wire.
+	k.moveTo(17.5, 7).lineTo(17.5, 16).sweep(12, 16, 5.5, 0, 180, false)
+	k.lineTo(6.5, 6.5).sweep(10.25, 6.5, 3.75, 180, 360, false)
+	k.lineTo(14, 15.5).sweep(12, 15.5, 2, 0, 180, false).lineTo(10, 7.5).stroke()
+}
+
+func Lock(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.rrect(5, 10.5, 14, 10.5, 2)
+	k.moveTo(8, 10.5).lineTo(8, 7).sweep(12, 7, 4, 180, 360, false).lineTo(16, 10.5).stroke()
+	k.dot(12, 15.75)
+}
+
+func Unlock(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.rrect(5, 10.5, 14, 10.5, 2)
+	k.moveTo(8, 10.5).lineTo(8, 7).sweep(12, 7, 4, 180, 345, false).stroke()
+	k.dot(12, 15.75)
+}
+
+func User(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.circle(12, 8, 4.25).stroke()
+	k.moveTo(4, 20.5).sweep(12, 20.5, 8, 180, 360, false).stroke()
+}
+
+// door is the open frame that LogIn's and LogOut's arrows pass: its
+// back at x = back, its jambs reaching to x = edge.
+func door(k *pen, edge, back float64) {
+	k.poly(edge, 3.5, back, 3.5, back, 20.5, edge, 20.5)
+}
+
+func LogIn(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	door(k, 14, 20)
+	k.poly(3.5, 12, 14.5, 12).poly(10.5, 8, 14.5, 12, 10.5, 16).stroke()
+}
+
+// LogInLeft is LogIn in a right-to-left layout.
+func LogInLeft(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	door(k, 10, 4)
+	k.poly(20.5, 12, 9.5, 12).poly(13.5, 8, 9.5, 12, 13.5, 16).stroke()
+}
+
+func LogOut(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	door(k, 10, 4)
+	k.poly(9, 12, 20.5, 12).poly(16.5, 8, 20.5, 12, 16.5, 16).stroke()
+}
+
+// LogOutLeft is LogOut in a right-to-left layout.
+func LogOutLeft(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	door(k, 14, 20)
+	k.poly(15, 12, 3.5, 12).poly(7.5, 8, 3.5, 12, 7.5, 16).stroke()
+}
+
+func EyeOff(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	// Eye's outline, struck through.
+	k.moveTo(2, 12)
+	k.p.QuadTo(k.x(12), k.y(1), k.x(22), k.y(12))
+	k.p.QuadTo(k.x(12), k.y(23), k.x(2), k.y(12))
+	k.close().circle(12, 12, 3).poly(4.5, 3.5, 19.5, 20.5).stroke()
+}
+
+// magnifier draws the glass shared by ZoomIn and ZoomOut.
+func magnifier(k *pen) {
+	k.circle(10.5, 10.5, 6.5).poly(15.5, 15.5, 20.5, 20.5).poly(7.5, 10.5, 13.5, 10.5)
+}
+
+func ZoomIn(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	magnifier(k)
+	k.poly(10.5, 7.5, 10.5, 13.5).stroke()
+}
+
+func ZoomOut(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	magnifier(k)
+	k.stroke()
+}
+
+func Share(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.circle(18, 5.5, 2.75).circle(6, 12, 2.75).circle(18, 18.5, 2.75)
+	k.poly(8.5, 10.7, 15.5, 6.8).poly(8.5, 13.3, 15.5, 17.2).stroke()
+}
+
+func Filter(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	newPen(c, r, col).shape(3.5, 4, 20.5, 4, 14, 12, 14, 20.5, 10, 17.5, 10, 12).stroke()
+}
+
+func Grid(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	for _, y := range []float64{3.5, 13.5} {
+		k.rrect(3.5, y, 7, 7, 1).rrect(13.5, y, 7, 7, 1)
+	}
+	k.stroke()
+}
+
+func Palette(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	// A painter's palette with its bite at the lower right.
+	k.arc(12, 12, 9.5, 90, 380)
+	k.p.QuadTo(k.x(20), k.y(16.5), k.x(15.5), k.y(15))
+	k.p.QuadTo(k.x(11.5), k.y(15), k.x(13.5), k.y(18.5))
+	k.p.QuadTo(k.x(15), k.y(21.5), k.x(12), k.y(21.5))
+	k.close().stroke()
+	k.dot(7.5, 12)
+	k.dot(10, 7.5)
+	k.dot(15, 7.5)
+}
+
+func Computer(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.rrect(3, 4, 18, 13, 2)
+	k.poly(12, 17, 12, 20.5).poly(8, 20.5, 16, 20.5).stroke()
+}
+
+func Drive(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.shape(6, 4.5, 18, 4.5, 21, 13, 21, 19.5, 3, 19.5, 3, 13)
+	k.poly(3, 13, 21, 13).stroke()
+	k.dot(7, 16.25)
+	k.dot(11, 16.25)
+}
+
+func Music(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.circle(6.5, 18, 3).circle(17.5, 16, 3)
+	k.poly(9.5, 18, 9.5, 5.5, 20.5, 3.5, 20.5, 16).stroke()
+}
+
+func Video(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.rrect(2.5, 6, 13, 12, 2)
+	k.shape(15.5, 10.5, 21.5, 7, 21.5, 17, 15.5, 13.5).stroke()
+}
+
+func Record(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	newPen(c, r, col).circle(12, 12, 7.5).fill()
+}
+
+func Rewind(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	for _, fill := range []bool{false, true} {
+		k.shape(11.5, 6, 3.5, 12, 11.5, 18).shape(20.5, 6, 12.5, 12, 20.5, 18)
+		if fill {
+			k.fill()
+		} else {
+			k.stroke()
+		}
+	}
+}
+
+func FastForward(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	for _, fill := range []bool{false, true} {
+		k.shape(3.5, 6, 11.5, 12, 3.5, 18).shape(12.5, 6, 20.5, 12, 12.5, 18)
+		if fill {
+			k.fill()
+		} else {
+			k.stroke()
+		}
+	}
+}
+
 // All lists every icon by name, in the order the gallery shows them.
 var All = []struct {
 	Name string
@@ -532,4 +790,12 @@ var All = []struct {
 	{"skip-previous", SkipPrevious}, {"skip-next", SkipNext},
 	{"volume", Volume}, {"volume-low", VolumeLow}, {"volume-mute", VolumeMute},
 	{"full-screen", FullScreen}, {"leave-full-screen", LeaveFullScreen}, {"subtitles", Subtitles},
+	{"cut", Cut}, {"paste", Paste}, {"save", Save}, {"print", Print},
+	{"folder-open", FolderOpen}, {"new-folder", NewFolder},
+	{"home", Home}, {"help", Help}, {"mail", Mail}, {"send", Send}, {"reply", Reply}, {"attachment", Attachment},
+	{"lock", Lock}, {"unlock", Unlock}, {"user", User}, {"log-in", LogIn}, {"log-out", LogOut},
+	{"eye-off", EyeOff}, {"zoom-in", ZoomIn}, {"zoom-out", ZoomOut},
+	{"share", Share}, {"filter", Filter}, {"grid", Grid}, {"palette", Palette},
+	{"computer", Computer}, {"drive", Drive}, {"music", Music}, {"video", Video},
+	{"record", Record}, {"rewind", Rewind}, {"fast-forward", FastForward},
 }

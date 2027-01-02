@@ -73,6 +73,10 @@ func parseStsd(t *media.Track, p []byte) error {
 		return nil
 	}
 	switch format {
+	case "c608":
+		t.Codec = media.CodecCEA608
+	case "c708":
+		t.Codec = media.CodecCEA708
 	case "avc1", "avc3":
 		t.Codec = media.CodecH264
 		t.CodecPrivate = find(cs, "avcC")
@@ -131,6 +135,13 @@ func parseStsd(t *media.Track, p []byte) error {
 			t.Codec, t.CodecPrivate = media.CodecMPEG2, dsi
 		case oti == 0x6a:
 			t.Codec, t.CodecPrivate = media.CodecMPEG1, dsi
+		case oti == 0x6c:
+			t.Codec = media.CodecMJPEG
+		}
+	case "jpeg", "mjpa", "mjpb", "dmb1", "AVDJ", "AVRn":
+		t.Codec = media.CodecMJPEG
+		if f := find(cs, "fiel"); len(f) == 2 {
+			t.CodecPrivate = f
 		}
 	case ".mp3":
 		t.Codec = media.CodecMP3
@@ -196,6 +207,13 @@ func parseStsd(t *media.Track, p []byte) error {
 		t.CodecPrivate = find(cs, "dec3")
 	case "dtsc", "dtsh", "dtsl", "dtse", "dtsx":
 		t.Codec = media.CodecDTS
+	case "ms\x00\x02", "ms\x00\x11":
+		// ADPCM as WAVE files have it, with their fmt chunk in the wave box.
+		t.Codec = format
+		ws, _ := children(find(cs, "wave"))
+		if f := find(ws, format); len(f) >= 18 && len(f) <= 2048 {
+			t.CodecPrivate = append([]byte(nil), f...)
+		}
 	default:
 		t.Codec = format
 	}

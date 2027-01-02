@@ -7,6 +7,8 @@ import (
 	"math/rand/v2"
 	"slices"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 func TestChooseGrid(t *testing.T) {
@@ -447,7 +449,7 @@ func checkArrangement(t *testing.T, in []iseg, fs []frag, dbg *snapDebug) {
 func TestSnapRound(t *testing.T) {
 	rng := rand.New(rand.NewPCG(9, 10))
 	n := 500 * geomStress
-	if testing.Short() {
+	if testing.Short() || testutil.RaceEnabled {
 		n = 100
 	}
 	for range n {

@@ -1,5 +1,5 @@
 // Package ogg reads and writes Ogg files (RFC 3533) with the Opus
-// (RFC 7845), Vorbis, FLAC and Theora mappings.
+// (RFC 7845), Vorbis, FLAC and Theora mappings, and reads Speex ones.
 //
 // The page layer (Page, PageReader, PageWriter) works with any Ogg
 // stream; Reader and Writer add packets, codec headers and timestamps

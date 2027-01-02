@@ -50,6 +50,12 @@ type taskbar struct {
 	wake win32.Handle
 	done chan struct{}
 	list uintptr // ITaskbarList3*, used on the thread only
+	// shown is the count and progress last shown, to send again to a
+	// new button; redrawn, if set by a test, hears of each time. Both
+	// are used on the thread only.
+	shown   state
+	redrawn func(error)
+	button  *buttonWatch // nil for another program's window
 
 	// flash runs FlashWindowEx on the caller's goroutine, never on the
 	// COM thread (#571): see flasher.
@@ -67,7 +73,7 @@ func newBackend(ctx context.Context, o *Options) (backend, error) {
 	if err != nil {
 		return nil, errors.Join(ErrUnavailable, err)
 	}
-	t := &taskbar{hwnd: win32.HWND(o.Window), reqs: make(chan func(), 1), wake: wake, done: make(chan struct{})}
+	t := &taskbar{hwnd: win32.HWND(o.Window), reqs: make(chan func(), 1), wake: wake, done: make(chan struct{}), shown: initialState()}
 	t.flash.fn = t.flashWindow
 	started := make(chan error, 1)
 	go t.loop(started)
@@ -111,15 +117,14 @@ func (t *taskbar) loop(started chan<- error) {
 		defer win32.CoUninitialize()
 	}
 	var err error
-	t.list, err = wincom.CoCreateInstanceInproc(&clsidTaskbarList, &iidTaskbarList3)
+	t.list, err = newTaskbarList()
 	if err != nil {
-		started <- errors.Join(ErrUnavailable, errNoTaskbarList3)
+		started <- errors.Join(ErrUnavailable, err)
 		return
 	}
-	defer wincom.Release(t.list)
-	if hr := wincom.Call(t.list, mHrInit); hr.Failed() {
-		started <- errors.Join(ErrUnavailable, fmt.Errorf("launcher: ITaskbarList3.HrInit: %w", hr))
-		return
+	defer func() { wincom.Release(t.list) }() // redraw replaces it
+	if t.button = watchButton(t.hwnd, t.wake); t.button != nil {
+		defer t.button.stop() // before wake is closed
 	}
 	started <- nil
 	var m win32.Msg
@@ -151,6 +156,43 @@ func (t *taskbar) loop(started chan<- error) {
 				break drain
 			}
 		}
+		if t.button != nil && t.button.made.Swap(false) {
+			t.redraw()
+		}
+	}
+}
+
+// newTaskbarList makes an ITaskbarList3 and initializes it, which ties it
+// to the task bar there is now.
+func newTaskbarList() (uintptr, error) {
+	list, err := wincom.CoCreateInstanceInproc(&clsidTaskbarList, &iidTaskbarList3)
+	if err != nil {
+		return 0, errNoTaskbarList3
+	}
+	if hr := wincom.Call(list, mHrInit); hr.Failed() {
+		wincom.Release(list)
+		return 0, fmt.Errorf("launcher: ITaskbarList3.HrInit: %w", hr)
+	}
+	return list, nil
+}
+
+// redraw shows the count and the progress again, on a new task bar button.
+func (t *taskbar) redraw() {
+	// After a restart of Explorer the old object may speak to the task
+	// bar that is gone.
+	if list, err := newTaskbarList(); err == nil {
+		wincom.Release(t.list)
+		t.list = list
+	}
+	var errs []error
+	if t.shown.count > 0 {
+		errs = append(errs, t.overlay(t.shown.count))
+	}
+	if t.shown.progress >= 0 {
+		errs = append(errs, t.progress(t.shown.progress))
+	}
+	if t.redrawn != nil {
+		t.redrawn(errors.Join(errs...))
 	}
 }
 
@@ -187,10 +229,18 @@ func (t *taskbar) apply(st state, what field) error {
 	return t.do(func() error {
 		var errs []error
 		if what&fieldCount != 0 {
-			errs = append(errs, t.overlay(st.count))
+			err := t.overlay(st.count)
+			if err == nil {
+				t.shown.count = st.count
+			}
+			errs = append(errs, err)
 		}
 		if what&fieldProgress != 0 {
-			errs = append(errs, t.progress(st.progress))
+			err := t.progress(st.progress)
+			if err == nil {
+				t.shown.progress = st.progress
+			}
+			errs = append(errs, err)
 		}
 		return errors.Join(errs...)
 	})

@@ -14,7 +14,39 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## Unreleased (1.4.0)
+## Unreleased (1.5.0)
+
+### RadLib
+
+- video/theora (new, Experimental): decodes Theora, with the same samples as libtheora.
+- video/mjpeg (new, Experimental): decodes Motion JPEG, interlaced and QuickTime's A and B kinds too, with the same samples as FFmpeg.
+- video/decode, media/player: play Theora and Motion JPEG. The player opens Ogg files with Theora.
+- media (Experimental): CodecMJPEG, CodecTeletext, CodecCEA608 and CodecCEA708. media/avi, media/mp4 and media/matroska name Motion JPEG in all its usual forms. media/mp4 names caption tracks "eia_608" and "eia_708", where it gave "c608" and "c708".
+- media/mp4: tracks that an edit list starts late are no longer played early: Reader gives their packets, chapters and Seek the later times. Reader.Duration (Experimental) counts the delay.
+- media/ogg: Seek in Theora lands on a key frame, no longer between two.
+- media/wavpack (new, Experimental): decodes WavPack, lossless and hybrid, with its correction file, also from Matroska tracks.
+- media/speex (new, Experimental): decodes Speex, from .spx and FLV files.
+- media/wav: reads IMA, Microsoft and QuickTime ADPCM, also for the tracks of AIFF, CAF, MOV, AVI and Matroska files. media/mp4 reads Microsoft ADPCM in packets of one byte right.
+- media/ogg reads and times Speex streams. media/player plays WavPack, Speex, ADPCM and G.711.
+- media/dash (new, Experimental): plays MPEG-DASH streams, static and live, in MP4 and WebM, and changes the picture's size by the measured speed.
+- media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
+- media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
+- video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), and as few cores as it needs (#736).
+- net/mdns: on Windows Browse and ResolveService work, through Windows' own mDNS service, which needs no firewall rule. The Responder and Resolve work there too, through sockets. On every system it sends on all network interfaces, not only on the one the system picks.
+- net/airplay: Browse finds speakers on Windows.
+- sys/launcher: on Windows the count and progress bar come back when a hidden window is shown again or Explorer restarts.
+- sys/proc: on Windows an open Group keeps the head's process ID, so CTRL_BREAK can't reach another process.
+
+### RadUI
+
+- widget (Experimental): Checkbox.SetState and State show a partly checked box. Dropdown.Placeholder shows while nothing is chosen. Drawing shows what a function paints.
+- widget/icon (Experimental): 31 new icons, such as Cut, Paste, Save and Print.
+- widget/videoview: without a graphics card a picture is drawn straight into the window.
+- widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
+
+## 1.4.0 (2027-01-01)
+
+See the [release notes](release/v1.4.0-notes.md).
 
 ### RadLib
 
@@ -37,7 +69,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - app/build: a step that is given no App panics with a message that says so.
 - app/update: Forge and NewForgeChecker are no longer Experimental.
 - text/buffer (Experimental): PosUnits and OffsetUnits count columns in grapheme clusters with the unit Graphemes (#739). Buffer.SetClean and IsClean mark the saved text and follow undo and redo (#744).
-- sys/term/lineedit (Experimental): Options.LiveResize draws the prompt while the window is dragged, off by default (#118).
+- text/vt (#784): the first row of a two-line bash prompt no longer disappears after a resize when the next row starts with the same text. Broken in 1.3.4.
+- sys/term/lineedit (Experimental): Options.LiveResize draws the prompt while the window is dragged, off by default. In Apple Terminal the prompt still waits for the end of the drag (#118).
 - Damaged and hostile input, found by fuzzing: archive/sevenzip no longer panics on a damaged header, and font/shape bounds the text that several lookups of a font make longer one after the other. text/diff writes no carriage return into a hunk line, intl/po's WriteMO returns an error for a NUL in a translation, where it wrote a file that could not be read, sys/term/lineedit's history keeps a carriage return at the end of an entry, and net/download's SafeName gives the same name for a name it has already cut.
 - text/vt/keys: a terminal's window size report is an Input.Reply (#118).
 - text/fts: an example that puts an exact symbol name first, then pages (#758).

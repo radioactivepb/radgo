@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -120,6 +121,24 @@ func TestConvertTap(t *testing.T) {
 	}
 	if _, err := convertTap(newCaptureBuffer(2, 10), 48000, cfg); !errors.Is(err, errors.ErrUnsupported) {
 		t.Errorf("12 channels: %v", err)
+	}
+}
+
+// A new tap that is not there yet is waited for, and nothing else.
+func TestAppeared(t *testing.T) {
+	missing := fmt.Errorf("reading: %w", errObject)
+	for _, c := range []struct {
+		errs  []error
+		calls int
+	}{{[]error{missing, missing, nil}, 3}, {[]error{io.EOF, nil}, 1}, {[]error{missing, io.EOF, nil}, 2}} {
+		n := 0
+		err := appeared(time.Minute, func() error { n++; return c.errs[n-1] })
+		if n != c.calls || err != c.errs[c.calls-1] {
+			t.Errorf("%v: %d calls, %v", c.errs, n, err)
+		}
+	}
+	if err := appeared(0, func() error { return missing }); !errors.Is(err, errObject) {
+		t.Errorf("never there: %v", err)
 	}
 }
 

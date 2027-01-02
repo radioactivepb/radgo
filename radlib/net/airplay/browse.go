@@ -28,8 +28,7 @@ const maxAddrs = 16
 //
 // The halves of a stereo pair are one Device, and what can't play sound is
 // left out. Names and addresses are what the network says: anyone on it can
-// claim any. Browse needs multicast, which net/mdns does not have on Windows
-// yet.
+// claim any.
 func Browse(ctx context.Context) (<-chan []Device, error) {
 	events, err := mdns.Browse(ctx, service, nil)
 	if err != nil {

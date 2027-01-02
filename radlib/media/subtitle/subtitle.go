@@ -1,6 +1,7 @@
 // Package subtitle reads subtitles and gives them as timed cues: SubRip
 // (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as
-// tracks of video files. It draws nothing: a program shows the cues that are
+// tracks of video files, and the captions and teletext of television. It draws
+// nothing: a program shows the cues that are
 // due over its picture.
 //
 // Parse reads a subtitle file:
@@ -50,6 +51,29 @@
 //
 // Of DVB subtitles (ETSI EN 300 743), those made of character codes and the
 // alternative color tables of ultra high definition are left out.
+//
+// Television has two more kinds of text. Closed captions, CEA-608 and
+// CEA-708, are inside the pictures of North American broadcasts and DVDs
+// (MPEG-2, H.264, H.265) or in caption tracks of MP4 files; a CaptionDecoder
+// reads them. Teletext subtitles (ETSI EN 300 706), as European broadcasts
+// have them, are tracks of transport streams; a TeletextDecoder reads them.
+// Both give a TextScreen each time the words on the screen change:
+//
+//	d, err := subtitle.NewTeletextDecoder(track)
+//	...
+//	screens, err := d.Decode(packet)
+//	for _, s := range screens {
+//		show(s.Start, s.Cues) // until the next one
+//	}
+//
+// Arabic teletext sends shaped letters; they are given as plain letters, in
+// the order of reading, for the renderer to shape. The block graphics of
+// teletext are not shown, captions carried the older SCTE 20 way are not read, and AVI files do not
+// say when a picture is shown, so their captions can come out of order.
+//
+// Teletext is from the 1970s, CEA-608 from the 1980s and CEA-708 from the
+// 1990s, all longer ago than a patent lasts, and a search in January 2027
+// found no licence that is asked for reading them.
 //
 // Files are hostile input: ReadOptions bounds what one may take.
 //

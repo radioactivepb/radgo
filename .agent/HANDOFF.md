@@ -1,25 +1,28 @@
 # Checkpoint
 
-2027-01-01 12:30 AM CT · lead of the sprint · branch `v1.4`
+2027-01-01 8:30 PM CT · lead of the sprint · branches `v1.4`, `v1.5`
 
-**Where.** The lead alone pushes `main`, `v1.4`, tags and the changelog.
-Everything named here is pushed.
+**Where.** The lead alone pushes `main`, `v1.4`, `v1.5`, tags and the
+changelog. Everything named here is pushed.
 
-**What changed.** All 20 pull requests were merged or closed, about 210
-finished branches deleted, and all pieces for 1.4.0 merged into `v1.4`.
+**What changed.** `v1.4` holds all of 1.4.0, every area reviewed, and the
+release review found nothing that blocks. `v1.5` collects what is ready for
+1.5.0; `v1.4` is merged into it. All pull requests are closed.
 
-**What was checked.** On Linux: build, vet, apicompat, docs checks, and the
-tests of each merged area. Earlier GitHub runs of the pieces passed on
-Windows and Mac. A full run of the merged `v1.4` is still pending.
+**What was checked.** On real Macs: AirPlay by ear, the graphics helper in
+Apple's sandbox, capture of one program's sound, several cursors, effects,
+the player. On a real Linux PC: 1.3.4's resize tests, the player's processor
+use, the PipeWire tests. Both full CI runs on the last commit are pending.
 
 **What comes next.**
 
-1. 1.3.4: take the bash 5.3 fix, test it on a real Fedora 45, run both CIs,
-   merge into main, tag, release, close #784, merge main into v1.4.
-2. 1.4.0: merge the reviews, get Forgejo `ci.yml` (dispatched, so that the
-   race jobs run) and GitHub `ci-desktop` green on one commit, hear AirPlay,
-   release, close its issues with commit and version.
-3. Then the issues that need real machines.
+1. Forgejo `ci.yml` (dispatched, so that the race jobs run) and GitHub
+   `ci-desktop` green on one commit of `v1.4`; then merge into main, tag
+   v1.4.0, release page, delete `bench-data` together with its entry in
+   `mirror.yml`'s MIRROR_SKIP.
+2. 1.5.0: the threads of the sprint hand over branches `v1.5-*`. Each
+   decoder that reads strangers' files gets a security review first.
+3. Issues that need real machines: #76, #77, #508, #709, #721, #735, #737.
 
 Not to be done without Josh: deleting the protected `v0.*` branches and
-closing issues that aren't finished.
+closing issues that aren't finished (#463, #510, #689, #719, #727).

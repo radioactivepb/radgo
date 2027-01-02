@@ -41,6 +41,9 @@ func (s *Screen) execute(b byte) {
 				// shell drew is all there, so what is held is decided.
 				d.moved = true
 				s.settleHeld(true)
+				if !s.pasteSeen {
+					s.copies = nil // for all that is known, a command runs: see atPrompt
+				}
 				if s.edit.step != 2 || !s.atReadline() || !s.inEdit(s.edit.at) {
 					s.settleCleared(0) // or it waits for what comes: see editDraws
 				}
@@ -1133,7 +1136,7 @@ func (s *Screen) eraseDisplay(mode int) {
 		}
 	case 2:
 		// (With SetClearKeeps all of the screen is kept, whoever clears.)
-		gone := s.lineCleared()
+		gone, cut := s.lineCleared(), s.editGoesOn(s.hist.total-1)
 		shell := s.buf == s.primary && !s.clearKeeps && s.promptClears()
 		if !shell && s.buf == s.primary {
 			s.settleCleared(0)
@@ -1164,7 +1167,7 @@ func (s *Screen) eraseDisplay(mode int) {
 					s.settleCleared(0)
 				}
 				if gone {
-					s.clearedLine()
+					s.clearedLine(cut)
 				}
 			} else if again {
 				s.promptStarts(d.partial)

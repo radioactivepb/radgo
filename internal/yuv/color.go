@@ -6,6 +6,7 @@ package yuv
 
 import (
 	"math"
+	"runtime"
 	"sync"
 
 	"git.radon.win/radon/radgo/radlib/media"
@@ -234,22 +235,51 @@ func toneGain(light float64) float64 {
 	return fromPQ(e*from) / light
 }
 
+// clamp keeps v from 0 to most. Nothing here is NaN, which min and max care for:
+// that is one instruction each on arm64, but many on other processors.
+func clamp(v, most float32) float32 {
+	if runtime.GOARCH == "arm64" {
+		return min(max(v, 0), most)
+	}
+	if !(v > 0) {
+		return 0
+	}
+	if v > most {
+		return most
+	}
+	return v
+}
+
 // Look reads a table at i, from 0 to TableSize-1.
 func Look(t *[TableSize]float32, i float32) float32 {
-	i = min(max(i, 0), TableSize-1)
-	k := int(i)
-	a := t[k]
-	return a + (t[min(k+1, TableSize-1)]-a)*(i-float32(k))
+	i = clamp(i, TableSize-1)
+	k := int(int32(i))
+	a := t[k&(TableSize-1)]
+	return a + (t[min(k+1, TableSize-1)&(TableSize-1)]-a)*(i-float32(int32(k)))
 }
 
 // Show returns what the screen gets for the coded values r, g and b, which
 // are from 0 to TableSize-1.
 func (t *Tables) Show(r, g, b float32) (uint8, uint8, uint8) {
-	gain := Look(&t.Gain, max(r, g, b))
-	r, g, b = Look(&t.Light, r)*gain, Look(&t.Light, g)*gain, Look(&t.Light, b)*gain
-	out := func(m *[3]float32) uint8 {
-		v := min(max(m[0]*r+m[1]*g+m[2]*b, 0), 1)
-		return uint8(Look(&t.Shown, float32(math.Sqrt(float64(v)))*(TableSize-1)) + 0.5)
+	var most float32
+	if runtime.GOARCH == "arm64" { // see clamp
+		most = max(r, g, b)
+	} else {
+		most = r
+		if g > most {
+			most = g
+		}
+		if b > most {
+			most = b
+		}
 	}
-	return out(&t.Gamut[0]), out(&t.Gamut[1]), out(&t.Gamut[2])
+	gain := Look(&t.Gain, most)
+	r, g, b = Look(&t.Light, r)*gain, Look(&t.Light, g)*gain, Look(&t.Light, b)*gain
+	return t.out(0, r, g, b), t.out(1, r, g, b), t.out(2, r, g, b)
+}
+
+func (t *Tables) out(i int, r, g, b float32) uint8 {
+	m := &t.Gamut[i]
+	v := clamp(m[0]*r+m[1]*g+m[2]*b, 1)
+	return uint8(int32(Look(&t.Shown, float32(math.Sqrt(float64(v)))*(TableSize-1)) + 0.5))
 }

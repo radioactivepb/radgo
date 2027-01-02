@@ -318,7 +318,8 @@ func (c *compiler) row(e ast.Expr) (int, bool) {
 	}
 	switch i := x.Index.(type) {
 	case *ast.BasicLit:
-		return 0, i.Value == "0"
+		k, err := strconv.Atoi(i.Value)
+		return k, err == nil
 	case *ast.Ident:
 		return 1, i.Name == "step"
 	case *ast.BinaryExpr:
@@ -480,13 +481,6 @@ type transform struct {
 }
 
 var transforms = []transform{
-	{"vp9DCT4", "../../vp9/itx_gen.go", "idct4", 4},
-	{"vp9DCT8", "../../vp9/itx_gen.go", "idct8", 8},
-	{"vp9DCT16", "../../vp9/itx_gen.go", "idct16", 16},
-	{"vp9DCT32", "../../vp9/itx_gen.go", "idct32", 32},
-	{"vp9ADST4", "../../vp9/transform.go", "iadst4", 4},
-	{"vp9ADST8", "../../vp9/itx_gen.go", "iadst8", 8},
-	{"vp9ADST16", "../../vp9/itx_gen.go", "iadst16", 16},
 	{"mpeg2Rows", "../mpegdct/mpegdct.go", "idctRow", 8},
 	{"mpeg2Columns", "../mpegdct/mpegdct.go", "idctColumn", 8},
 	{"theoraRows", "../../theora/transform.go", "idctRow", 8},
@@ -520,7 +514,7 @@ func (c *compiler) source(path, name string) (list []ast.Stmt) {
 			}
 		}
 	}
-	if list == nil {
+	if list == nil && name != "" {
 		panic("no function " + name)
 	}
 	return list

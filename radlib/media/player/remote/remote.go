@@ -11,7 +11,8 @@
 //
 // A file is read in parts, as it is played, and can seek if the server gives
 // parts (most do); otherwise it is read once from its start to its end. A live
-// stream can't seek.
+// MPEG-DASH stream can go back as far as its server lets it, see the Player's
+// Window; one of HTTP Live Streaming can't seek.
 //
 // The picture of an MPEG-DASH stream changes its quality with the speed of the
 // connection, and where a manifest offers several codecs, one is taken that this

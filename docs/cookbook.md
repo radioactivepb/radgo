@@ -5,7 +5,7 @@ this page is checked by `go test ./internal/docscheck`. Examples that open a
 window are compiled by tests but need a display to run.
 
 One line per package: [RadLib](../radlib/docs/PACKAGES.md), [RadUI](../radui/docs/PACKAGES.md).
-Building an app: [apps.md](apps.md). Missing a piece: [library-first.md](library-first.md).
+New to RadUI: take [the tour](tour/README.md). Building an app: [apps.md](apps.md). Missing a piece: [library-first.md](library-first.md).
 
 ## Windows and screens
 

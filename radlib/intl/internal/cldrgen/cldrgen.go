@@ -5,7 +5,6 @@ package cldrgen
 
 import (
 	"bytes"
-	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -13,6 +12,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"git.radon.win/radon/radgo/radlib/intl/internal/cldrdata"
 )
 
 // LoadJSON reads and decodes a JSON file.
@@ -88,7 +89,6 @@ func Write(path string, data map[string]map[string]string, parent func(string) s
 	}
 	sort.Strings(locs)
 	var buf bytes.Buffer
-	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 	n := 0
 	for _, l := range locs {
 		keys := make([]string, 0, len(data[l]))
@@ -104,18 +104,21 @@ func Write(path string, data map[string]map[string]string, parent func(string) s
 					continue
 				}
 			}
-			fmt.Fprintf(zw, "%s\t%s\t%s\n", l, k, escape(v))
+			fmt.Fprintf(&buf, "%s\t%s\t%s\n", l, k, escape(v))
 			n++
 			wrote = true
 		}
 		if !wrote {
 			// Keep an entry so the locale counts as available.
-			fmt.Fprintf(zw, "%s\t\t\n", l)
+			fmt.Fprintf(&buf, "%s\t\t\n", l)
 		}
 	}
-	zw.Close()
-	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+	gz, err := cldrdata.Pack(buf.String())
+	if err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("%s: %d locales, %d values, %d bytes", path, len(locs), n, buf.Len())
+	if err := os.WriteFile(path, gz, 0o644); err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("%s: %d locales, %d values, %d bytes", path, len(locs), n, len(gz))
 }

@@ -1,5 +1,7 @@
 package vp9
 
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+
 // edge holds the samples around a block to predict: index edgeAt is that of
 // the specification's index 0, and -1 is used too.
 type edge [edgeAt + 64 + 2]uint16
@@ -53,21 +55,11 @@ func (b *builder) predictIntra(plane, x, y, tx int, haveLeft, haveAbove, notOnRi
 			copy(dst[i*stride:][:n], a)
 		}
 	case hPred:
-		for i, v := range l {
-			fill(dst[i*stride:][:n], v)
-		}
+		codec.SpreadLeft(dst, stride, l, n, n)
 	case dcPred:
 		b.predictDC(dst, stride, n, a, l, haveAbove, haveLeft)
 	case tmPred:
-		hi := int32(1)<<b.bitDepth - 1
-		corner := int32(above[edgeAt-1])
-		for i, v := range l {
-			d := dst[i*stride:][:n]
-			diff := int32(v) - corner
-			for j, v := range a[:n] {
-				d[j] = uint16(max(0, min(hi, int32(v)+diff)))
-			}
-		}
+		codec.TrueMotion(dst, stride, a, l, above[edgeAt-1], n, n, 1<<b.bitDepth-1)
 	default:
 		predictDirection(dst, stride, n, above, left, mode)
 	}
@@ -97,9 +89,7 @@ func (b *builder) predictDC(dst []uint16, stride, n int, a, l []uint16, haveAbov
 	if count > 0 {
 		v = (sum + count>>1) / count
 	}
-	for i := range n {
-		fill(dst[i*stride:][:n], uint16(v))
-	}
+	codec.Fill(dst, stride, n, n, uint16(v))
 }
 
 func avg2(a, b uint16) uint16    { return uint16((uint32(a) + uint32(b) + 1) >> 1) }

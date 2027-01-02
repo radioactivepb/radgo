@@ -204,8 +204,6 @@ var keypadMain = func() map[Code]Code {
 // keypad that navigates: KeyHome for KeyKPHome, KeyLeft for KeyKPLeft. Any
 // other key is returned as it is, also KeyKPBegin, which has none, and keys
 // that type. It is for shortcuts, which are to work with either.
-//
-// Experimental: new in 1.0.
 func (c Code) Main() Code {
 	if main, ok := keypadMain[c]; ok {
 		return main

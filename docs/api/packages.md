@@ -132,13 +132,14 @@ One line for each public package: what it does, and where it exists when that is
 - `radlib/image/ico`: Package ico decodes and encodes Windows icon (ICO) and cursor (CUR) files: the directory, entries stored as BMP (DIB with AND mask) or PNG, cursor hot spots, and the choice of entry for a size and device pixel ratio.
 - `radlib/image/imghash` (experimental): Package imghash computes small fingerprints of images: perceptual hashes for finding near-duplicates, BlurHash strings for compact placeholders, and dominant colours for palettes and accent colours.
 - `radlib/image/iptc`: Package iptc reads and writes IPTC-IIM metadata, the record format news agencies defined and Photoshop embeds in JPEG and TIFF files: titles, captions, keywords, bylines, copyright notices and locations.
-- `radlib/image/jbig2` (experimental): Package jbig2 decodes JBIG2 (ITU-T T.88, ISO/IEC 14492), the coding of black and white pictures that scanners and archives use for the pages of a PDF.
+- `radlib/image/jbig2`: Package jbig2 decodes JBIG2 (ITU-T T.88, ISO/IEC 14492), the coding of black and white pictures that scanners and archives use for the pages of a PDF.
 - `radlib/image/jpegmeta`: Package jpegmeta reads the metadata of a JPEG file that the standard library's image/jpeg does not expose: the frame type (baseline, progressive, arithmetic), the embedded ICC profile (reassembled from its APP2 chunks), EXIF and XMP (APP1), the EXIF orientation, JFIF density and the Adobe APP14 color transform.
 - `radlib/image/jpx` (experimental): Package jpx decodes JPEG 2000 pictures (ITU-T T.800, ISO/IEC 15444-1): JP2 files and bare codestreams, as archives, maps, medical pictures and the JPXDecode images of PDF files have them.
+- `radlib/image/jxl` (experimental): Package jxl decodes JPEG XL images (ISO/IEC 18181): still pictures and animations, lossy and lossless, with up to 16 bits for each color, and the original JPEG file of a picture that was packed from one.
 - `radlib/image/meta`: Package meta finds the metadata in image files and reads it as one summary: title, description, keywords, creators, copyright, rating, capture time, GPS position, camera and exposure, merged from EXIF, XMP and IPTC the way the Metadata Working Group recommends.
 - `radlib/image/qr`: Package qr encodes and decodes QR codes (ISO/IEC 18004, Model 2, versions 1 to 40).
 - `radlib/image/sixel`: Package sixel decodes DEC sixel graphics, the bitmap format terminals such as xterm, foot, WezTerm and the VT340 accept inside a DCS string.
-- `radlib/image/svg` (experimental): Package svg parses SVG images and renders them with image/gfx.
+- `radlib/image/svg`: Package svg parses SVG images and renders them with image/gfx.
 - `radlib/image/tiff`: Package tiff reads and writes TIFF images (TIFF 6.0 baseline plus the common extensions): every page of a file, strips and tiles, the usual compressions, and samples of 1, 2, 4, 8 and 16 bits.
 - `radlib/image/vectorize` (experimental): Package vectorize turns black-and-white line drawings into geometry: straight lines, circular arcs, full circles and filled dots, each one a single shape rather than a staircase of short segments.
 - `radlib/image/webp`: Package webp decodes WebP images: lossy (VP8), lossless (VP8L), alpha (ALPH), animation (ANIM/ANMF) and the ICC, EXIF and XMP metadata chunks.
@@ -189,7 +190,7 @@ One line for each public package: what it does, and where it exists when that is
 - `radlib/media/player` (experimental): Package player plays video and sound files: it reads the container, decodes picture and sound, plays the sound and says which picture belongs to it.
 - `radlib/media/player/remote` (experimental): Package remote opens a video or sound on a web server for media/player: a file, or a stream of the HTTP Live Streaming (.m3u8) or MPEG-DASH (.mpd) kind.
 - `radlib/media/speex` (experimental): Package speex decodes Speex speech: .spx files (Speex in Ogg) and Speex tracks of containers such as FLV, narrowband (8 kHz), wideband (16 kHz) and ultra-wideband (32 kHz), with constant or variable bit rate, mono or intensity stereo.
-- `radlib/media/subtitle` (experimental): Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as tracks of video files, and the captions and teletext of television.
+- `radlib/media/subtitle` (experimental): Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt), Advanced SubStation (.ass, .ssa) and TTML (.ttml, .dfxp), as files and as tracks of video files, and the captions and teletext of television.
 - `radlib/media/tags` (experimental): Package tags reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art.
 - `radlib/media/vorbis`: Package vorbis decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files.
 - `radlib/media/wav`: Package wav reads and writes WAVE audio files (.wav).
@@ -261,7 +262,7 @@ One line for each public package: what it does, and where it exists when that is
 - `radlib/sys/elevate` (experimental): Package elevate runs a helper program with administrator rights through the platform's own prompt, and talks to it over a private channel: polkit's pkexec on Linux, User Account Control on Windows, Authorization Services on macOS.
 - `radlib/sys/ffi` (experimental): Package ffi calls C functions in system libraries from pure Go, without cgo.
 - `radlib/sys/ffi/dynlink` (experimental): Package dynlink gives a Linux program a dynamic loader so that package sys/ffi can call C, as the GPU renderer needs for libvulkan.so.1.
-- `radlib/sys/fileop` (experimental): Package fileop copies, moves and removes files and folders the way a file manager does: with progress, cancellation and a choice when the destination already exists.
+- `radlib/sys/fileop`: Package fileop copies, moves and removes files and folders the way a file manager does: with progress, cancellation and a choice when the destination already exists.
 - `radlib/sys/flock`: Package flock takes advisory locks on files, shared between processes: a shared lock for readers, an exclusive lock for one writer.
 - `radlib/sys/fswatch`: Package fswatch reports changes to files and directories.
 - `radlib/sys/hotkey` (experimental): Package hotkey registers global keyboard shortcuts: keys that reach the program even while another program has the keyboard focus, such as a push-to-talk key or a "show the quick-entry window" key.
@@ -367,6 +368,10 @@ One line for each public package: what it does, and where it exists when that is
 
 - `radui/apps/notes/brand`: Package brand draws the Notes app icon, so the program (tray, window) and the packaging tool share one picture without a binary asset.
 
+## [radui/examples](symbols/radui-examples.txt)
+
+- `radui/examples/tour/packing`: Package packing is the model of the packing list app that the RadUI tour (docs/tour in radgo) builds.
+
 ## [radui/gfx](symbols/radui-gfx.txt)
 
 - `radui/gfx`: Package gfx is radui's 2D drawing API: the CPU rasterizer from radlib-go's git.radon.win/radon/radgo/radlib/image/gfx, under the name radui has always used.
@@ -402,8 +407,8 @@ One line for each public package: what it does, and where it exists when that is
 - `radui/widget/spellcheck`: Package spellcheck marks misspelled words in a radui TextArea or RichEditor with a wavy underline and offers corrections, using radlib-go's text/spell (Hunspell dictionaries, as LibreOffice, Firefox and most Linux desktops install them).
 - `radui/widget/syntax`: Package syntax colours text in radui widgets with TextMate grammars and VS Code colour themes, using radlib-go's text/highlight: the same grammars and themes VS Code, Sublime Text and GitHub use, so any language with a grammar can be highlighted.
 - `radui/widget/terminal` (experimental): Package terminal shows a terminal screen (package text/vt) in a radui window.
-- `radui/widget/terminal/keymap` (experimental): Package keymap turns the key events of package window into those that radlib/text/vt/keys encodes for the program in a terminal.
-- `radui/widget/tray` (experimental): Package tray is opt-in glue between a radui app and radlib's system tray (sys/tray), desktop notifications (sys/notify) and the app icon's badge (sys/launcher): the tray's menu is made of widget.MenuItem values, including items that show a widget.Action, and every callback runs on the UI goroutine, so it may touch widgets, Actions and the Root like any other event handler.
+- `radui/widget/terminal/keymap`: Package keymap turns the key events of package window into those that radlib/text/vt/keys encodes for the program in a terminal.
+- `radui/widget/tray`: Package tray is opt-in glue between a radui app and radlib's system tray (sys/tray), desktop notifications (sys/notify) and the app icon's badge (sys/launcher): the tray's menu is made of widget.MenuItem values, including items that show a widget.Action, and every callback runs on the UI goroutine, so it may touch widgets, Actions and the Root like any other event handler.
 - `radui/widget/updateprompt` (experimental): Package updateprompt is the ready-made user interface for updates found by radlib's app/update: "Version 1.4.0 is available" with the release notes and Skip, Later and Install buttons, a download with progress and Cancel, and "Restart to update" once it is installed.
 - `radui/widget/videoview` (experimental): Package videoview shows video in a radui window.
 - `radui/widget/widgettest`: Package widgettest drives a widget tree in tests, with no window and no display: build the tree, give it a size, send key, mouse, text and input-method events, run frames on a fake clock, find widgets by role and accessible name, and check their text, focus, selection and pixels, against a golden image if wanted.

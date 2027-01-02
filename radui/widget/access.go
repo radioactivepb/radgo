@@ -299,9 +299,7 @@ func (r *Root) describeAccess(w Widget, wr, clip gfx.Rect, id uint64) (*a11y.Nod
 		if n.Description == "" && b.Tooltip != "" && b.Tooltip != n.Name {
 			n.Description = b.Tooltip
 		}
-		if n.Description == "" && b.formDesc != "" && n.Role != a11y.RoleNone {
-			n.Description = b.formDesc
-		}
+		b.formDescribe(n)
 	}
 	// A field's validation message goes ahead of its description, after
 	// the label and tooltip have had their say, and a field showing an
@@ -527,6 +525,18 @@ func formName(n *a11y.Node, label string) {
 		if n.Name == "" {
 			n.Name = label
 		}
+	}
+}
+
+// formDescribe describes n by the text that a form shows with b: a Help
+// goes ahead of a description it has, such as a field's placeholder.
+func (b *Base) formDescribe(n *a11y.Node) {
+	switch {
+	case b.formDesc == "" || n.Role == a11y.RoleNone:
+	case n.Description == "":
+		n.Description = b.formDesc
+	case b.formHelp && n.Description != b.formDesc:
+		n.Description = joinTexts(b.formDesc, n.Description)
 	}
 }
 
@@ -991,6 +1001,7 @@ func (f *TextField) Access(c *AccessContext) {
 		if c.Node.Description == "" && sb.Tooltip != "" && sb.Tooltip != c.Node.Name {
 			c.Node.Description = sb.Tooltip
 		}
+		sb.formDescribe(c.Node)
 		c.Node.States |= sb.accStates()
 	}
 	// The buttons shown inside the box are child buttons, so a screen

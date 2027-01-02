@@ -1,6 +1,7 @@
 package dash
 
 import (
+	"cmp"
 	"encoding/xml"
 	"fmt"
 	"math"
@@ -47,8 +48,12 @@ type xmlMPD struct {
 }
 
 type xmlBase struct {
-	URL    string `xml:",chardata"`
-	Offset string `xml:"availabilityTimeOffset,attr"`
+	URL string `xml:",chardata"`
+	// The same name stands for the same servers. DVB gives the order in
+	// which to try: the lowest first.
+	Name     string `xml:"serviceLocation,attr"`
+	Priority string `xml:"priority,attr"`
+	Offset   string `xml:"availabilityTimeOffset,attr"`
 }
 
 type xmlDescriptor struct {
@@ -236,14 +241,14 @@ func parseManifest(data []byte, base *url.URL) (*manifest, error) {
 		}
 	}
 	m.whole = !m.dynamic || length >= 0 || m.update < 0
-	top, err := place{base: base}.at(x.BaseURL)
+	b := builder{protected: len(x.Protection) > 0}
+	top, err := b.place(&place{bases: []origin{{url: base}}}, x.BaseURL)
 	if err != nil {
 		return nil, err
 	}
 	if err := m.addPeriods(&x, length); err != nil {
 		return nil, err
 	}
-	b := builder{protected: len(x.Protection) > 0}
 	for _, p := range m.periods {
 		if err := b.period(p, &x.Period[p.xml], top); err != nil {
 			return nil, err
@@ -305,27 +310,79 @@ func (m *manifest) addPeriods(x *xmlMPD, length time.Duration) error {
 	return nil
 }
 
-// place is where addresses begin, and how much earlier than they are complete
-// segments can be had there.
-type place struct {
-	base  *url.URL
+// place is where addresses begin: on one server, or on several that have the
+// same files.
+type place struct{ bases []origin }
+
+// origin is a server, and how much earlier than they are complete segments can
+// be had there.
+type origin struct {
+	url   *url.URL
+	name  string // what files of one server have in common
 	early time.Duration
 }
 
-// at goes on from p as BaseURL elements say. Of several the first is taken.
-func (p place) at(b []xmlBase) (place, error) {
-	if len(b) == 0 {
+// maxServers is how many servers are kept of those that a manifest names.
+const maxServers = 8
+
+// place goes on from p as BaseURL elements say. Several are all kept, in the order
+// in which they are to be tried.
+func (b *builder) place(p *place, x []xmlBase) (*place, error) {
+	if len(x) == 0 {
 		return p, nil
 	}
-	ref := strings.TrimSpace(b[0].URL)
-	if len(ref) > maxAddress {
-		return p, fmt.Errorf("%w: an address", ErrTooLarge)
+	if len(x) > 1 {
+		x = slices.Clone(x)
+		rank := func(x xmlBase) int {
+			n, err := strconv.Atoi(x.Priority)
+			if err != nil {
+				return 1
+			}
+			return n
+		}
+		slices.SortStableFunc(x, func(x, y xmlBase) int { return cmp.Compare(rank(x), rank(y)) })
 	}
-	u, err := p.base.Parse(ref)
-	if err != nil {
-		return p, fmt.Errorf("%w: an address that cannot be read", ErrFormat)
+	out := &place{}
+	var bad error
+	for _, e := range x {
+		ref := strings.TrimSpace(e.URL)
+		if len(ref) > maxAddress || len(e.Name) > maxAttribute {
+			return nil, fmt.Errorf("%w: an address", ErrTooLarge)
+		}
+		for _, o := range p.bases {
+			if len(out.bases) >= maxServers {
+				break
+			}
+			u, err := o.url.Parse(ref)
+			if err != nil {
+				bad = fmt.Errorf("%w: an address that cannot be read", ErrFormat)
+				break
+			}
+			if slices.ContainsFunc(out.bases, func(q origin) bool { return *q.url == *u }) {
+				continue
+			}
+			// One that isn't on the web counts only if there is no other:
+			// then it is an error, unless what follows is absolute.
+			if u.Scheme != "http" && u.Scheme != "https" && len(x) > 1 {
+				continue
+			}
+			name := first(e.Name, o.name)
+			if e.Name == "" && len(x) > 1 {
+				name = u.String()
+			}
+			if err := b.keep(u.String()); err != nil {
+				return nil, err
+			}
+			out.bases = append(out.bases, origin{u, name, o.early + early(e.Offset, "")})
+		}
 	}
-	return place{u, p.early + early(b[0].Offset, "")}, nil
+	if len(out.bases) == 0 {
+		if bad == nil {
+			bad = fmt.Errorf("%w: no web address among those of the segments", ErrFormat)
+		}
+		return nil, bad
+	}
+	return out, nil
 }
 
 // early reads an availabilityTimeOffset. That of segments that come in parts
@@ -358,18 +415,21 @@ type builder struct {
 	protected  bool
 }
 
-func (b *builder) period(p *period, x *xmlPeriod, at place) error {
-	at, err := at.at(x.BaseURL)
+func (b *builder) period(p *period, x *xmlPeriod, at *place) error {
+	at, err := b.place(at, x.BaseURL)
 	if err != nil {
 		return err
 	}
 	for i := range x.Sets {
 		xs := &x.Sets[i]
+		if len(xs.Reps) == 0 {
+			continue
+		}
 		s := &set{id: xs.ID, primary: len(xs.Role) == 0}
 		if err := xs.check(xs.ID, xs.ContentType, xs.Language, strings.Join(xs.Label[:min(len(xs.Label), 1)], "")); err != nil {
 			return err
 		}
-		at, err := at.at(xs.BaseURL)
+		at, err := b.place(at, xs.BaseURL)
 		if err != nil {
 			return err
 		}
@@ -427,7 +487,7 @@ func (b *builder) period(p *period, x *xmlPeriod, at place) error {
 			if r.Kind != s.kind || r.Kind == media.KindUnknown {
 				continue
 			}
-			at, err := at.at(xr.BaseURL)
+			at, err := b.place(at, xr.BaseURL)
 			if err != nil {
 				return err
 			}

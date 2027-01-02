@@ -136,7 +136,7 @@ func (p *Picker) openTone() {
 		}
 	}
 	c := newChooser(items, len(items), p.tileSize(), p.str.SkinTone,
-		func(k int) string { return toneName(p.ann, &p.str, tones[k]) },
+		func(k int) string { return toneName(p.names(), &p.str, tones[k]) },
 		func(k int) {
 			p.closeSub()
 			p.userTone(tones[k])

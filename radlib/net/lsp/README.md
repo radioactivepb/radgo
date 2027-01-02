@@ -57,7 +57,7 @@ Not supported: diagnostics of the whole workspace (workspace/diagnostic), resolv
 
 ### Status
 
-Experimental: checked against an in\-process fake server only; gopls and clangd interop tests run where they are installed.
+Experimental: its API was read for the compatibility promise in 1.5, and what had to change has changed. It stays Experimental until programs have used that form for a release. Tested against a fake server in the process, and on Linux with gopls 0.25 and clangd 18, which the tests use where they are installed.
 
 ## Index
 
@@ -87,6 +87,9 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
 - [type CodeAction](<#CodeAction>)
   - [func (a CodeAction) MarshalJSON() ([]byte, error)](<#CodeAction.MarshalJSON>)
   - [func (a \*CodeAction) UnmarshalJSON(b []byte) error](<#CodeAction.UnmarshalJSON>)
+- [type CodeActionContext](<#CodeActionContext>)
+- [type CodeActionTriggerKind](<#CodeActionTriggerKind>)
+- [type CodeDescription](<#CodeDescription>)
 - [type CodeLens](<#CodeLens>)
   - [func (l CodeLens) MarshalJSON() ([]byte, error)](<#CodeLens.MarshalJSON>)
   - [func (l \*CodeLens) UnmarshalJSON(b []byte) error](<#CodeLens.UnmarshalJSON>)
@@ -97,6 +100,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (it \*CompletionItem) Snippet(vars func(name string) (value string, ok bool)) (Snippet, error)](<#CompletionItem.Snippet>)
   - [func (it \*CompletionItem) Text() string](<#CompletionItem.Text>)
   - [func (it \*CompletionItem) UnmarshalJSON(b []byte) error](<#CompletionItem.UnmarshalJSON>)
+- [type CompletionItemKind](<#CompletionItemKind>)
 - [type CompletionList](<#CompletionList>)
 - [type CompletionTriggerKind](<#CompletionTriggerKind>)
 - [type Diagnostic](<#Diagnostic>)
@@ -107,7 +111,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (d \*Document) Apply(from int32, edits []TextEdit) error](<#Document.Apply>)
   - [func (d \*Document) CanApply(from int32, edits []TextEdit) error](<#Document.CanApply>)
   - [func (d \*Document) Close() error](<#Document.Close>)
-  - [func (d \*Document) CodeActions(start, end int, diags []Diagnostic, only []string) \*Pending[[]CodeAction]](<#Document.CodeActions>)
+  - [func (d \*Document) CodeActions(start, end int, cc CodeActionContext) \*Pending[[]CodeAction]](<#Document.CodeActions>)
   - [func (d \*Document) CodeLenses() \*Pending[[]CodeLens]](<#Document.CodeLenses>)
   - [func (d \*Document) Completion(off int, cc CompletionContext) \*Pending[\*CompletionList]](<#Document.Completion>)
   - [func (d \*Document) Declaration(off int) \*Pending[[]Location]](<#Document.Declaration>)
@@ -153,6 +157,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (h \*InlayHint) UnmarshalJSON(b []byte) error](<#InlayHint.UnmarshalJSON>)
 - [type InlayHintKind](<#InlayHintKind>)
 - [type InlayHintPart](<#InlayHintPart>)
+- [type InsertTextFormat](<#InsertTextFormat>)
 - [type Location](<#Location>)
 - [type MarkupContent](<#MarkupContent>)
   - [func (m \*MarkupContent) UnmarshalJSON(b []byte) error](<#MarkupContent.UnmarshalJSON>)
@@ -562,6 +567,54 @@ func (a *CodeAction) UnmarshalJSON(b []byte) error
 
 UnmarshalJSON accepts a CodeAction or a bare Command. An action whose edit creates, renames or deletes files comes with Disabled set.
 
+<a name="CodeActionContext"></a>
+## type CodeActionContext
+
+CodeActionContext says what code actions are wanted for.
+
+```go
+type CodeActionContext struct {
+    // Diagnostics are those of the range, as OnDiagnostics gave them.
+    Diagnostics []Diagnostic
+    // Only, if not empty, limits the kinds, such as to "quickfix".
+    Only []string
+    // TriggerKind says why they are asked for. Zero means
+    // CodeActionInvoked.
+    TriggerKind CodeActionTriggerKind
+}
+```
+
+<a name="CodeActionTriggerKind"></a>
+## type CodeActionTriggerKind
+
+CodeActionTriggerKind says why code actions were asked for.
+
+```go
+type CodeActionTriggerKind int
+```
+
+<a name="CodeActionInvoked"></a>Code action trigger kinds.
+
+```go
+const (
+    CodeActionInvoked   CodeActionTriggerKind = 1 // the user asked
+    CodeActionAutomatic CodeActionTriggerKind = 2 // the program asked, as to show a mark where there are any
+)
+```
+
+<a name="CodeDescription"></a>
+## type CodeDescription
+
+CodeDescription points to what explains a diagnostic's code.
+
+```go
+type CodeDescription struct {
+    // Href is the address of a page. It comes from the server: check its
+    // scheme before opening it.
+    Href string `json:"href"`
+}
+```
+
 <a name="CodeLens"></a>
 ## type CodeLens
 
@@ -642,19 +695,19 @@ type CompletionItem struct {
     Label string `json:"label"`
     // LabelDetail and LabelDescription are labelDetails' detail (shown
     // right after the label, such as a signature) and description.
-    LabelDetail, LabelDescription string `json:"-"`
-    Kind                          int    `json:"kind,omitempty"`
-    Detail                        string `json:"detail,omitempty"`
+    LabelDetail, LabelDescription string             `json:"-"`
+    Kind                          CompletionItemKind `json:"kind,omitempty"`
+    Detail                        string             `json:"detail,omitempty"`
     Documentation                 *MarkupContent
     Deprecated                    bool
     Preselect                     bool   `json:"preselect,omitempty"`
     SortText                      string `json:"sortText,omitempty"`
     FilterText                    string `json:"filterText,omitempty"`
     InsertText                    string `json:"insertText,omitempty"`
-    // InsertTextFormat is 2 for a snippet, which servers send when
+    // InsertTextFormat is InsertSnippet for a snippet, which servers send when
     // Options.Snippets asks for them (and some always): Text removes the
     // placeholders, Snippet keeps them as tab stops.
-    InsertTextFormat int `json:"insertTextFormat,omitempty"`
+    InsertTextFormat InsertTextFormat `json:"insertTextFormat,omitempty"`
     // TextEdit replaces a range with its NewText; the client takes the
     // insert range of an InsertReplaceEdit.
     TextEdit            *TextEdit
@@ -708,6 +761,47 @@ func (it *CompletionItem) UnmarshalJSON(b []byte) error
 
 UnmarshalJSON decodes an item and keeps its JSON for resolving it.
 
+<a name="CompletionItemKind"></a>
+## type CompletionItemKind
+
+CompletionItemKind says what a completion is, for an icon beside it. Zero means the server gave none.
+
+```go
+type CompletionItemKind int
+```
+
+<a name="CompletionText"></a>Completion item kinds.
+
+```go
+const (
+    CompletionText          CompletionItemKind = 1
+    CompletionMethod        CompletionItemKind = 2
+    CompletionFunction      CompletionItemKind = 3
+    CompletionConstructor   CompletionItemKind = 4
+    CompletionField         CompletionItemKind = 5
+    CompletionVariable      CompletionItemKind = 6
+    CompletionClass         CompletionItemKind = 7
+    CompletionInterface     CompletionItemKind = 8
+    CompletionModule        CompletionItemKind = 9
+    CompletionProperty      CompletionItemKind = 10
+    CompletionUnit          CompletionItemKind = 11
+    CompletionValue         CompletionItemKind = 12
+    CompletionEnum          CompletionItemKind = 13
+    CompletionKeyword       CompletionItemKind = 14
+    CompletionSnippet       CompletionItemKind = 15
+    CompletionColor         CompletionItemKind = 16
+    CompletionFile          CompletionItemKind = 17
+    CompletionReference     CompletionItemKind = 18
+    CompletionFolder        CompletionItemKind = 19
+    CompletionEnumMember    CompletionItemKind = 20
+    CompletionConstant      CompletionItemKind = 21
+    CompletionStruct        CompletionItemKind = 22
+    CompletionEvent         CompletionItemKind = 23
+    CompletionOperator      CompletionItemKind = 24
+    CompletionTypeParameter CompletionItemKind = 25
+)
+```
+
 <a name="CompletionList"></a>
 ## type CompletionList
 
@@ -752,14 +846,13 @@ type Diagnostic struct {
     Severity DiagnosticSeverity `json:"severity,omitempty"`
     // Code is the diagnostic's code as JSON text (a number or a
     // string), or empty.
-    Code     json.RawMessage `json:"code,omitempty"`
-    Source   string          `json:"source,omitempty"`
-    Message  string          `json:"message"`
-    Tags     []DiagnosticTag `json:"tags,omitempty"`
-    Data     json.RawMessage `json:"data,omitempty"`
-    CodeDesc *struct {
-        Href string `json:"href"`
-    }   `json:"codeDescription,omitempty"`
+    Code    json.RawMessage `json:"code,omitempty"`
+    Source  string          `json:"source,omitempty"`
+    Message string          `json:"message"`
+    Tags    []DiagnosticTag `json:"tags,omitempty"`
+    Data    json.RawMessage `json:"data,omitempty"`
+    // CodeDescription, if not nil, says where Code is explained.
+    CodeDescription *CodeDescription `json:"codeDescription,omitempty"`
     // Span is Range as byte offsets in the text of the version the
     // diagnostics were given for; zero for documents not open.
     Span Span `json:"-"`
@@ -871,10 +964,10 @@ Close stops following the buffer and sends didClose. Requests made before it sti
 ### func (\*Document) CodeActions
 
 ```go
-func (d *Document) CodeActions(start, end int, diags []Diagnostic, only []string) *Pending[[]CodeAction]
+func (d *Document) CodeActions(start, end int, cc CodeActionContext) *Pending[[]CodeAction]
 ```
 
-CodeActions asks for the fixes and refactorings for the text from byte offset start to end (textDocument/codeAction). diags are the diagnostics there, as OnDiagnostics gave them; only, if not empty, limits the kinds (such as "quickfix"). Edits in the answer for this document without a version refer to the text of the Pending's Version.
+CodeActions asks for the fixes and refactorings for the text from byte offset start to end (textDocument/codeAction). Edits in the answer for this document without a version refer to the text of the Pending's Version.
 
 <a name="Document.CodeLenses"></a>
 ### func (\*Document) CodeLenses
@@ -1447,6 +1540,24 @@ type InlayHintPart struct {
 }
 ```
 
+<a name="InsertTextFormat"></a>
+## type InsertTextFormat
+
+InsertTextFormat says how the text of a completion is written. Zero means the server gave none: plain text.
+
+```go
+type InsertTextFormat int
+```
+
+<a name="InsertPlainText"></a>Insert text formats.
+
+```go
+const (
+    InsertPlainText InsertTextFormat = 1
+    InsertSnippet   InsertTextFormat = 2 // with tab stops and placeholders: see ParseSnippet
+)
+```
+
 <a name="Location"></a>
 ## type Location
 
@@ -1541,7 +1652,7 @@ type Options struct {
     Locale string
 
     // Snippets tells the server that completion may answer with snippets
-    // (CompletionItem.InsertTextFormat 2), for a program that handles them
+    // (InsertSnippet), for a program that handles them
     // with CompletionItem.Snippet or ParseSnippet. CompletionItem.Text
     // removes the placeholders.
     //
@@ -2050,7 +2161,7 @@ type Snippet struct {
 func ParseSnippet(s string, vars func(name string) (value string, ok bool)) (Snippet, error)
 ```
 
-ParseSnippet parses the snippet syntax of LSP, as completion items with InsertTextFormat 2 have it: tab stops (\$1, \$\{1\}), placeholders (\$\{1:name\}, which may hold more), choices (\$\{1|a,b|\}), variables (\$TM\_FILENAME, \$\{name:default\}) and the escapes \\\$, \\\} and \\\\ (in choices also \\, and \\|).
+ParseSnippet parses the snippet syntax of LSP, as completion items with format InsertSnippet have it: tab stops (\$1, \$\{1\}), placeholders (\$\{1:name\}, which may hold more), choices (\$\{1|a,b|\}), variables (\$TM\_FILENAME, \$\{name:default\}) and the escapes \\\$, \\\} and \\\\ (in choices also \\, and \\|).
 
 vars gives a variable's value. ok false means it does not know the name: the variable's default is used, and without one the name itself, as a tab stop. A known variable with an empty value gives its default, or nothing. With vars nil every variable is known and empty. Variable and placeholder transforms (\$\{name/regex/format/\}) are not applied: the value or default stands as it is.
 

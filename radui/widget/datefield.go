@@ -26,8 +26,8 @@ import (
 // The typed date counts when the user presses Enter or leaves the
 // field. Text that is not a date, or a day the calendar does not
 // allow (Calendar: Min, Max, DayDisabled), shows a message under the
-// field, and Selected is then the zero time. ValidateAll checks it as
-// it does a TextField.
+// field, and Selected is then the zero time, as it is for a day that
+// Validate refuses. ValidateAll checks it as it does a TextField.
 //
 // Down or Alt+Down opens the calendar. Make one with NewDateField; the
 // zero DateField is not usable.
@@ -35,9 +35,11 @@ import (
 // Experimental: new in 1.5, may change in a minor release.
 type DateField struct {
 	Base
-	// OnChange is called when the user changes the date: by typing one
-	// (the zero time for none, or for text that is not one) or by
-	// picking it in the calendar. SetSelected does not call it.
+	// OnChange is called when the user changes the date, by typing one
+	// or by picking it in the calendar. The day is the zero time when
+	// there is none: the field is empty, its text is not a date, or the
+	// calendar or Validate refuses the day. SetSelected does not call
+	// it.
 	OnChange func(day time.Time)
 	// Validate, if set, checks the day on top of the calendar's limits,
 	// as TextField.Validate checks text: the zero time is an empty
@@ -309,9 +311,9 @@ func (d *DateField) formatter() *datetime.Formatter {
 		return d.fmtr
 	}
 	o := datetime.Options{Year: "numeric", Month: "2-digit", Day: "2-digit", TimeZone: "UTC"}
-	f, err := datetime.New(tag, o)
+	f, err := plainDate(tag, o)
 	if err != nil {
-		f, _ = datetime.New("en", o)
+		f, _ = plainDate("en", o)
 	}
 	d.fmtr, d.fmtTag = f, tag
 	d.order, d.words = "", nil

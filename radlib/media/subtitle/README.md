@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/media/subtitle"
 ```
 
-Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as tracks of video files, and the captions and teletext of television. It draws nothing: a program shows the cues that are due over its picture.
+Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt), Advanced SubStation (.ass, .ssa) and TTML (.ttml, .dfxp), as files and as tracks of video files, and the captions and teletext of television. It draws nothing: a program shows the cues that are due over its picture.
 
 Parse reads a subtitle file:
 
@@ -55,6 +55,8 @@ for _, s := range list {
 ```
 
 Of DVB subtitles (ETSI EN 300 743), those made of character codes and the alternative color tables of ultra high definition are left out.
+
+Of TTML the text profile of IMSC 1 and EBU\-TT\-D are read, which streaming services and European broadcasters use. Pictures, animations, vertical text, padding and line heights are left out, and ruby leaves only its base. Text without a region goes to the bottom, as players do and the standard doesn't. TTML is a Recommendation of the W3C, whose members license what their patents have on it free of charge.
 
 Television has two more kinds of text. Closed captions, CEA\-608 and CEA\-708, are inside the pictures of North American broadcasts and DVDs (MPEG\-2, H.264, H.265) or in caption tracks of MP4 files; a CaptionDecoder reads them. Teletext subtitles (ETSI EN 300 706), as European broadcasts have them, are tracks of transport streams; a TeletextDecoder reads them. Both give a TextScreen each time the words on the screen change:
 
@@ -442,7 +444,7 @@ func main() {
 func NewDecoder(t media.Track) (*Decoder, error)
 ```
 
-NewDecoder returns a Decoder for a subtitle track: codec "text" (Matroska's plain text and MP4's timed text), "webvtt" or "ass". For other codecs, pictures among them, the error matches media.ErrUnsupported.
+NewDecoder returns a Decoder for a subtitle track: codec "text" (Matroska's plain text and MP4's timed text), "webvtt", "ass" or "stpp" (TTML in MP4). For other codecs, pictures among them, the error matches media.ErrUnsupported.
 
 <a name="Decoder.Decode"></a>
 ### func (\*Decoder) Decode
@@ -475,6 +477,10 @@ const (
     // them; Sidecar.Load does.
     SUP
     IDX
+    // TTML is the W3C's Timed Text Markup Language, in XML.
+    //
+    // Experimental: new in 1.5.
+    TTML
 )
 ```
 
@@ -499,7 +505,7 @@ type Loaded struct {
     Language                string
     Forced, HearingImpaired bool
     Label                   string
-    Script                  *Script     // of .srt, .vtt and .ass files
+    Script                  *Script     // of files of text
     Pictures                PictureList // of .sup files and .idx pairs
 }
 ```

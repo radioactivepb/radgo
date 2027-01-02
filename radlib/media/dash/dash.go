@@ -37,8 +37,20 @@
 //
 // Not read are streams with DRM (ErrProtected), segments as transport streams,
 // periods in files of their own (XLink) and events. Low-latency streams play,
-// a few segments behind like others. Where there are several addresses for the
-// same segments, the first is used.
+// a few segments behind like others.
+//
+// Where a manifest names several servers for the same segments (BaseURL), the
+// next one is tried when one fails, and the one that failed is left alone for a
+// while. Where a period has no picture or sound in the codec of the one before,
+// another one is taken, and ReadPacket says so with a *media.FormatChange.
+//
+// Subtitles are read apart from the tracks, by Subtitles: WebVTT and TTML (text,
+// not pictures), as files and in MP4.
+//
+// # Live streams
+//
+// A live stream begins some segments behind its newest moment, at Begin. Seek
+// can go anywhere in the Window, which is what the server still has.
 //
 // # Patents
 //
@@ -56,6 +68,7 @@
 package dash
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -153,7 +166,7 @@ type Options struct {
 }
 
 // Reader plays one stream. Tracks, ReadPacket and Seek are for one goroutine at
-// a time; the other methods can be called at any time.
+// a time; the other methods, such as Interrupt, can be called at any time.
 type Reader struct {
 	opt    Options
 	web    webget.Client
@@ -164,12 +177,14 @@ type Reader struct {
 	static   bool
 	duration time.Duration
 	base     time.Duration // the stream's time that is the Reader's 0
+	begin    time.Duration // where it began to play, by the Reader's time
 	tracks   []media.Track
 	streams  []*stream
 	offered  []Representation
 
 	soundRate atomic.Int64 // bits per second of the sound
 
+	nudge chan struct{} // has a token after Interrupt
 	renew chan struct{} // has a token while the manifest is fetched again
 
 	mu      sync.Mutex
@@ -179,7 +194,8 @@ type Reader struct {
 	ahead   time.Duration // the server's clock
 	playing map[*stream]Representation
 	files   map[fileKey]*file
-	kept    int // bytes of files
+	failed  map[string]time.Time // by the names of servers
+	kept    int                  // bytes of files
 }
 
 var (
@@ -190,7 +206,7 @@ var (
 // Open reads the manifest at rawURL and the start of the stream. ctx bounds
 // the opening only; Close ends the Reader's requests.
 func Open(ctx context.Context, rawURL string, opt *Options) (*Reader, error) {
-	r := &Reader{url: rawURL, renew: make(chan struct{}, 1), playing: map[*stream]Representation{}, files: map[fileKey]*file{}}
+	r := &Reader{url: rawURL, renew: make(chan struct{}, 1), nudge: make(chan struct{}, 1), playing: map[*stream]Representation{}, files: map[fileKey]*file{}, failed: map[string]time.Time{}}
 	if opt != nil {
 		r.opt = *opt
 	}
@@ -223,8 +239,7 @@ func Open(ctx context.Context, rawURL string, opt *Options) (*Reader, error) {
 
 // get fetches a part of a file.
 func (r *Reader) get(ctx context.Context, p part, limit int64, trace func(int)) (webget.Answer, error) {
-	a, err := r.web.Get(ctx, webget.Request{URL: p.url, Off: p.off, Length: p.length, Max: limit, Trace: trace})
-	return a, wrap(err)
+	return r.ask(ctx, p, webget.Request{Max: limit, Trace: trace})
 }
 
 // wrap makes an error of webget one of this package's.
@@ -259,8 +274,11 @@ func (r *Reader) open() error {
 		if at, err = r.liveStart(m); err != nil {
 			return err
 		}
+		from, _ := r.reach(m)
+		r.base = max(from, at-maxBack)
+	} else {
+		r.base = at
 	}
-	r.base = at
 
 	p := m.periods[m.period(at)]
 	for _, k := range []media.Kind{media.KindVideo, media.KindAudio} {
@@ -283,13 +301,14 @@ func (r *Reader) open() error {
 	}
 	for i, s := range r.streams {
 		if m.dynamic && i == 0 {
-			// Time counts from where the first segment begins, and the
-			// sound starts there.
+			// The sound starts where the first segment of the picture
+			// begins.
 			c, err := s.take()
 			if err != nil {
 				return noEOF(err)
 			}
-			r.base = c.start
+			r.base = min(r.base, c.start)
+			r.begin = c.start - r.base
 			for _, o := range r.streams[1:] {
 				o.at = c.start
 				o.fetch()
@@ -348,8 +367,8 @@ func (m *manifest) offered() []Representation {
 	return out
 }
 
-// Tracks returns the stream's tracks: the picture and the sound. Do not change
-// the slice.
+// Tracks returns the stream's tracks: the picture and the sound, in the formats
+// that they have now; see ReadPacket. Do not change the slice.
 func (r *Reader) Tracks() []media.Track { return r.tracks }
 
 // Representations returns the pictures, sounds and subtitles that the manifest
@@ -373,8 +392,29 @@ func (r *Reader) Playing() []Representation {
 // measured of late, or 0 if it has not been yet.
 func (r *Reader) Speed() int64 { return r.meter.speed() }
 
+// maxBack is how far before the place where a live stream begins to play its
+// time can count from: some say that they have gone on since 1970.
+const maxBack = 24 * time.Hour
+
+// Window returns from when to when Seek can go, by the time that packets have.
+// That of a live stream moves on, and ends Options.LiveDelay before its newest
+// moment, where it was opened too; that of another one is its Duration.
+func (r *Reader) Window() (from, to time.Duration) {
+	if r.static {
+		return 0, r.duration
+	}
+	from, to = r.reach(r.current())
+	from = max(from-r.base, 0)
+	return from, max(to-r.base, from)
+}
+
+// Begin returns the time at which the stream began to play: 0, but for a live
+// one. Its time counts from the oldest moment that the server had when it was
+// opened, or from a day before if it had more.
+func (r *Reader) Begin() time.Duration { return r.begin }
+
 // Live reports whether the stream was a live one when it was opened: it has no
-// Duration and cannot Seek.
+// Duration.
 func (r *Reader) Live() bool { return !r.static }
 
 // Duration returns how long the stream plays by its manifest, or 0 for a live
@@ -384,6 +424,9 @@ func (r *Reader) Duration() time.Duration { return r.duration }
 // ReadPacket returns the packet with the earliest time among what comes next
 // of the picture and of the sound, or io.EOF. In a live stream it waits for the
 // server to have more. Its Data stays good.
+//
+// Where a period has no picture or sound in the format of the one before, as
+// with advertisements, the error is a *media.FormatChange, which isn't final.
 func (r *Reader) ReadPacket() (media.Packet, error) {
 	if r.life.Err() != nil {
 		return media.Packet{}, fmt.Errorf("dash: the Reader is closed: %w", r.life.Err())
@@ -403,6 +446,19 @@ func (r *Reader) ReadPacket() (media.Packet, error) {
 	if next == nil {
 		return media.Packet{}, io.EOF
 	}
+	for _, o := range next.outs {
+		if !o.news || o.id != next.head.Track {
+			continue
+		}
+		o.news = false
+		if known := &r.tracks[o.id-1]; known.Codec == o.track.Codec && bytes.Equal(known.CodecPrivate, o.track.CodecPrivate) {
+			continue // a Seek has gone back to it
+		}
+		// Tracks may have given the old slice away.
+		r.tracks = slices.Clone(r.tracks)
+		r.tracks[o.id-1] = o.track
+		return media.Packet{}, &media.FormatChange{Track: o.track}
+	}
 	p := *next.head
 	next.head = nil
 	r.mu.Lock()
@@ -412,12 +468,19 @@ func (r *Reader) ReadPacket() (media.Packet, error) {
 }
 
 // Seek moves to the last key frame at or before t, and the sound to the same
-// moment. track is not looked at. Live streams cannot seek.
+// moment. track is not looked at. A t outside of the Window goes to its nearer
+// end. In a live stream the server may have dropped an old moment meanwhile:
+// then it goes on with the oldest that there is.
 func (r *Reader) Seek(track int, t time.Duration) error {
-	if r.Live() {
-		return errUnsupported("a live stream cannot seek")
+	select {
+	case <-r.nudge: // this is what it was for
+	default:
 	}
-	t = max(min(t, r.duration-1), 0)
+	from, to := r.Window()
+	if r.static {
+		to--
+	}
+	t = max(min(t, to), from)
 	for _, s := range r.streams {
 		s.moveTo(r.base + t)
 		s.fetch()
@@ -435,6 +498,18 @@ func (r *Reader) Seek(track int, t time.Duration) error {
 		}
 	}
 	return nil
+}
+
+// Interrupt makes a ReadPacket that waits for the server return an error that
+// matches media.ErrInterrupted, or else the next one that has to wait, if no
+// Seek comes before it. Nothing is lost: the one after it goes on waiting. So a
+// program can Seek at once in a live stream, whose ReadPacket waits most of the
+// time.
+func (r *Reader) Interrupt() {
+	select {
+	case r.nudge <- struct{}{}:
+	default:
+	}
 }
 
 // Close ends the requests and makes later reads fail. It returns nil.

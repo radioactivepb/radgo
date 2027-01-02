@@ -40,11 +40,11 @@ func TestInterop(t *testing.T) {
 		t.Errorf("Mkdir without parent: %v", err)
 	}
 	name := dir + "a b#1.txt"
-	etag, err := c.Put(ctx, name, strings.NewReader("hello, world"), &PutOptions{ContentType: "text/plain", Cond: Conditions{IfNoneMatch: true}})
+	etag, err := c.Put(ctx, name, strings.NewReader("hello, world"), &PutOptions{ContentType: "text/plain", Cond: Conditions{MustNotExist: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Put(ctx, name, strings.NewReader("x"), &PutOptions{Cond: Conditions{IfNoneMatch: true}}); !errors.Is(err, ErrPreconditionFailed) {
+	if _, err := c.Put(ctx, name, strings.NewReader("x"), &PutOptions{Cond: Conditions{MustNotExist: true}}); !errors.Is(err, ErrPreconditionFailed) {
 		t.Errorf("create over existing: %v", err)
 	}
 	r, err := c.Stat(ctx, name)

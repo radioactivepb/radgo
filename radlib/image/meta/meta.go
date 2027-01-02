@@ -9,7 +9,7 @@
 //	fmt.Println(s.Title, s.Keywords, s.Taken, s.Latitude, s.Longitude)
 //
 // Read understands JPEG, PNG, WebP, TIFF (and TIFF-based camera raw
-// files), HEIF/HEIC/AVIF and GIF. The raw blocks are kept in Metadata
+// files), HEIF/HEIC/AVIF, JPEG XL and GIF. The raw blocks are kept in Metadata
 // for callers that want every tag: parse them with image/exif, image/xmp
 // and image/iptc, or use the Parse methods. Rewrite and Strip handle
 // JPEG, PNG and WebP. Pixel dimensions are not part of the metadata:
@@ -39,7 +39,7 @@ import (
 
 // Metadata is the metadata found in a file, as raw blocks.
 type Metadata struct {
-	// Format is "jpeg", "png", "webp", "tiff", "heif" or "gif".
+	// Format is "jpeg", "png", "webp", "tiff", "heif", "jxl" or "gif".
 	Format string
 	// EXIF is the TIFF structure of the EXIF data (from "II" or "MM").
 	EXIF []byte
@@ -50,7 +50,8 @@ type Metadata struct {
 	XMPExtension []byte
 	// IPTC is the IPTC-IIM stream.
 	IPTC []byte
-	// ICC is the embedded colour profile.
+	// ICC is the embedded colour profile. That of a JPEG XL file is part of
+	// the coded picture: image/jxl gives it.
 	ICC []byte
 }
 
@@ -90,6 +91,8 @@ func ReadBytes(b []byte) (*Metadata, error) {
 		return readTIFF(b)
 	case len(b) >= 12 && string(b[4:8]) == "ftyp":
 		return readHEIF(b)
+	case bytes.HasPrefix(b, []byte(jxlBoxes)), bytes.HasPrefix(b, []byte("\xff\x0a")):
+		return readJXL(b), nil
 	case len(b) >= 6 && (string(b[:6]) == "GIF87a" || string(b[:6]) == "GIF89a"):
 		return readGIF(b)
 	}
@@ -363,7 +366,7 @@ func readPNG(b []byte) (*Metadata, error) {
 	return m, nil
 }
 
-// maxPNGInflate caps one inflated PNG chunk; maxPNGInflateTotal caps all
+// maxPNGInflate caps one inflated PNG chunk, and the boxes of a JPEG XL file; maxPNGInflateTotal caps all
 // inflated chunks of one file together.
 const (
 	maxPNGInflate      = 1 << 26

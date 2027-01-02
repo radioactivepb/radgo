@@ -1,6 +1,8 @@
 package grammars
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,5 +144,42 @@ func TestLongMarkdown(t *testing.T) {
 	toks := Grammar("md").Tokenize(b.String())
 	if len(toks) < 4*len(Languages()) {
 		t.Fatalf("%d lines", len(toks))
+	}
+}
+
+// TestUnparsed: what Register says of the grammars instead of parsing them
+// is what they have.
+func TestUnparsed(t *testing.T) {
+	for _, l := range Languages() {
+		src, err := Source(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var g struct {
+			ScopeName, FirstLineMatch string
+			FileTypes, InjectTo       []string
+		}
+		if err := json.Unmarshal(src, &g); err != nil {
+			t.Fatal(err)
+		}
+		own := ownTypes[l.Name]
+		if g.ScopeName != l.Scope || g.FirstLineMatch != own.firstLine || !slices.Equal(g.FileTypes, own.fileTypes) || len(g.InjectTo) > 0 {
+			t.Errorf("%s has %+v, and is registered as %q, %+v", l.Name, g, l.Scope, own)
+		}
+	}
+	// So files are told by them, with no grammar parsed yet.
+	r := New()
+	for _, f := range [][2]string{{"a.rviz", ""}, {"", "%YAML 1.2"}} {
+		if g := r.ForFile(f[0], f[1]); g == nil || g.Name() != "yaml" {
+			t.Errorf("ForFile(%q) = %v, want YAML", f, g)
+		}
+	}
+}
+
+// TestRegisterIsCheap: a program that highlights one language doesn't parse
+// the others.
+func TestRegisterIsCheap(t *testing.T) {
+	if n := testing.AllocsPerRun(5, func() { New() }); n > 2000 {
+		t.Errorf("New allocates %.0f times: does it parse the grammars?", n)
 	}
 }

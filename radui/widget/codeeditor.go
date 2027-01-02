@@ -115,7 +115,9 @@ type LazyStyler interface {
 // together; an undo step takes back what all of them did and puts them
 // back. Ctrl+D (Command+D on macOS) selects the word at the caret and then
 // adds the next place with the same text, Ctrl+Shift+L adds all of them,
-// Ctrl+Alt+Up and Ctrl+Alt+Down add a caret on the next line, Alt+click
+// Ctrl+Alt+Up and Ctrl+Alt+Down add a caret on the next line, as
+// Shift+Alt+Up and Shift+Alt+Down do (Windows' Narrator takes Ctrl+Alt
+// with the arrows for its own table commands), Alt+click
 // adds one or takes it away, and dragging with Shift+Alt selects a box,
 // from the caret to the pointer. Escape or a plain click goes back to one.
 // A shortcut of the program on one of these keys wins, and NoMultiCursor

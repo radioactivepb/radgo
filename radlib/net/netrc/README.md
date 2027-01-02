@@ -45,7 +45,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Entry](<#Entry>)
-  - [func Find(data []byte, host string) (e Entry, ok bool)](<#Find>)
+  - [func Find(data []byte, host string) (e Entry, ok bool, err error)](<#Find>)
   - [func Lookup(host string, opt \*Options) (e Entry, ok bool, err error)](<#Lookup>)
 - [type Options](<#Options>)
 
@@ -60,7 +60,7 @@ const DefaultMaxSize = 1 << 20
 
 ## Variables
 
-<a name="ErrTooLarge"></a>Errors returned by [Lookup](<#Lookup>).
+<a name="ErrTooLarge"></a>Errors returned by [Lookup](<#Lookup>) and [Find](<#Find>).
 
 ```go
 var (
@@ -93,12 +93,10 @@ type Entry struct {
 ### func Find
 
 ```go
-func Find(data []byte, host string) (e Entry, ok bool)
+func Find(data []byte, host string) (e Entry, ok bool, err error)
 ```
 
-Find returns the entry for host in the contents of a .netrc file: the first "machine" entry whose name equals host, ASCII letters in either case, or "default" entry, that gives a login or a password. An empty host matches no machine entry. ok is false when no entry applies, and when a quoted token that does not end comes first ([Lookup](<#Lookup>) reports that as [ErrSyntax](<#ErrTooLarge>)). Text Find does not understand is skipped.
-
-Experimental: it may return an error, as a broken file now reads as one with no entry.
+Find returns the entry for host in the contents of a .netrc file: the first "machine" entry whose name equals host, ASCII letters in either case, or "default" entry, that gives a login or a password. An empty host matches no machine entry. ok is false when no entry applies, and when a quoted token that does not end comes first, which is an error matching [ErrSyntax](<#ErrTooLarge>). Text Find does not understand is skipped.
 
 <details><summary>Example</summary>
 <p>
@@ -116,18 +114,18 @@ import (
 
 func main() {
 	data := []byte("machine example.com login alice password s3cret\ndefault login anonymous password guest\n")
-	e, ok := netrc.Find(data, "example.com")
-	fmt.Println(e.Login, e.Password, ok)
-	e, ok = netrc.Find(data, "other.org")
-	fmt.Println(e.Login, ok)
+	e, ok, err := netrc.Find(data, "example.com")
+	fmt.Println(e.Login, e.Password, ok, err)
+	e, ok, err = netrc.Find(data, "other.org")
+	fmt.Println(e.Login, ok, err)
 }
 ```
 
 #### Output
 
 ```
-alice s3cret true
-anonymous true
+alice s3cret true <nil>
+anonymous true <nil>
 ```
 
 </p>
@@ -148,15 +146,15 @@ import (
 )
 
 func main() {
-	e, ok := netrc.Find([]byte("machine a.example login x password y\n"), "b.example")
-	fmt.Println(e == netrc.Entry{}, ok)
+	e, ok, err := netrc.Find([]byte("machine a.example login x password y\n"), "b.example")
+	fmt.Println(e == netrc.Entry{}, ok, err)
 }
 ```
 
 #### Output
 
 ```
-true false
+true false <nil>
 ```
 
 </p>
@@ -180,15 +178,15 @@ func main() {
 	data := []byte(`# work machines
 machine ftp.example.org login bob password "two words" account dept
 `)
-	e, ok := netrc.Find(data, "FTP.example.org") // host names match case-insensitively
-	fmt.Printf("%q %q %q %v\n", e.Login, e.Password, e.Account, ok)
+	e, ok, err := netrc.Find(data, "FTP.example.org") // host names match case-insensitively
+	fmt.Printf("%q %q %q %v %v\n", e.Login, e.Password, e.Account, ok, err)
 }
 ```
 
 #### Output
 
 ```
-"bob" "two words" "dept" true
+"bob" "two words" "dept" true <nil>
 ```
 
 </p>
@@ -201,7 +199,7 @@ machine ftp.example.org login bob password "two words" account dept
 func Lookup(host string, opt *Options) (e Entry, ok bool, err error)
 ```
 
-Lookup reads a .netrc file (see [Options.Path]) and returns the entry for host, as [Find](<#Find>) does. ok is false when no entry applies. A file that does not exist, or a missing home directory, is not an error; any other read failure is. A file over the size limit returns an error matching [ErrTooLarge](<#ErrTooLarge>).
+Lookup reads a .netrc file (see [Options.Path](<#Options>)) and returns the entry for host, as [Find](<#Find>) does. ok is false when no entry applies. A file that does not exist is an error matching fs.ErrNotExist if [Options.Path](<#Options>) names it, but not if it is the default one, and neither is a missing home directory; any other read failure is. A file over the size limit returns an error matching [ErrTooLarge](<#ErrTooLarge>).
 
 <details><summary>Example</summary>
 <p>
@@ -258,10 +256,7 @@ type Options struct {
     // Path is the file to read. Empty means the file named by the NETRC
     // environment variable when it is set, otherwise .netrc in the user's
     // home directory; on Windows only, _netrc there when .netrc does not
-    // exist.
-    //
-    // Experimental: a file named here that does not exist may become an error;
-    // now it reads as one without an entry.
+    // exist. A file named here has to exist; the default one need not.
     Path string
     // MaxSize is the largest file read, in bytes. Zero means
     // DefaultMaxSize; negative means no limit.

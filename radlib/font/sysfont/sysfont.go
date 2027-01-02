@@ -29,6 +29,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
@@ -153,7 +155,7 @@ func Scan(dirs ...string) []Font {
 			s.registered(path)
 		}
 	}
-	out := s.out
+	out := readFiles(s.found)
 	slices.SortStableFunc(out, func(a, b Font) int {
 		return cmp.Or(
 			strings.Compare(strings.ToLower(a.Family), strings.ToLower(b.Family)),
@@ -183,7 +185,50 @@ type scanner struct {
 	files, dirs map[string]bool // real paths already read
 	left        int             // entries the current root may still read
 	reject      func(path string) bool
-	out         []Font
+	found       []fontFile // to read, in the order found
+}
+
+// fontFile is a file that Scan found.
+type fontFile struct {
+	path       string
+	registered bool // see Font
+}
+
+// maxReaders bounds the font files read at a time.
+const maxReaders = 8
+
+// readFiles returns the fonts in files, in their order.
+func readFiles(files []fontFile) []Font {
+	fonts := make([][]Font, len(files))
+	parallel(len(files), func(i int) {
+		fonts[i] = readFile(files[i].path)
+		for k := range fonts[i] {
+			fonts[i][k].registered = files[i].registered
+		}
+	})
+	return slices.Concat(fonts...)
+}
+
+// parallel calls f for each number below n, from several goroutines where
+// n is not small, and returns when all calls have. f reads a font file: a
+// program's first picture waits for those.
+func parallel(n int, f func(i int)) {
+	var next atomic.Int64
+	work := func() {
+		for i := int(next.Add(1)) - 1; i < n; i = int(next.Add(1)) - 1 {
+			f(i)
+		}
+	}
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), maxReaders, n/8+1) - 1 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			work()
+		}()
+	}
+	work()
+	wg.Wait()
 }
 
 // readDir reads at most s.left entries of dir, sorted by name, and
@@ -216,7 +261,8 @@ func (s *scanner) walk(dir string, depth int) {
 	for _, e := range s.readDir(dir) {
 		path := filepath.Join(dir, e.Name())
 		mode := e.Type()
-		if mode&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+		linked := mode&(fs.ModeSymlink|fs.ModeIrregular) != 0
+		if linked {
 			// Links, and on Windows junctions and other reparse points
 			// (reported as irregular since Go 1.23), are followed.
 			fi, err := os.Stat(path)
@@ -229,15 +275,20 @@ func (s *scanner) walk(dir string, depth int) {
 		case mode.IsDir():
 			s.walk(path, depth+1)
 		case readable(mode) && isFontFile(path):
-			real, err := filepath.EvalSymlinks(path)
-			if err != nil || s.files[real] {
+			real := filepath.Join(real, e.Name())
+			if linked {
+				if real, err = filepath.EvalSymlinks(path); err != nil {
+					continue
+				}
+			}
+			if s.files[real] {
 				continue
 			}
 			if s.reject != nil && (s.reject(path) || s.reject(real)) {
 				continue
 			}
 			s.files[real] = true
-			s.out = append(s.out, readFile(path)...)
+			s.found = append(s.found, fontFile{path: path})
 		}
 	}
 }
@@ -269,10 +320,7 @@ func (s *scanner) registered(path string) {
 		return
 	}
 	s.files[real] = true
-	for _, f := range readFile(path) {
-		f.registered = true
-		s.out = append(s.out, f)
-	}
+	s.found = append(s.found, fontFile{path: path, registered: true})
 }
 
 // readable reports whether a file of this mode may be read as a font:
@@ -404,25 +452,42 @@ func (f *Font) hasOther(name string) bool {
 // and spaces: whether foldKey gives them one key, without allocating. A
 // name of only spaces, or "", is the same as none.
 func sameName(a, b string) bool {
-	if strings.TrimLeft(a, " ") == "" {
-		return false
-	}
+	i, j, letters := 0, 0, false
 	for {
-		a, b = strings.TrimLeft(a, " "), strings.TrimLeft(b, " ")
-		if a == "" || b == "" {
-			return a == b
+		for i < len(a) && a[i] == ' ' {
+			i++
 		}
-		ra, na := utf8.DecodeRuneInString(a)
-		rb, nb := utf8.DecodeRuneInString(b)
+		for j < len(b) && b[j] == ' ' {
+			j++
+		}
+		if i == len(a) || j == len(b) {
+			return letters && i == len(a) && j == len(b)
+		}
+		letters = true
+		if ca, cb := a[i], b[j]; ca < utf8.RuneSelf && cb < utf8.RuneSelf {
+			if ca != cb && foldRune(rune(ca)) != foldRune(rune(cb)) {
+				return false
+			}
+			i, j = i+1, j+1
+			continue
+		}
+		ra, na := utf8.DecodeRuneInString(a[i:])
+		rb, nb := utf8.DecodeRuneInString(b[j:])
 		if ra != rb && foldRune(ra) != foldRune(rb) {
 			return false
 		}
-		a, b = a[na:], b[nb:]
+		i, j = i+na, j+nb
 	}
 }
 
 // foldRune returns the smallest rune of r's simple case folding orbit.
 func foldRune(r rune) rune {
+	if r < utf8.RuneSelf { // an ASCII letter's is its upper case form
+		if 'a' <= r && r <= 'z' {
+			r -= 'a' - 'A'
+		}
+		return r
+	}
 	m := r
 	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
 		m = min(m, f)

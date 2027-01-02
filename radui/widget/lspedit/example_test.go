@@ -75,7 +75,7 @@ func ExampleServers_Open() {
 	servers := lspedit.NewServers(h.Root(), []lsp.ServerConfig{
 		{Command: "gopls", Languages: map[string]string{".go": "go"}, RootMarkers: []string{"go.mod", ".git"}},
 	}, &lspedit.ServersOptions{
-		Allow: func(command, root string) bool { return false },
+		Allow: func(cfg *lsp.ServerConfig, root string) bool { return false },
 	})
 	defer servers.Close(context.Background())
 

@@ -52,11 +52,28 @@
 // not audio cannot be told apart from it. Options.IgnoreSize does the
 // same for a header whose size looks right but is not.
 //
+// # Telephone recordings
+//
+// G.722 (16 kHz in 64 kbit/s) and G.726 of 2 to 5 bits a sample (with
+// G.721, its 32 kbit/s) are decoded into 16-bit samples, one channel only.
+// Each sample depends on all before it: a Reader keeps the decoder's state
+// at places it has passed, so that a seek is exact, and a first seek far
+// ahead decodes its way there.
+//
+// WAVE files pack the codes of G.726 in two ways, and only the format tag
+// tells them apart: 0x45 and 0x64 fill a byte from the top, as FFmpeg
+// writes them, and 0x40 (G.721, as libsndfile writes it) from the bottom.
+//
+// G.726 follows the Recommendation, as Sun's reference code does. FFmpeg's
+// decoder gives slightly different samples at 24 and 32 kbit/s, and very
+// different ones at 40 kbit/s: a 40 kbit/s file that FFmpeg encoded sounds
+// distorted here.
+//
 // # Not supported
 //
-// Other compressed codecs (MP3 in WAVE, and the ADPCM of telephones, G.721
-// to G.727), big-endian RIFX files and Sony Wave64 files give an error that
-// matches ErrUnsupported or ErrFormat.
+// Other compressed codecs (MP3 in WAVE, and the other ADPCM of telephones,
+// G.723.1, G.727 and Antex's G.723), big-endian RIFX files and Sony Wave64
+// files give an error that matches ErrUnsupported or ErrFormat.
 //
 // # ADPCM
 //
@@ -70,8 +87,9 @@
 //
 // # Patents
 //
-// G.711 (A-law and mu-law) dates from 1972, and IMA and Microsoft ADPCM from
-// the early 1990s: patents on them have run out. This is no legal advice.
+// G.711 (A-law and mu-law) dates from 1972, G.722 from 1988, G.726 from 1990,
+// and IMA and Microsoft ADPCM from the early 1990s: patents on them have run
+// out. This is no legal advice.
 //
 // # Status
 //
@@ -90,6 +108,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
 	"git.radon.win/radon/radgo/radlib/media/internal/adpcm"
+	"git.radon.win/radon/radgo/radlib/media/internal/g72x"
 )
 
 // Errors returned, possibly wrapped.
@@ -126,6 +145,10 @@ const (
 	tagIMAADPCM   = 0x11
 	tagALaw       = 6
 	tagMuLaw      = 7
+	tagG721       = 0x40
+	tagG726       = 0x45
+	tagG726APICOM = 0x64
+	tagG722       = 0x28f
 	tagExtensible = 0xFFFE
 )
 
@@ -186,6 +209,13 @@ type Reader struct {
 	data        int64 // bytes of blocks, or -1
 	adpcmKind   adpcm.Kind
 	extra       []byte // behind the fmt chunk's 18 bytes
+
+	// G.722 and G.726: r is phone, which reads the file's input, of which
+	// data bytes are codes. codeBits is 0 for G.722.
+	phone    *g72x.Stream
+	codeBits int
+	packing  g72x.Packing
+	isPhone  bool
 }
 
 var (
@@ -232,6 +262,16 @@ func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 		}
 	}
 	switch {
+	case d.isPhone:
+		stream, ok := g72x.New(r, d.codeBits, d.packing, data)
+		if !ok {
+			return nil, fmt.Errorf("%w: codes of %d bits", ErrUnsupported, d.codeBits)
+		}
+		d.data, d.phone = data, stream
+		d.input, d.r = r, stream
+		if data >= 0 {
+			d.frames = g72x.Frames(d.codeBits, data)
+		}
 	case d.blockAlign > 0:
 		dec, err := adpcm.New(d.adpcmKind, d.f.Channels, d.blockAlign, d.extra)
 		if err != nil {
@@ -409,8 +449,11 @@ func (d *Reader) setFormat(b []byte) error {
 		width = w
 	}
 	d.f = audio.Format{SampleRate: int(rate), Channels: channels, Layout: layout, BitsPerSample: width * 8}
-	if tag == tagMSADPCM || tag == tagIMAADPCM {
+	switch tag {
+	case tagMSADPCM, tagIMAADPCM:
 		return d.setADPCM(tag, bits, align, b)
+	case tagG721, tagG726, tagG726APICOM, tagG722:
+		return d.setPhone(tag, bits, le.Uint32(b[8:]))
 	}
 	switch {
 	case bits == 0:
@@ -458,9 +501,40 @@ func (d *Reader) setADPCM(tag uint16, bits, align int, b []byte) error {
 	return nil
 }
 
+// setPhone finishes setFormat for G.722 and G.726, whose codes become 16-bit
+// samples. byteRate is what the header says of the bytes of a second.
+func (d *Reader) setPhone(tag uint16, bits int, byteRate uint32) error {
+	if d.f.Channels != 1 {
+		// How codecs of telephones share a file between channels is not
+		// written down anywhere that is known.
+		return fmt.Errorf("%w: G.72x with %d channels", ErrUnsupported, d.f.Channels)
+	}
+	switch tag {
+	case tagG722:
+		// Telephone protocols count G.722 as 8000 Hz; it is 16000.
+		if d.f.SampleRate == 8000 {
+			d.f.SampleRate = 16000
+		}
+	case tagG721:
+		d.codeBits = 4
+	default:
+		if bits == 0 {
+			bits = int((uint64(byteRate)*8 + uint64(d.f.SampleRate)/2) / uint64(d.f.SampleRate))
+		}
+		if bits < 2 || bits > 5 {
+			return fmt.Errorf("%w: G.726 of %d bits", ErrUnsupported, bits)
+		}
+		d.codeBits, d.packing = bits, g72x.HighFirst
+	}
+	d.isPhone, d.align = true, 2
+	d.enc, d.f.BitsPerSample = encS16, 16
+	return nil
+}
+
 // Format describes the samples. BitsPerSample is the size a sample is
 // stored in: 24 for a file that says it has 20 valid bits in 3 bytes.
-// A-law, mu-law and ADPCM count as 16 bits, which holds them exactly.
+// A-law, mu-law, ADPCM, G.722 and G.726 count as 16 bits, which holds them
+// exactly.
 func (d *Reader) Format() audio.Format { return d.f }
 
 // Length returns the number of frames, or -1 when the header does not
@@ -485,6 +559,16 @@ func (d *Reader) SeekFrame(frame int64) error {
 	d.off, d.end = 0, 0
 	if d.blocks != nil {
 		return d.seekBlock(frame)
+	}
+	if d.phone != nil {
+		// The decoder says from which byte on it has to go again.
+		at := d.phone.Rewind(frame, d.data)
+		if _, err := d.rs.Seek(d.start+at, io.SeekStart); err != nil {
+			d.err = fmt.Errorf("wav: %w", err)
+			return d.err
+		}
+		d.err = nil
+		return nil
 	}
 	if _, err := d.rs.Seek(d.start+frame*int64(d.align), io.SeekStart); err != nil {
 		d.err = fmt.Errorf("wav: %w", err)

@@ -548,10 +548,10 @@ func (c *Conn) Close() error
 func (c *Conn) Cmd(ctx context.Context, line string) (r Reply, err error)
 func (c *Conn) CurrentDir(ctx context.Context) (dir string, err error)
 func (c *Conn) Delete(ctx context.Context, path string) error
-func (c *Conn) List(ctx context.Context, path string) ([]string, error)  (experimental)
+func (c *Conn) ListLines(ctx context.Context, path string) ([]string, error)
 func (c *Conn) MakeDir(ctx context.Context, dir string) error
 func (c *Conn) ModTime(ctx context.Context, path string) (t time.Time, err error)
-func (c *Conn) NameList(ctx context.Context, path string) ([]string, error)  (experimental)
+func (c *Conn) NameList(ctx context.Context, path string) ([]string, error)
 func (c *Conn) Quit(ctx context.Context) error
 func (c *Conn) RemoveDir(ctx context.Context, dir string) error
 func (c *Conn) Rename(ctx context.Context, from, to string) error
@@ -565,7 +565,7 @@ field Options.ActiveAddr string
 field Options.AllowInsecureAuth bool
 field Options.Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 field Options.DisableEPSV bool
-field Options.ListHidden bool  (experimental)
+field Options.ListHidden bool
 field Options.MaxListSize int64
 field Options.MaxReplySize int
 field Options.OnCommand func(line string)
@@ -903,6 +903,33 @@ field Request.Method string
 field Request.Params json.RawMessage
 
 == radlib/net/lsp (experimental)
+const CodeActionAutomatic CodeActionTriggerKind = 2
+const CodeActionInvoked CodeActionTriggerKind = 1
+const CompletionClass CompletionItemKind = 7
+const CompletionColor CompletionItemKind = 16
+const CompletionConstant CompletionItemKind = 21
+const CompletionConstructor CompletionItemKind = 4
+const CompletionEnum CompletionItemKind = 13
+const CompletionEnumMember CompletionItemKind = 20
+const CompletionEvent CompletionItemKind = 23
+const CompletionField CompletionItemKind = 5
+const CompletionFile CompletionItemKind = 17
+const CompletionFolder CompletionItemKind = 19
+const CompletionFunction CompletionItemKind = 3
+const CompletionInterface CompletionItemKind = 8
+const CompletionKeyword CompletionItemKind = 14
+const CompletionMethod CompletionItemKind = 2
+const CompletionModule CompletionItemKind = 9
+const CompletionOperator CompletionItemKind = 24
+const CompletionProperty CompletionItemKind = 10
+const CompletionReference CompletionItemKind = 18
+const CompletionSnippet CompletionItemKind = 15
+const CompletionStruct CompletionItemKind = 22
+const CompletionText CompletionItemKind = 1
+const CompletionTypeParameter CompletionItemKind = 25
+const CompletionUnit CompletionItemKind = 11
+const CompletionValue CompletionItemKind = 12
+const CompletionVariable CompletionItemKind = 6
 const DefaultInitTimeout = 30 * time.Second
 const DefaultMaxFileSize = 64 << 20
 const DefaultMaxHistory = 256
@@ -915,6 +942,8 @@ const FoldImports = "imports"
 const FoldRegion = "region"
 const InlayParameter InlayHintKind = 2
 const InlayType InlayHintKind = 1
+const InsertPlainText InsertTextFormat = 1
+const InsertSnippet InsertTextFormat = 2
 const MessageDebug MessageType = 5
 const MessageError MessageType = 1
 const MessageInfo MessageType = 3
@@ -1000,6 +1029,13 @@ field CodeAction.Kind string
 func (a CodeAction) MarshalJSON() ([]byte, error)
 field CodeAction.Title string
 func (a *CodeAction) UnmarshalJSON(b []byte) error
+type CodeActionContext struct
+field CodeActionContext.Diagnostics []Diagnostic
+field CodeActionContext.Only []string
+field CodeActionContext.TriggerKind CodeActionTriggerKind
+type CodeActionTriggerKind int
+type CodeDescription struct
+field CodeDescription.Href string
 type CodeLens struct
 field CodeLens.Command *Command
 field CodeLens.Data json.RawMessage
@@ -1025,8 +1061,8 @@ field CompletionItem.Documentation *MarkupContent
 field CompletionItem.FilterText string
 field CompletionItem.HasSpan bool
 field CompletionItem.InsertText string
-field CompletionItem.InsertTextFormat int
-field CompletionItem.Kind int
+field CompletionItem.InsertTextFormat InsertTextFormat
+field CompletionItem.Kind CompletionItemKind
 field CompletionItem.Label string
 field CompletionItem.LabelDescription string
 field CompletionItem.LabelDetail string
@@ -1038,13 +1074,14 @@ field CompletionItem.Span Span
 func (it *CompletionItem) Text() string
 field CompletionItem.TextEdit *TextEdit
 func (it *CompletionItem) UnmarshalJSON(b []byte) error
+type CompletionItemKind int
 type CompletionList struct
 field CompletionList.IsIncomplete bool
 field CompletionList.Items []CompletionItem
 type CompletionTriggerKind int
 type Diagnostic struct
 field Diagnostic.Code json.RawMessage
-field Diagnostic.CodeDesc *struct { Href string `json:"href"` }
+field Diagnostic.CodeDescription *CodeDescription
 field Diagnostic.Data json.RawMessage
 field Diagnostic.Message string
 field Diagnostic.Range Range
@@ -1062,7 +1099,7 @@ type Document struct
 func (d *Document) Apply(from int32, edits []TextEdit) error
 func (d *Document) CanApply(from int32, edits []TextEdit) error
 func (d *Document) Close() error
-func (d *Document) CodeActions(start, end int, diags []Diagnostic, only []string) *Pending[[]CodeAction]
+func (d *Document) CodeActions(start, end int, cc CodeActionContext) *Pending[[]CodeAction]
 func (d *Document) CodeLenses() *Pending[[]CodeLens]
 func (d *Document) Completion(off int, cc CompletionContext) *Pending[*CompletionList]
 func (d *Document) Declaration(off int) *Pending[[]Location]
@@ -1154,6 +1191,7 @@ field InlayHintPart.Command *Command
 field InlayHintPart.Location *Location
 field InlayHintPart.Tooltip *MarkupContent
 field InlayHintPart.Value string
+type InsertTextFormat int
 type Location struct
 field Location.HasSpan bool
 field Location.Range Range
@@ -1435,9 +1473,8 @@ var ErrNotFound = errors.New("mdns: name not found")
 var GroupIPv4 = netip.MustParseAddrPort("224.0.0.251:5353")
 var GroupIPv6 = netip.MustParseAddrPort("[ff02::fb]:5353")
 func Browse(ctx context.Context, service string, opt *Options) (<-chan BrowseEvent, error)
-func NewResponder() (*Responder, error)
-func NewResponderWith(opt *Options) (*Responder, error)
-func Resolve(ctx context.Context, name string) (netip.Addr, error)
+func NewResponder(opt *Options) (*Responder, error)
+func Resolve(ctx context.Context, name string, opt *Options) (netip.Addr, error)
 func ResolveService(ctx context.Context, instance, service string, opt *Options) (Service, error)
 type BrowseEvent struct
 field BrowseEvent.Domain string
@@ -1504,7 +1541,7 @@ field Param.Value string
 const DefaultMaxSize = 1 << 20
 var ErrSyntax = errors.New("netrc: unterminated quoted token")
 var ErrTooLarge = errors.New("netrc: file too large")
-func Find(data []byte, host string) (e Entry, ok bool)  (experimental)
+func Find(data []byte, host string) (e Entry, ok bool, err error)
 func Lookup(host string, opt *Options) (e Entry, ok bool, err error)
 type Entry struct
 field Entry.Account string
@@ -1512,7 +1549,7 @@ field Entry.Login string
 field Entry.Password string
 type Options struct
 field Options.MaxSize int64
-field Options.Path string  (experimental)
+field Options.Path string
 
 == radlib/net/ntlm
 const FlagAlwaysSign = 0x00008000
@@ -2547,9 +2584,9 @@ func (c *Client) URL(ref string) (*url.URL, error)
 func (c *Client) Unlock(ctx context.Context, l *Lock) error
 type Conditions struct
 field Conditions.IfMatch string
-field Conditions.IfNoneMatch bool  (experimental)
 field Conditions.LockPath string
 field Conditions.LockToken string
+field Conditions.MustNotExist bool
 type CopyOptions struct
 field CopyOptions.Cond Conditions
 field CopyOptions.NoOverwrite bool

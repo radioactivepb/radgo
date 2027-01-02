@@ -38,6 +38,9 @@ type wire struct {
 func (w *wire) RoundTrip(req *http.Request) (*http.Response, error) {
 	rec := httptest.NewRecorder()
 	w.h.ServeHTTP(rec, req)
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
 	resp := rec.Result()
 	resp.Request = req
 	if w.speed != nil {
@@ -464,6 +467,69 @@ func TestPeriods(t *testing.T) {
 	}
 }
 
+// What a period has in no format of the one before goes on in another one.
+func TestFormatChange(t *testing.T) {
+	set := func(mime, codecs, init, media string) string {
+		return `<AdaptationSet mimeType="` + mime + `" codecs="` + codecs + `"><SegmentTemplate duration="2" initialization="` + init + `" media="` + media + `"/><Representation id="` + codecs + `"/></AdaptationSet>`
+	}
+	h264 := set("video/mp4", "avc1.64000c", "number/i1.mp4", "number/1-00$Number$.m4s")
+	vp9 := set("video/mp4", "vp09.00.10.08", "vp9/i1.mp4", "vp9/1-$Number$.m4s")
+	aac := set("audio/mp4", "mp4a.40.2", "number/i2.mp4", "number/2-00$Number$.m4s")
+	opus := set("audio/mp4", "opus", "vp9/i2.mp4", "vp9/2-$Number$.m4s")
+	h := files(map[string]string{"/m.mpd": `<MPD type="static"><Period duration="PT6S">` + h264 + aac + `</Period><Period duration="PT4S">` + vp9 + opus + `</Period>
+		<Period duration="PT6S">` + vp9 + h264 + aac + `</Period></MPD>`})
+	r := open(t, h, "/m.mpd", Options{})
+	// next returns what ReadPacket says of the formats up to a moment.
+	next := func(stop time.Duration) (said []string) {
+		last := map[int]time.Duration{}
+		for {
+			p, err := r.ReadPacket()
+			var c *media.FormatChange
+			if errors.As(err, &c) {
+				if !errors.Is(err, media.ErrUnsupported) || r.Tracks()[c.Track.ID-1].Codec != c.Track.Codec {
+					t.Errorf("%v, with the tracks %+v", err, r.Tracks())
+				}
+				said = append(said, fmt.Sprintf("%s after %v", c.Track.Codec, last[c.Track.ID].Round(100*time.Millisecond)))
+				if before, ok := last[c.Track.ID]; ok {
+					last[c.Track.ID] = before - 200*time.Millisecond // sound can begin with what isn't heard
+				}
+				continue
+			}
+			if err == io.EOF {
+				return said
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			at := media.ToDuration(p.DTS, r.Tracks()[p.Track-1].Timescale)
+			if before, ok := last[p.Track]; ok && !p.Discard && (at <= before || at > before+400*time.Millisecond) {
+				t.Errorf("track %d: %v after %v", p.Track, at, before)
+			}
+			if last[p.Track] = at; at >= stop {
+				return said
+			}
+		}
+	}
+	for _, c := range []struct {
+		at, stop time.Duration // at < 0: no Seek
+		want     string
+	}{
+		{-1, endless, "[opus after 5.9s vp9 after 5.9s aac after 10s]"}, // VP9 is there still
+		{7 * time.Second, 8 * time.Second, "[opus after 0s]"},
+		{time.Second, 2 * time.Second, "[h264 after 0s aac after 0s]"},
+		{3 * time.Second, 4 * time.Second, "[]"},
+		{12 * time.Second, endless, "[]"}, // with H.264, which it had last
+	} {
+		if c.at >= 0 {
+			if err := r.Seek(0, c.at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := fmt.Sprint(next(c.stop)); got != c.want {
+			t.Errorf("from %v: %s, want %s", c.at, got, c.want)
+		}
+	}
+}
+
 // liveManifest lists the film as if it had begun at start.
 func liveManifest(start time.Time, more, sets string) string {
 	return `<MPD type="dynamic" availabilityStartTime="` + start.Format(time.RFC3339) + `" ` + more + `>` + sets + `</MPD>`
@@ -490,17 +556,20 @@ func TestLive(t *testing.T) {
 		}
 		w := &wire{h: f, speed: func() float64 { return 20e6 }}
 		r := open(t, w, "/m.mpd", Options{})
-		if !r.Live() || r.Duration() != 0 || r.Seek(0, 0) == nil {
-			t.Error("a live stream that isn't one")
+		// 30 s are kept, of which the oldest segment doesn't count; it begins
+		// 8 s behind and up to a segment before.
+		begin := r.Begin()
+		if from, to := r.Window(); !r.Live() || r.Duration() != 0 || from < 0 || from > time.Second || to-from != 20*time.Second || begin > to || begin <= to-2*time.Second {
+			t.Errorf("Live %v, Duration %v, Window %v to %v, Begin %v", r.Live(), r.Duration(), from, to, begin)
 		}
 		began := time.Now()
-		if s := read(t, r, 3*time.Second); s.first[media.KindVideo] > 0 || s.first[media.KindVideo] < -200*time.Millisecond {
-			t.Errorf("begins at %v", s.first)
+		if s := read(t, r, begin+3*time.Second); s.first[media.KindVideo] > begin || s.first[media.KindVideo] < begin-200*time.Millisecond {
+			t.Errorf("begins at %v, not %v", s.first, begin)
 		}
 		if d := time.Since(began); d > time.Second {
 			t.Errorf("what was there took %v", d)
 		}
-		read(t, r, 60*time.Second)
+		read(t, r, begin+60*time.Second)
 		// It begins at most 8 s and a segment behind.
 		if d := time.Since(began); d < 49*time.Second || d > 62*time.Second {
 			t.Errorf("60 s of a live stream took %v", d)
@@ -512,11 +581,92 @@ func TestLive(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if p.Track == 1 && media.ToDuration(p.PTS, 12800) > 100*time.Second {
+			if p.Track == 1 && media.ToDuration(p.PTS, 12800) > begin+100*time.Second {
 				break
 			}
 		}
+		for _, at := range []time.Duration{0, time.Hour, -time.Hour, 155 * time.Second} {
+			from, to := r.Window()
+			if err := r.Seek(0, at); err != nil {
+				t.Fatal(err)
+			}
+			want := max(from, min(at, to))
+			seen := map[int]time.Duration{}
+			for len(seen) < 2 {
+				p, err := r.ReadPacket()
+				if err != nil {
+					t.Fatalf("after Seek(%v): %v", at, err)
+				}
+				if _, ok := seen[p.Track]; !ok {
+					seen[p.Track] = media.ToDuration(p.PTS, r.Tracks()[p.Track-1].Timescale)
+				}
+			}
+			if v, a := seen[1], seen[2]; v > want || v <= want-2*time.Second || a < v-300*time.Millisecond || a > v+100*time.Millisecond {
+				t.Errorf("Seek(%v) in %v to %v: the picture at %v, the sound at %v", at, from, to, v, a)
+			}
+		}
+		// And it goes on from the newest one.
+		_, to := r.Window()
+		r.Seek(0, to)
+		began = time.Now()
+		read(t, r, to+30*time.Second)
+		if d := time.Since(began); d < 20*time.Second || d > 32*time.Second {
+			t.Errorf("30 s after a seek took %v", d)
+		}
 	})
+}
+
+// Where a manifest names several servers, the next one is asked when one fails.
+func TestServers(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// how the first server fails from its third segment on
+		fail func(w http.ResponseWriter, r *http.Request)
+		most int // requests that may go there in vain
+		time time.Duration
+	}{
+		{"gone", http.NotFound, 1, time.Second},
+		{"broken", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }, 1, time.Second},
+		// The sound and the picture can both be waiting for it.
+		{"silent", func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }, 4, 30 * time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var mu sync.Mutex
+				got := map[string]int{}
+				f := &film{pad: filmPad, manifest: func() string {
+					return strings.Replace(static("PT40S")(), "<Period>", `<BaseURL>http://b.example/x/</BaseURL><BaseURL priority="2">http://c.example/x/</BaseURL><BaseURL priority="0" serviceLocation="a">http://a.example/x/</BaseURL><Period>`, 1)
+				}}
+				r := open(t, &wire{h: http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+					mu.Lock()
+					got[q.Host]++
+					n := got[q.Host]
+					mu.Unlock()
+					if q.Host == "a.example" && n > 8 {
+						c.fail(w, q)
+						return
+					}
+					f.ServeHTTP(w, q)
+				})}, "/m.mpd", Options{Fixed: true})
+				began := time.Now()
+				if s := read(t, r, endless); s.n[media.KindVideo] != 1000 {
+					t.Errorf("%v", s.n)
+				}
+				if d := time.Since(began); d > c.time {
+					t.Errorf("it took %v", d)
+				}
+				if a := got["a.example"]; a > 8+2*c.most || got["c.example"] > 0 || got["b.example"] < 30 {
+					t.Errorf("requests: %v", got)
+				}
+			})
+		})
+	}
+	// All of them: the error is that of the first.
+	r, err := tryOpen(files(map[string]string{"/m": strings.Replace(static("PT4S")(), "<Period>", `<BaseURL>http://b.example/x/</BaseURL><BaseURL>http://a.example/x/</BaseURL><Period>`, 1)}), "/m", Options{})
+	var status *StatusError
+	if !errors.As(err, &status) || status.StatusCode != 404 {
+		t.Errorf("%v, %v", r, err)
+	}
 }
 
 // timeline is the film's sets with n segments from first on.
@@ -576,6 +726,68 @@ func TestLiveTimeline(t *testing.T) {
 	})
 }
 
+// While nobody reads, the manifest isn't asked for, but the window goes on. A
+// ReadPacket that waits can be interrupted for a Seek.
+func TestLivePause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now().Add(-60 * time.Second)
+		f := &film{manifest: func() string {
+			made := int(time.Since(start) / (2 * time.Second))
+			return liveManifest(start, `minimumUpdatePeriod="PT2S" timeShiftBufferDepth="PT20S"`, `<Period start="PT0S">`+timeline(made-10, 10)+`</Period>`)
+		}}
+		r := open(t, f, "/m.mpd", Options{Fixed: true})
+		if from, to := r.Window(); from != 0 || to != 12*time.Second || r.Begin() != 12*time.Second {
+			t.Errorf("the window is %v to %v, it begins at %v", from, to, r.Begin())
+		}
+		time.Sleep(5 * time.Minute)
+		from, _ := r.Window()
+		if d := from - 5*time.Minute; d < -4*time.Second || d > 4*time.Second {
+			t.Errorf("after 5 minutes the window begins at %v", from)
+		}
+		next := func(want time.Duration) {
+			t.Helper()
+			for {
+				p, err := r.ReadPacket()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if p.Track != 1 {
+					continue
+				}
+				if at := media.ToDuration(p.PTS, 12800); at < want-2*time.Second || at > want+2*time.Second {
+					t.Errorf("a picture at %v, want %v", at, want)
+				}
+				return
+			}
+		}
+		if err := r.Seek(0, 0); err != nil {
+			t.Fatal(err)
+		}
+		next(from)
+		began := time.Now()
+		for time.Since(began) < 100*time.Millisecond { // up to where it has to wait
+			if _, err := r.ReadPacket(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.AfterFunc(100*time.Millisecond, r.Interrupt)
+		began = time.Now()
+		for {
+			if _, err := r.ReadPacket(); errors.Is(err, media.ErrInterrupted) {
+				break
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if d := time.Since(began); d > 110*time.Millisecond {
+			t.Errorf("interrupted after %v", d)
+		}
+		if _, err := r.ReadPacket(); err != nil {
+			t.Errorf("after it: %v", err)
+		}
+	})
+}
+
 // A live stream that loses a segment goes on, and one that stops is an error.
 func TestLiveTrouble(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -597,7 +809,8 @@ func TestLiveTrouble(t *testing.T) {
 				pictures++
 			}
 		}
-		if want := (31 - 17 - 1) * 50; pictures != want {
+		// The sound's end can come before that of the picture.
+		if want := (31 - 17 - 1) * 50; pictures > want || pictures < want-2 {
 			t.Errorf("%d pictures, want %d", pictures, want)
 		}
 
@@ -664,8 +877,6 @@ func TestErrors(t *testing.T) {
 		"/essential": set(`<EssentialProperty schemeIdUri="urn:example:depth" value="1"/>`),
 		"/xlink":     `<MPD type="static" xmlns:xlink="http://www.w3.org/1999/xlink"><Period xlink:href="p.xml"/></MPD>`,
 		"/endless":   strings.Replace(set(""), ` mediaPresentationDuration="PT6S"`, "", 1),
-		"/change": `<MPD type="static">` + strings.Replace(strings.TrimPrefix(strings.TrimSuffix(set(""), `</MPD>`), `<MPD type="static" mediaPresentationDuration="PT6S">`), "<Period>", `<Period duration="PT2S">`, 1) +
-			`<Period duration="PT2S"><AdaptationSet mimeType="video/mp4" codecs="hvc1">` + rest + `</Period></MPD>`,
 	})
 	if s := read(t, open(t, h, "/good", Options{}), endless); s.n[media.KindVideo] != 150 {
 		t.Fatalf("%v", s.n)
@@ -699,15 +910,6 @@ func TestErrors(t *testing.T) {
 	}
 	if _, err := Open(context.Background(), "file:///etc/passwd", nil); !errors.Is(err, ErrFormat) {
 		t.Error(err)
-	}
-	r := open(t, h, "/change", Options{})
-	for {
-		if _, err := r.ReadPacket(); err != nil {
-			if !errors.Is(err, ErrUnsupported) {
-				t.Errorf("another codec: %v", err)
-			}
-			break
-		}
 	}
 }
 

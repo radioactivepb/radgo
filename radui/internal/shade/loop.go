@@ -100,8 +100,9 @@ func (p *parser) limit(l *Loop, start []Stmt, at token) {
 			end := p.newVar("", intType, pLocal)
 			l.Until = &until{
 				of: v, end: end, first: int32(first.V[0]), by: int32(by.V[0]),
-				cond: instead(l.Cond, c, &Binary{boolType, oLess, r, &Ref{end}}),
+				cond: instead(l.Cond, c, &Binary{boolType, oLess, r, &Ref{end}}), body: l.Body,
 			}
+			l.Until.take(l)
 		}
 		return
 	}
@@ -115,7 +116,63 @@ type until struct {
 	of        *Var
 	end       *Var // the number, which who writes the loop has to work out
 	first, by int32
-	cond      Expr // Loop.Cond with end
+	cond      Expr   // Loop.Cond with end
+	lower     []Stmt // what makes end smaller before the loop, or nil
+	body      []Stmt // Loop.Body without what lower does
+}
+
+// take has end do the work of an "if (i >= n) break" at the beginning of the
+// loop, where n stays the same. Many loops have one, since older kinds of GLSL
+// only take constants in the condition. Each turn then compares once and not
+// twice.
+func (u *until) take(l *Loop) {
+	if len(l.Body) == 0 {
+		return
+	}
+	s, ok := l.Body[0].(*If)
+	if !ok || len(s.Then) != 1 || len(s.Else) != 0 {
+		return
+	}
+	if _, ok := s.Then[0].(*Break); !ok {
+		return
+	}
+	b, ok := s.Cond.(*Binary)
+	if !ok || b.Op != oLess && b.Op != oLessEq {
+		return
+	}
+	// A comparison has the smaller one first.
+	if r, ok := b.Y.(*Ref); !ok || r.Var != u.of || !steadyIn(b.X, l) {
+		return
+	}
+	end := &Ref{u.end}
+	lower := func(n Expr) Stmt { return &Assign{To: end, X: &Call{Op: oMin, T: intType, Args: []Expr{end, n}}} }
+	one := &Lit{intType, []uint32{1}}
+	if b.Op == oLessEq {
+		u.lower = []Stmt{lower(b.X)}
+	} else { // the turn with n is done too; n + 1 can be too large for an int
+		u.lower = []Stmt{
+			&Assign{To: end, X: &Binary{intType, oSub, end, one}}, lower(b.X),
+			&Assign{To: end, X: &Binary{intType, oAdd, end, one}},
+		}
+	}
+	u.body = l.Body[1:]
+}
+
+// steadyIn reports whether a whole number is the same in each turn, and takes
+// little to work out.
+func steadyIn(e Expr, l *Loop) bool {
+	ok := e.Type() == intType
+	each(e, func(e Expr) bool {
+		switch e := e.(type) {
+		case *Ref:
+			ok = ok && !writes(l.Head, e.Var) && !writes(l.Body, e.Var) && !writes(l.Next, e.Var)
+		case *Lit, *Unary, *Binary, *Mul, *Swizzle, *Convert:
+		default:
+			ok = false
+		}
+		return ok
+	})
+	return ok
 }
 
 // instead puts y in the place of x, one of the conditions that are joined

@@ -54,7 +54,7 @@ func TestRegion(t *testing.T) {
 	r.Draw([]string{"> abc"}, nil, 0, 5)
 	check(t, s, []string{"before", "> abc", ""}, 5, 1)
 	// Grow to two rows (a full first row), cursor on the second.
-	r.Draw(ansi.Cut("> abcdefghijk", 10, ansi.Runes), nil, 1, 3)
+	r.Draw(ansi.Rows("> abcdefghijk", 10, ansi.Runes), nil, 1, 3)
 	check(t, s, []string{"before", "> abcdefgh", "ijk", ""}, 3, 2)
 	// Shrink back: the old second row is cleared.
 	r.Draw([]string{"> a"}, nil, 0, 2)
@@ -88,7 +88,7 @@ func TestRegionResizeReflow(t *testing.T) {
 	s.Resize(5, 6) // vt reflows like Konsole
 	r.Resize(5, 6)
 	r.Settle()
-	r.Draw(ansi.Cut("0123456789abc", 5, ansi.Runes), nil, 2, 3)
+	r.Draw(ansi.Rows("0123456789abc", 5, ansi.Runes), nil, 2, 3)
 	got := screenText(s, 5)
 	want := []string{"keep", "01234", "56789", "abc", ""}
 	for i := range want {
@@ -151,7 +151,7 @@ func TestRegionWrappedLine(t *testing.T) {
 	text := "> 0123456789abcdefghijk"
 	draw := func(cols int) {
 		t.Helper()
-		rows := ansi.Cut(text, cols, ansi.Runes)
+		rows := ansi.Rows(text, cols, ansi.Runes)
 		cont := make([]bool, len(rows))
 		for i := range cont {
 			cont[i] = i+1 < len(rows)
@@ -214,7 +214,7 @@ func TestRegionParked(t *testing.T) {
 	s.Write([]byte("keep\r\n"))
 	r := New(s, 20, 12, ansi.Runes)
 	rows := func(cols int) []string {
-		return append([]string{"status"}, ansi.Cut("> 0123456789abcdefghijklmnopqrstuvwxyz", cols, ansi.Runes)...)
+		return append([]string{"status"}, ansi.Rows("> 0123456789abcdefghijklmnopqrstuvwxyz", cols, ansi.Runes)...)
 	}
 	r.Draw(rows(20), nil, 2, 18)
 	s.Resize(15, 12)
@@ -297,7 +297,7 @@ func TestRegionSize(t *testing.T) {
 
 	// A draw that cannot wait asks too.
 	r.Draw(rows[:1], nil, 0, 0)
-	r.Draw(ansi.Cut(strings.Repeat("0123456789", 3), 7, ansi.Runes), []bool{true, true, true, true, false}, 4, 2)
+	r.Draw(ansi.Rows(strings.Repeat("0123456789", 3), 7, ansi.Runes), []bool{true, true, true, true, false}, 4, 2)
 	s.Resize(30, 8)
 	r.Resize(11, 8) // an old size
 	s.Resize(15, 8)
@@ -369,7 +369,7 @@ func TestRegionDoneAfterResize(t *testing.T) {
 		for _, parked := range []bool{false, true} {
 			s := vt.NewScreen(20, 12, nil)
 			r := New(s, 20, 12, ansi.Runes)
-			rows := ansi.Cut(text, 20, ansi.Runes)
+			rows := ansi.Rows(text, 20, ansi.Runes)
 			r.Draw(rows, []bool{true, false}, 0, 5)
 			s.Resize(cols, 12)
 			r.Resize(cols, 12)
@@ -390,7 +390,7 @@ func TestRegionDoneAfterResize(t *testing.T) {
 					want = append(want, row)
 				}
 			} else {
-				want = ansi.Cut(text, cols, ansi.Runes)
+				want = ansi.Rows(text, cols, ansi.Runes)
 			}
 			check(t, s, append(want, "next"), 4, len(want))
 		}
@@ -504,7 +504,7 @@ func TestRegionParkLate(t *testing.T) {
 	// A draw that finds the new size itself, before Resize is called,
 	// is at that moment too.
 	r.Size = func() (int, int, bool) { c, h := s.Size(); return c, h, true }
-	r.Draw(ansi.Cut(strings.Repeat("0123456789", 4), 16, ansi.Runes), []bool{true, true, false}, 2, 8)
+	r.Draw(ansi.Rows(strings.Repeat("0123456789", 4), 16, ansi.Runes), []bool{true, true, false}, 2, 8)
 	s.Resize(10, 12)
 	r.WriteAbove([]byte("log 2"))
 	if got := screenText(s, 4); got[0] != "keep" || got[1] != "log" || got[2] != "log 2" {
@@ -640,7 +640,7 @@ func (o *outOfReach) flush() int {
 // draw draws text, cut for the region's width, with the cursor at its
 // end, as a line editor does.
 func (o *outOfReach) draw(text string) int {
-	rows := ansi.Cut(text, o.r.Cols(), ansi.Runes)
+	rows := ansi.Rows(text, o.r.Cols(), ansi.Runes)
 	cont := make([]bool, len(rows))
 	for i := range len(rows) - 1 {
 		cont[i] = true
@@ -686,7 +686,7 @@ func TestRegionWriteAboveAfterLeftOut(t *testing.T) {
 	}
 	rows := o.tm.text()
 	screen := strings.Join(rows[len(rows)-3:], "")
-	if cut := ansi.Cut(text, 20, ansi.Runes); screen != strings.TrimRight(strings.Join(cut[len(cut)-3:], ""), " ") {
+	if cut := ansi.Rows(text, 20, ansi.Runes); screen != strings.TrimRight(strings.Join(cut[len(cut)-3:], ""), " ") {
 		t.Errorf("the window shows %q, want the last three rows of the text at 20 columns", rows[len(rows)-3:])
 	}
 }

@@ -1,8 +1,10 @@
 package subtitle
 
 import (
+	"cmp"
 	"encoding/binary"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -28,6 +30,7 @@ const (
 	trackTX3G                      // MP4 timed text
 	trackWebVTT
 	trackASS
+	trackTTML
 )
 
 // Decoder turns the packets of one subtitle track into cues.
@@ -46,7 +49,7 @@ type Decoder struct {
 }
 
 // NewDecoder returns a Decoder for a subtitle track: codec "text" (Matroska's
-// plain text and MP4's timed text), "webvtt" or "ass". For other codecs,
+// plain text and MP4's timed text), "webvtt", "ass" or "stpp" (TTML in MP4). For other codecs,
 // pictures among them, the error matches media.ErrUnsupported.
 func NewDecoder(t media.Track) (*Decoder, error) {
 	d := &Decoder{timescale: t.Timescale, runsLeft: maxRuns}
@@ -78,6 +81,8 @@ func NewDecoder(t media.Track) (*Decoder, error) {
 		p := &parser{maxCues: -1}
 		d.script = p.ass(decodeText(t.CodecPrivate, textenc.UTF8))
 		d.script.eventFormat = nil // the blocks have their own order
+	case media.CodecTTML:
+		d.kind = trackTTML
 	default:
 		return nil, fmt.Errorf("subtitle: codec %q: %w", t.Codec, media.ErrUnsupported)
 	}
@@ -114,11 +119,38 @@ func (d *Decoder) Decode(p media.Packet) ([]Cue, error) {
 		}
 	case trackWebVTT:
 		return d.webvtt(c, p.Data)
+	case trackTTML:
+		return d.ttml(c, p)
 	}
 	if c.Text == "" || c.End <= c.Start {
 		return nil, nil
 	}
 	return []Cue{c}, nil
+}
+
+// ttml reads a sample that is a document, whose times are those of the track:
+// what is of them in the time of the sample counts.
+func (d *Decoder) ttml(c Cue, p media.Packet) ([]Cue, error) {
+	text := decodeText(trimNUL(p.Data), textenc.UTF8)
+	if strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+	r := &parser{maxCues: DefaultMaxCues, runsLeft: maxRuns}
+	if _, err := r.ttml(text); err != nil {
+		return nil, err
+	}
+	out := r.cues[:0]
+	for _, x := range r.cues {
+		x.Start = max(x.Start, c.Start)
+		if p.Duration > 0 {
+			x.End = min(x.End, c.End)
+		}
+		if x.Start < x.End {
+			out = append(out, x)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Cue) int { return cmp.Compare(a.Start, b.Start) })
+	return out, nil
 }
 
 func trimNUL(b []byte) []byte {

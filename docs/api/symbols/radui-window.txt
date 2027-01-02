@@ -183,17 +183,17 @@ const KeyW Key
 const KeyX Key
 const KeyY Key
 const KeyZ Key
-const LayerBackground Layer  (experimental)
-const LayerBottom Layer  (experimental)
-const LayerEdgeBottom LayerEdges  (experimental)
-const LayerEdgeLeft LayerEdges  (experimental)
-const LayerEdgeRight LayerEdges  (experimental)
-const LayerEdgeTop LayerEdges  (experimental)
-const LayerKeyboardExclusive LayerKeyboard  (experimental)
-const LayerKeyboardNone LayerKeyboard  (experimental)
-const LayerKeyboardOnDemand LayerKeyboard  (experimental)
-const LayerOverlay Layer  (experimental)
-const LayerTop Layer  (experimental)
+const LayerBackground Layer
+const LayerBottom Layer
+const LayerEdgeBottom LayerEdges
+const LayerEdgeLeft LayerEdges
+const LayerEdgeRight LayerEdges
+const LayerEdgeTop LayerEdges
+const LayerKeyboardExclusive LayerKeyboard
+const LayerKeyboardNone LayerKeyboard
+const LayerKeyboardOnDemand LayerKeyboard
+const LayerOverlay Layer
+const LayerTop Layer
 const MenuRoleAbout MenuRole
 const MenuRoleEdit MenuRole
 const MenuRoleHelp MenuRole
@@ -246,9 +246,9 @@ const SubpixelUnknown Subpixel
 const TitleBarClient TitleBarPart
 const TitleBarDrag TitleBarPart
 const TitleBarMaximize TitleBarPart
-const TitleButtonClose TitleButton  (experimental)
-const TitleButtonMaximize TitleButton  (experimental)
-const TitleButtonMinimize TitleButton  (experimental)
+const TitleButtonClose TitleButton
+const TitleButtonMaximize TitleButton
+const TitleButtonMinimize TitleButton
 const TouchCancel TouchKind
 const TouchDown TouchKind
 const TouchMove TouchKind
@@ -262,7 +262,7 @@ var ErrIconUnsupported error = errUnsupportedHere("window icons are")
 var ErrNoBeginFrame
 var ErrNoClipboardData
 var ErrNoFileDialogs = errors.New("window: the desktop has no file dialog service")
-var ErrNoLayerShell error  (experimental)
+var ErrNoLayerShell error
 var ErrNoPopups = errors.New("window: popups not supported")
 var ErrNoSessions error  (experimental)
 var ErrUnsupported error = unsupportedError("window: platform not supported")
@@ -296,7 +296,7 @@ func (a *App) SetClipboard(text string)
 func (a *App) SetClipboardData(data map[string][]byte) error
 func (a *App) SetKeepRunning(on bool)
 func (a *App) SetPrimarySelection(text string)
-func (a *App) TitleButtons() TitleButtonLayout  (experimental)
+func (a *App) TitleButtons() TitleButtonLayout
 func (a *App) TouchInput() error
 type AppOptions struct  (experimental)
 field AppOptions.NoSystemFullScreenItem bool  (experimental)
@@ -435,15 +435,15 @@ field KeyLayout.Plain rune
 field KeyLayout.Position Key
 field KeyLayout.Shifted rune
 field KeyLayout.Typed rune
-type Layer uint8  (experimental)
-type LayerEdges uint8  (experimental)
-type LayerKeyboard uint8  (experimental)
-type LayerOptions struct  (experimental)
-field LayerOptions.Anchor LayerEdges  (experimental)
-field LayerOptions.ExclusiveZone int  (experimental)
-field LayerOptions.Keyboard LayerKeyboard  (experimental)
-field LayerOptions.Layer Layer  (experimental)
-field LayerOptions.Namespace string  (experimental)
+type Layer uint8
+type LayerEdges uint8
+type LayerKeyboard uint8
+type LayerOptions struct
+field LayerOptions.Anchor LayerEdges
+field LayerOptions.ExclusiveZone int
+field LayerOptions.Keyboard LayerKeyboard
+field LayerOptions.Layer Layer
+field LayerOptions.Namespace string
 type MenuEvent struct
 field MenuEvent.ID int
 func (e MenuEvent) Target() *Window
@@ -476,14 +476,14 @@ func (e MoveEvent) Target() *Window
 field MoveEvent.Window *Window
 field MoveEvent.X int
 field MoveEvent.Y int
-type OptionAsAlt uint8  (experimental)
+type OptionAsAlt uint8
 type Options struct
 field Options.AppID string
 field Options.Corners Corners  (experimental)
 field Options.CustomTitleBar bool
 field Options.HandleCloseKey bool
 field Options.Height int
-field Options.Layer *LayerOptions  (experimental)
+field Options.Layer *LayerOptions
 field Options.MaxHeight int
 field Options.MaxWidth int
 field Options.Maximized bool
@@ -619,13 +619,13 @@ field TitleBarEvent.Custom bool
 func (e TitleBarEvent) Target() *Window
 field TitleBarEvent.Window *Window
 type TitleBarPart uint8
-type TitleButton uint8  (experimental)
-type TitleButtonLayout struct  (experimental)
-field TitleButtonLayout.Left []TitleButton  (experimental)
-field TitleButtonLayout.Right []TitleButton  (experimental)
-type TitleButtonsEvent struct  (experimental)
-field TitleButtonsEvent.Layout TitleButtonLayout  (experimental)
-func (TitleButtonsEvent) Target() *Window  (experimental)
+type TitleButton uint8
+type TitleButtonLayout struct
+field TitleButtonLayout.Left []TitleButton
+field TitleButtonLayout.Right []TitleButton
+type TitleButtonsEvent struct
+field TitleButtonsEvent.Layout TitleButtonLayout
+func (TitleButtonsEvent) Target() *Window
 type TouchEvent struct
 field TouchEvent.ID int
 field TouchEvent.Kind TouchKind
@@ -694,7 +694,7 @@ func (w *Window) SetMaxSize(width, height int) error
 func (w *Window) SetMaximized(on bool)
 func (w *Window) SetMenu(menus []MenuItem) bool
 func (w *Window) SetMinSize(width, height int) error
-func (w *Window) SetOptionAsAlt(o OptionAsAlt) bool  (experimental)
+func (w *Window) SetOptionAsAlt(o OptionAsAlt) bool
 func (w *Window) SetPrimarySelection(text string)
 func (w *Window) SetScreenPosition(x, y int) bool
 func (w *Window) SetShortcutCapture(on bool) bool

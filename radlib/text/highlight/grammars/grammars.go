@@ -35,6 +35,7 @@ import (
 	"sync"
 
 	"git.radon.win/radon/radgo/radlib/text/highlight"
+	"git.radon.win/radon/radgo/radlib/text/highlight/internal/lazyhook"
 )
 
 //go:embed data/*.json.gz
@@ -196,17 +197,26 @@ func Source(l Language) ([]byte, error) {
 	return io.ReadAll(r)
 }
 
+// ownTypes has the fileTypes and firstLineMatch of the grammars that have
+// any, so that they need not be parsed for them. A test compares them.
+var ownTypes = map[string]struct {
+	fileTypes []string
+	firstLine string
+}{
+	"toml": {[]string{"toml"}, ""},
+	"yaml": {[]string{"yaml", "yml", "rviz", "reek", "clang-format", "yaml-tmlanguage", "syntax", "sublime-syntax"}, `^%YAML( ?1.\d+)?`},
+}
+
 // Register adds every bundled grammar to r, with its file extensions and
-// names (Registry.AddFileTypes), so r.ForFile finds them too.
+// names (Registry.AddFileTypes), so r.ForFile finds them too. Each is
+// parsed when it is first used. The error is always nil.
 func Register(r *highlight.Registry) error {
 	for _, l := range languages {
-		src, err := Source(l)
-		if err != nil {
-			return err
+		g := lazyhook.Grammar{Scope: l.Scope, Source: func() ([]byte, error) { return Source(l) }}
+		if own, ok := ownTypes[l.Name]; ok {
+			g.FileTypes, g.FirstLine = own.fileTypes, own.firstLine
 		}
-		if _, err := r.Add(src); err != nil {
-			return err
-		}
+		lazyhook.Add(r, g)
 		r.AddFileTypes(l.Scope, l.Extensions...)
 		r.AddFileTypes(l.Scope, l.Filenames...)
 	}

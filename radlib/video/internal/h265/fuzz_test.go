@@ -16,7 +16,7 @@ func joined(nals [][]byte) []byte {
 	return out
 }
 
-func seeds(f *testing.F) [][][]byte {
+func seeds(f testing.TB) [][][]byte {
 	out := [][][]byte{append(headerSets(), synthSlices()...), sccSets(false), sccSets(true)}
 	for _, b := range behaviours {
 		s := bufferSets(b.size, b.reorder, b.latency)

@@ -143,8 +143,32 @@ func parseSlice(nal, buf []byte, params func(pps uint8) (*SPS, *PPS, error)) (*S
 	if h.NalRefIdc != 0 {
 		r.marking(h)
 	}
+	if pps.EntropyCodingMode && inter {
+		r.ueMax(2) // cabac_init_idc
+	}
+	qp := 26 + int32(pps.PicInitQpMinus26)
+	r.seIn(-6*int32(sps.BitDepthLuma-8)-qp, 51-qp) // slice_qp_delta
+	if h.SliceType == SliceSP || h.SliceType == SliceSI {
+		if h.SliceType == SliceSP {
+			r.flag() // sp_for_switch_flag
+		}
+		qs := 26 + int32(pps.PicInitQsMinus26)
+		r.seIn(-qs, 51-qs) // slice_qs_delta
+	}
+	if pps.DeblockingFilterControlPresent {
+		if r.ueMax(2) != 1 {
+			r.seIn(-6, 6)
+			r.seIn(-6, 6)
+		}
+	}
 	if r.bad {
 		return nil, nil, nil, buf, bad
+	}
+	if pps.EntropyCodingMode {
+		r.pos = (r.pos + 7) &^ 7 // where the data begins
+	}
+	if len(buf) < headerBytes && !r.more() { // else there is more than buf
+		return nil, nil, nil, buf, fmt.Errorf("%w: a slice without data", ErrData)
 	}
 	return h, sps, pps, buf, nil
 }

@@ -30,9 +30,14 @@ type focusWatch struct {
 }
 
 // noteFocus remembers the watchers around w, which now has the focus, so
-// that syncFocusWithin tells them when it leaves.
+// that syncFocusWithin tells them when it leaves, and has the
+// InnerWindows around w return to it.
 func (r *Root) noteFocus(w Widget) {
-	for ; w != nil; w = w.WidgetBase().parent {
+	focused, from := w, w
+	for ; w != nil; from, w = w, w.WidgetBase().parent {
+		if o, ok := w.(*InnerWindow); ok && from == o.content {
+			o.last = focused
+		}
 		if _, ok := w.(FocusWithinWatcher); !ok {
 			continue
 		}

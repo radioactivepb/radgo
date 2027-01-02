@@ -29,9 +29,10 @@ func TestExportedErrors(t *testing.T) {
 	if err := d.computeImageSize(); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("over DefaultMaxPixels: %v, want ErrTooLarge", err)
 	}
-	d.seq.MaxWidth = 100
-	if err := d.computeImageSize(); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("over the sequence maximum: %v, want ErrInvalid", err)
+	// The sequence header's maximum is no limit: SVT-AV1 writes larger frames.
+	d.seq.MaxWidth, d.fh.frameHeight = 100, 100
+	if err := d.computeImageSize(); err != nil {
+		t.Fatalf("over the sequence maximum: %v", err)
 	}
 	if !errors.Is(errTruncated, ErrInvalid) {
 		t.Fatal("truncated data does not match ErrInvalid")

@@ -2235,6 +2235,7 @@ func (c *CodeEditor) Paint(p *Painter) {
 
 	// Gutter marks, then line numbers, right-aligned, drawn digit by
 	// digit from cached layouts.
+	view = p.view() // without the clip of the text
 	marks := c.gutterMarks(t, first, last)
 	if marks != nil {
 		c.paintGutterMarks(p, marks, first, oy)

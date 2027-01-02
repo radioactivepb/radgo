@@ -302,7 +302,7 @@ NewFromReader returns a buffer holding everything read from r.
 func NewString(s string) *Buffer
 ```
 
-NewString returns a buffer holding s.
+NewString returns a buffer holding s, which it keeps as InsertString does.
 
 <a name="Buffer.Apply"></a>
 ### func (\*Buffer) Apply
@@ -454,7 +454,7 @@ Insert inserts text at off.
 func (b *Buffer) InsertString(off int, s string)
 ```
 
-InsertString inserts s at off. A long string, of a megabyte and more, isn't copied, so it costs no memory beside the string itself.
+InsertString inserts s at off. A long string, of a megabyte and more, isn't copied, so it costs no memory beside the string itself. One that was made of bytes with package unsafe must keep them as they are for as long as the Buffer, or a Snapshot of it, is in use.
 
 <a name="Buffer.IsClean"></a>
 ### func (\*Buffer) IsClean

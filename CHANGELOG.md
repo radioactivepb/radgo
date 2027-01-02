@@ -64,6 +64,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### Project
 
 - A cookbook from tasks to packages and examples, checked by tests, and pages on app conventions, on what belongs in radgo and on API consistency (#738, #780, #781, #786, #790, #793).
+- Cookbook rows and examples for AirPlay, capture, effects, interlaced video, several cursors, sortable tables, the saved mark, LiveResize and the sandbox helper.
 - A generated API index (llms.txt, docs/api) with a search: `go run ./internal/apiindex -q "play sound"` (#785, #788).
 - apicompat checks type parameters of generic aliases, embedded field names through aliases, and linux/arm64 (#789). Every Go file is checked for outside imports and production cgo, and tests also run without cgo (#783). CI builds and vets one list of targets, now with linux/arm; SUPPORT.md has each platform's limits (#792).
 - Consumer apps in testdata and scripts/downstream.sh check apps and real consumer repositories against the candidate (#787). Benchmarks compare base and head in the same job, with allocations as the strict gate (#791).

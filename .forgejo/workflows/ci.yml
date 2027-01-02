@@ -333,7 +333,7 @@ jobs:
           if [ "$RADLIB" = true ]; then pkgs="./radlib/... ./internal/..."; fi
           if [ "$RADUI" = true ]; then pkgs="$pkgs ./radui/..."; fi
           all=$(go list $pkgs)
-          list=$(scripts/ci-shard.sh ${{ matrix.shard }} 3 <<<"$all")
+          list=$(echo "$all" | scripts/ci-shard.sh ${{ matrix.shard }} 3)
           echo "$list"
           CGO_ENABLED=1 go test -race -timeout 35m $list
 

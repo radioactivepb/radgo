@@ -7,7 +7,6 @@
 958 radui/widget
 939 radlib/storage/filesync
 651 radlib/image/docscan
-636 radui/gfx/gpu/internal/paint
 630 radlib/math/geom
 585 radlib/sys/term/internal/live
 524 radui/widget/terminal
@@ -19,6 +18,7 @@
 319 radlib/image/svg
 309 radui/gfx/gpu
 286 radlib/compress/ppmd
+272 radui/gfx/gpu/internal/paint
 234 radlib/image/jpx
 227 radlib/archive/sevenzip
 227 radui/widget/dock

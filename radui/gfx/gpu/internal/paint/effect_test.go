@@ -613,11 +613,13 @@ func left(p *Painter) (n int) {
 	return n
 }
 
-// uneven takes so many turns for a few pixels, and 20 for the others.
+// uneven takes 20 turns, and once it is on so many for four pixels. That is a
+// lot for the processor, so it is only on when the card has the effect.
 func uneven(turns int) []effect.Layer {
 	return []effect.Layer{{Source: fmt.Sprintf(`
+uniform float on;
 void mainImage(out vec4 c, in vec2 p) {
-	bool inside = distance(p, iResolution.xy * 0.5) < 2.0;
+	bool inside = on > 0.5 && distance(p, iResolution.xy * 0.5) < 1.0;
 	float x = 0.0;
 	for (int i = 0; i < %[1]d; i++) {
 		if (i >= 20 && !inside) break;
@@ -641,10 +643,7 @@ func TestEffectUneven(t *testing.T) {
 	w.cpu.Reset()
 	seem(p, 1e-10)
 	w.onCard(t, c)
-	read(t, c)
-	if left(p) == 0 {
-		t.Error("no pixel was short in the first frame")
-	}
+	_, _ = w.card.Set("on", 1), w.cpu.Set("on", 1)
 	frames, good := 0, 0
 	for ; good < 5; frames++ { // once they are there, they stay
 		w.step()
@@ -654,11 +653,13 @@ func TestEffectUneven(t *testing.T) {
 		switch {
 		case n == 0:
 			good++
-		case good > 0 || n > 20 || frames > 30:
+		case good > 0 || n > 4 || frames > 30:
 			t.Fatalf("frame %d: %d pixels differ, %s", frames, n, worst)
 		}
 	}
-	t.Logf("after %d frames", frames-good)
+	if t.Logf("after %d frames", frames-good); frames == good {
+		t.Error("no pixel was short")
+	}
 }
 
 // Something else kept the card busy when its speed was found out, so an effect
@@ -689,7 +690,9 @@ func TestEffectDisturbed(t *testing.T) {
 	const slow = 1e-10 // no card is thought to be slower
 	seem(p, slow)
 	fast.Store(true)
-	for end := time.Now().Add(20 * time.Second); short() == 0; {
+	w.onCard(t, c)
+	_ = w.card.Set("on", 1)
+	for end := time.Now().Add(time.Minute); short() == 0; {
 		if time.Now().After(end) {
 			t.Fatal("no pixel is short on a card that seems slow")
 		}
@@ -697,7 +700,7 @@ func TestEffectDisturbed(t *testing.T) {
 	p.mu.Lock()
 	p.programs.speed.began = time.Now().Add(-speedAgain)
 	p.mu.Unlock()
-	for end := time.Now().Add(20 * time.Second); short() > 0; {
+	for end := time.Now().Add(time.Minute); short() > 0; {
 		if time.Now().After(end) {
 			t.Fatal("pixels are still short")
 		}

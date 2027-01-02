@@ -150,6 +150,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`media/player/remote`](../media/player/remote) | opens a video or sound on a web server for media/player: a file, or a stream of the HTTP Live Streaming (.m3u8) or MPEG-DASH (.mpd) kind. |
 | [`media/speex`](../media/speex) | decodes Speex speech: .spx files and the Speex tracks of FLV files, narrowband, wideband and ultra-wideband. |
 | [`media/subtitle`](../media/subtitle) | reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as tracks of video files, and the captions and teletext of television. |
+| [`media/subtitle/ass`](../media/subtitle/ass) | draws the subtitles of ASS and SSA scripts the way their authors styled them: placed, turned in space, outlined, blurred, moving, fading, sung along, clipped, and drawn from shapes, in the fonts that the file brings along. |
 | [`media/tags`](../media/tags) | reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art. |
 | [`media/vorbis`](../media/vorbis) | decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files. |
 | [`media/wav`](../media/wav) | reads and writes WAVE audio files (.wav), and plays the uncompressed sound of Matroska, MP4, MOV and CAF files. |
@@ -159,6 +160,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/bloburl`](../net/bloburl) | is a blob URL store (W3C File API 8): it mints "blob:<origin>/<uuid>" URLs for in-memory or file-backed data, resolves them, and revokes them. |
 | [`net/cookiejar`](../net/cookiejar) | is a cookie store following RFC 6265bis (the current revision of HTTP State Management): Set-Cookie parsing, the storage model with Secure/__Secure-/__Host- rules, SameSite enforcement, partitioned cookies (CHIPS), eviction limits, and saving to disk. |
 | [`net/dataurl`](../net/dataurl) | decodes data: URLs with the Fetch Standard's data: URL processor, and implements forgiving-base64 (the Infra Standard's base64 used by data: URLs and atob). |
+| [`net/dlna`](../net/dlna) | finds UPnP and DLNA media servers and players on the local network, browses and searches them, and plays on a TV. |
 | [`net/dnsmsg`](../net/dnsmsg) | builds DNS queries and parses answers in the RFC 1035 wire format, enough for a stub resolver such as DNS-over-HTTPS (RFC 8484). |
 | [`net/doh`](../net/doh) | is a DNS-over-HTTPS stub resolver (RFC 8484). |
 | [`net/download`](../net/download) | fetches a URL into a local file over net/http, so that an interrupted download resumes where it stopped, a damaged one is never published, and the user sees how far it got. |

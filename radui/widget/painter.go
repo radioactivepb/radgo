@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image"
 	"math"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -41,6 +42,40 @@ func (p *Painter) Direction() Direction {
 	return DirLTR
 }
 
+// view returns the part of the plane, in the painter's coordinates as they
+// are now, that what is drawn can show in: the box around the clip. A scroll
+// repaints only the strip that came into view, and a widget with many parts
+// need not lay out or draw those outside of it. It is everything for a
+// canvas that doesn't tell its clip, such as a PDF page, or is turned.
+func (p *Painter) view() gfx.Rect {
+	all := gfx.Rect{X: -1e15, Y: -1e15, W: 2e15, H: 2e15}
+	c, ok := p.Canvas.(interface{ Clip() image.Rectangle })
+	m := p.Canvas.Transform()
+	if !ok || m.B != 0 || m.C != 0 || m.A <= 0 || m.D <= 0 {
+		return all
+	}
+	r := c.Clip()
+	return gfx.Rect{X: (float64(r.Min.X) - m.E) / m.A, Y: (float64(r.Min.Y) - m.F) / m.D, W: float64(r.Dx()) / m.A, H: float64(r.Dy()) / m.D}
+}
+
+// within reports whether all of a is inside b.
+func within(a, b gfx.Rect) bool {
+	return a.X >= b.X && a.Y >= b.Y && a.X+a.W <= b.X+b.W && a.Y+a.H <= b.Y+b.H
+}
+
+// insideRound reports whether all of a is inside r with corners of radius
+// rad, and beside or between them.
+func insideRound(a, r gfx.Rect, rad float64) bool {
+	return within(a, gfx.Rect{X: r.X + rad, Y: r.Y, W: r.W - 2*rad, H: r.H}) || within(a, gfx.Rect{X: r.X, Y: r.Y + rad, W: r.W, H: r.H - 2*rad})
+}
+
+// touches reports whether r, or what is drawn up to margin outside of it,
+// reaches into view.
+func touches(view, r gfx.Rect, margin float64) bool {
+	return r.X-margin < view.X+view.W && view.X < r.X+r.W+margin &&
+		r.Y-margin < view.Y+view.H && view.Y < r.Y+r.H+margin
+}
+
 // Save and Restore push and pop the transform and clip.
 func (p *Painter) Save() { p.Canvas.Save() }
 
@@ -65,8 +100,18 @@ func (p *Painter) FillRound(r gfx.Rect, rad float64, c gfx.Color) {
 		p.Canvas.FillRect(r, c)
 		return
 	}
+	rad = min(rad, r.W/2, r.H/2)
+	view := p.view()
+	px := 1 / max(p.Scale, 1e-3) // antialiasing
+	if !touches(view, r, px) {
+		return
+	}
+	if insideRound(view.Inset(-px), r, rad) {
+		p.Canvas.FillRect(view, c) // the corners are elsewhere
+		return
+	}
 	p.path.Reset()
-	p.path.RoundRect(r, min(rad, r.W/2, r.H/2))
+	p.path.RoundRect(r, rad)
 	p.Canvas.Fill(&p.path, c)
 }
 
@@ -110,6 +155,13 @@ func (p *Painter) Checkerboard(r gfx.Rect, rad, cell float64) {
 // 1-pixel border is crisp at integer coordinates.
 func (p *Painter) StrokeRound(r gfx.Rect, rad, w float64, c gfx.Color) {
 	if c.A == 0 || r.Empty() || w <= 0 {
+		return
+	}
+	// Nothing of it shows in a part of the window that lies inside it: the
+	// frame around a list, when a strip of the rows is painted.
+	view := p.view()
+	px := 1 / max(p.Scale, 1e-3) // antialiasing
+	if !touches(view, r, px) || insideRound(view.Inset(-px), r.Inset(w), max(rad-w, 0)) {
 		return
 	}
 	in := r.Inset(w / 2)

@@ -66,6 +66,9 @@ Package map
                see its PROVENANCE.md)  BSD-3-Clause (section 32)
   radlib/image/jxl  libjxl (the decoder, translated in large parts)
                BSD-3-Clause (section 33)
+  radlib/media/subtitle/ass  libass 0.17.1 (see its PROVENANCE.md)  ISC;
+               FreeType 2.13.2 (how letters are made bold)  FreeType License
+               (section 34)
   radlib/media/vorbis  floor1_inverse_dB_table of the Vorbis I specification
                (Xiph.Org), numbers only, no code, no notice required
   radlib/image/svg  resvg test files and subsets of Noto Sans, M PLUS 1p
@@ -1329,7 +1332,7 @@ It is licensed under the three-clause BSD licence; the full text is in
 LICENSES/BSD-3-Clause-libjxl.txt.
 
 
-33. G.722 and G.726 decoders (radlib/media/internal/g72x)
+34. G.722 and G.726 decoders (radlib/media/internal/g72x)
 ---------------------------------------------------------
 
 The G.726 decoder is a translation into Go of Sun Microsystems' code for
@@ -1367,6 +1370,42 @@ It is based in part on the Carnegie Mellon ADPCM program, Copyright (c) 1993
 by Carnegie Mellon University, by Chengxiang Lu and Alex Hauptmann, whose
 use "for any research or commercial purpose, is completely unrestricted";
 the authors ask for acknowledgement of its origin, which this is.
+
+
+35. libass and FreeType (radlib/media/subtitle/ass)
+---------------------------------------------------
+
+radlib/media/subtitle/ass is for the most part a translation into Go of
+libass 0.17.1 (https://github.com/libass/libass). Its PROVENANCE.md says what
+comes from which file, and what was changed. libass is under the ISC License:
+
+    Copyright (C) 2006-2016 libass contributors
+
+    Permission to use, copy, modify, and/or distribute this software for any
+    purpose with or without fee is hereby granted, provided that the above
+    copyright notice and this permission notice appear in all copies.
+
+    THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+    WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+    MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+    ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+    WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+    ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+    OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Its source files name these holders, with the same permission:
+
+    Copyright (C) 2006 Evgeniy Stepanov
+    Copyright (C) 2009, 2011 Grigori Goronzy
+    Copyright (C) 2015, 2016 Vabishchevich Nikolay
+
+Letters of a font without a bold face are made bold as FreeType 2.13.2 does it
+(FT_Outline_EmboldenXY, https://freetype.org), rewritten in Go:
+
+    Portions of this software are copyright © 2023 The FreeType
+    Project (https://freetype.org).  All rights reserved.
+
+The FreeType License is in LICENSES/FTL.txt.
 
 
 Part 2: radui

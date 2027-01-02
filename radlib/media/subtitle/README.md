@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/media/subtitle"
 ```
 
-Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as tracks of video files, and the captions and teletext of television. It draws nothing: a program shows the cues that are due over its picture.
+Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt), Advanced SubStation (.ass, .ssa) and TTML (.ttml, .dfxp), as files and as tracks of video files, and the captions and teletext of television. It draws nothing: a program shows the cues that are due over its picture.
 
 Parse reads a subtitle file:
 
@@ -28,7 +28,7 @@ d, err := subtitle.NewDecoder(track)
 cues, err := d.Decode(packet)
 ```
 
-The text of a cue is plain: the markup of the file is in Cue.Runs. What is read of the styling is bold, italic, underline, strike\-out, colours, font, size, alignment and position. Animations, karaoke timing, vector drawings and fonts attached to a script are left out.
+The text of a cue is plain: the markup of the file is in Cue.Runs. What is read of the styling is bold, italic, underline, strike\-out, colours, font, size, alignment and position. An ASS script can say much more: it can move, turn and blur text, time it to a song and draw shapes. Package subtitle/ass draws all of that, from Cue.ASS.
 
 Subtitles of Blu\-ray discs (PGS), DVDs (VobSub) and DVB television are pictures, not text. A PictureDecoder turns their tracks' packets into Screens, SUPReader reads .sup files and OpenVobSub a pair of .idx and .sub files:
 
@@ -56,6 +56,8 @@ for _, s := range list {
 
 Of DVB subtitles (ETSI EN 300 743), those made of character codes and the alternative color tables of ultra high definition are left out.
 
+Of TTML the text profile of IMSC 1 and EBU\-TT\-D are read, which streaming services and European broadcasters use. Pictures, animations, vertical text, padding and line heights are left out, and ruby leaves only its base. Text without a region goes to the bottom, as players do and the standard doesn't. TTML is a Recommendation of the W3C, whose members license what their patents have on it free of charge.
+
 Television has two more kinds of text. Closed captions, CEA\-608 and CEA\-708, are inside the pictures of North American broadcasts and DVDs (MPEG\-2, H.264, H.265) or in caption tracks of MP4 files; a CaptionDecoder reads them. Teletext subtitles (ETSI EN 300 706), as European broadcasts have them, are tracks of transport streams; a TeletextDecoder reads them. Both give a TextScreen each time the words on the screen change:
 
 ```
@@ -81,6 +83,8 @@ Experimental: new in 1.3.
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [type ASSEvent](<#ASSEvent>)
+- [type ASSScript](<#ASSScript>)
 - [type Align](<#Align>)
 - [type CaptionChannel](<#CaptionChannel>)
   - [func CaptionService(n int) CaptionChannel](<#CaptionService>)
@@ -95,6 +99,7 @@ Experimental: new in 1.3.
 - [type Decoder](<#Decoder>)
   - [func NewDecoder(t media.Track) (\*Decoder, error)](<#NewDecoder>)
   - [func (d \*Decoder) Decode(p media.Packet) ([]Cue, error)](<#Decoder.Decode>)
+- [type Font](<#Font>)
 - [type Format](<#Format>)
   - [func (f Format) String() string](<#Format.String>)
 - [type Loaded](<#Loaded>)
@@ -155,6 +160,48 @@ var (
     // media.ErrTooLarge.
     ErrTooLarge = errs.Kind("subtitle: too large", media.ErrTooLarge)
 )
+```
+
+<a name="ASSEvent"></a>
+## type ASSEvent
+
+ASSEvent is the line of an ASS or SSA script that a Cue was read from, with its override tags. Package subtitle/ass draws it with all of its styling.
+
+Experimental: new in 1.5.
+
+```go
+type ASSEvent struct {
+    // Script is what the events of a file or track share.
+    Script *ASSScript
+    // ReadOrder is the event's place among those of the script. Of events in
+    // the same Layer, later ones are drawn over earlier ones.
+    ReadOrder int
+    Layer     int
+    // Style and Name are the style's name and that of who speaks.
+    Style, Name string
+    // MarginL, MarginR and MarginV are in the script's pixels. 0 means
+    // those of the style.
+    MarginL, MarginR, MarginV int
+    Effect                    string
+    Text                      string
+}
+```
+
+<a name="ASSScript"></a>
+## type ASSScript
+
+ASSScript is what the events of an ASS or SSA script share.
+
+Experimental: new in 1.5.
+
+```go
+type ASSScript struct {
+    // Header is the script without its events and attachments: the sections
+    // [Script Info] and [V4+ Styles], and the order of the events' fields.
+    Header string
+    // Fonts are those in the script's [Fonts].
+    Fonts []Font
+}
 ```
 
 <a name="Align"></a>
@@ -364,7 +411,8 @@ type Cue struct {
     // screen from Start up to, not including, End.
     Start, End time.Duration
 
-    // Text is the text without markup, its lines separated by "\n".
+    // Text is the text without markup, its lines separated by "\n". It is
+    // empty where an ASS script only draws shapes.
     Text string
     // Runs is Text cut into pieces of one style each. It is nil when none
     // of the text has a style.
@@ -381,6 +429,13 @@ type Cue struct {
     // Layer orders cues that are on screen together: higher ones are
     // drawn over lower ones.
     Layer int
+
+    // ASS is the line of the script that the cue comes from, for package
+    // subtitle/ass, which draws what the fields above can't say. It is nil
+    // for other formats.
+    //
+    // Experimental: new in 1.5.
+    ASS *ASSEvent
 }
 ```
 
@@ -442,7 +497,7 @@ func main() {
 func NewDecoder(t media.Track) (*Decoder, error)
 ```
 
-NewDecoder returns a Decoder for a subtitle track: codec "text" (Matroska's plain text and MP4's timed text), "webvtt" or "ass". For other codecs, pictures among them, the error matches media.ErrUnsupported.
+NewDecoder returns a Decoder for a subtitle track: codec "text" (Matroska's plain text and MP4's timed text), "webvtt", "ass" or "stpp" (TTML in MP4). For other codecs, pictures among them, the error matches media.ErrUnsupported.
 
 <a name="Decoder.Decode"></a>
 ### func (\*Decoder) Decode
@@ -452,6 +507,23 @@ func (d *Decoder) Decode(p media.Packet) ([]Cue, error)
 ```
 
 Decode returns the cues of a packet of the Decoder's track, with their times. A packet can hold none (MP4 marks the pauses with empty ones) or, for WebVTT, several. The cues of a stretch of video are those of the packets of that stretch; one that began before the place of a seek is not seen until its packet is.
+
+<a name="Font"></a>
+## type Font
+
+Font is a font file that comes with subtitles.
+
+Experimental: new in 1.5.
+
+```go
+type Font struct {
+    // Name is what the file is called. It needn't be the font's name.
+    Name string
+    // Data is a TrueType or OpenType font, or a collection of them. It must
+    // not be changed.
+    Data []byte
+}
+```
 
 <a name="Format"></a>
 ## type Format
@@ -475,6 +547,10 @@ const (
     // them; Sidecar.Load does.
     SUP
     IDX
+    // TTML is the W3C's Timed Text Markup Language, in XML.
+    //
+    // Experimental: new in 1.5.
+    TTML
 )
 ```
 
@@ -499,7 +575,7 @@ type Loaded struct {
     Language                string
     Forced, HearingImpaired bool
     Label                   string
-    Script                  *Script     // of .srt, .vtt and .ass files
+    Script                  *Script     // of files of text
     Pictures                PictureList // of .sup files and .idx pairs
 }
 ```

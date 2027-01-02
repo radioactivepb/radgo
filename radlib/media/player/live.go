@@ -57,6 +57,7 @@ type source struct {
 
 	// A picture track gets a track for each channel instead.
 	inside map[subtitle.CaptionChannel]*textTrack
+	off    bool // the picture's format has no captions now
 }
 
 type reading struct {
@@ -139,6 +140,25 @@ func (x *texts) watch(video *media.Track) {
 	}
 }
 
+// turn is told that the picture goes on in another format.
+func (x *texts) turn(t media.Track) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if t.Kind != media.KindVideo {
+		return
+	}
+	old, s := x.sources[t.ID], newSource(t)
+	switch {
+	case old == nil && s != nil:
+		s.inside = map[subtitle.CaptionChannel]*textTrack{}
+		x.sources[t.ID] = s
+	case old != nil && s != nil:
+		old.readers, old.off = s.readers, false // the tracks stay
+	case old != nil:
+		old.off = true
+	}
+}
+
 // restart is told that a reader goes on at another place.
 func (x *texts) restart(reader int) {
 	x.mu.Lock()
@@ -154,7 +174,7 @@ func (x *texts) decode(p media.Packet, reader int) (made []*textTrack, grown []i
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	s := x.sources[p.Track]
-	if s == nil || s.inside != nil && p.Track != x.video {
+	if s == nil || s.off || s.inside != nil && p.Track != x.video {
 		return nil, nil
 	}
 	r := &s.readers[reader]
@@ -168,6 +188,9 @@ func (x *texts) flush(reader int) (made []*textTrack, grown []int) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	for id, s := range x.sources {
+		if s.off {
+			continue
+		}
 		r := &s.readers[reader]
 		if f, ok := r.dec.(interface{ Flush() []subtitle.TextScreen }); ok {
 			m, g := s.take(id, r, f.Flush(), len(x.sources))
@@ -205,7 +228,7 @@ func (s *source) take(id int, r *reading, screens []subtitle.TextScreen, sources
 		}
 		// A picture's captions may have maxCaptionTracks tracks, and every
 		// other source one.
-		t.show(sc, r, maxCueBytes/(maxCaptionTracks+sources))
+		t.show(sc, r, maxLiveBytes/(maxCaptionTracks+sources))
 		if s.inside == nil {
 			grown = append(grown, id)
 		} else if t.live.id != 0 {

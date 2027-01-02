@@ -44,6 +44,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"io/fs"
 	"slices"
 	"strings"
 	"time"
@@ -88,6 +89,7 @@ type File struct {
 	title    string
 	chapters []media.Chapter
 	duration time.Duration
+	attached *matroska.Reader // nil if the kind of file has no attachments
 }
 
 var (
@@ -147,7 +149,7 @@ func Open(r io.Reader) (*File, error) {
 		if err != nil {
 			return nil, err
 		}
-		f.r, f.title, f.chapters = d, d.Title, d.Chapters()
+		f.r, f.title, f.chapters, f.attached = d, d.Title, d.Chapters(), d
 	case Ogg:
 		d, err := ogg.NewReader(r)
 		if err != nil {
@@ -291,3 +293,26 @@ func (f *File) Title() string { return f.title }
 // Chapters returns the file's chapters in order, or nil. Those of MP4 and
 // Matroska files are read.
 func (f *File) Chapters() []media.Chapter { return f.chapters }
+
+// Attachments returns the files inside the file, which Matroska files can
+// have, such as the fonts of their subtitles. Like those of a
+// matroska.Reader they need an io.ReadSeeker. Do not change the slice.
+//
+// Experimental: new in 1.5.
+func (f *File) Attachments() []media.Attachment {
+	if f.attached == nil {
+		return nil
+	}
+	return f.attached.Attachments()
+}
+
+// ReadAttachment reads a file that Attachments lists, by its place there. The
+// next packet stays the same.
+//
+// Experimental: new in 1.5.
+func (f *File) ReadAttachment(i int) ([]byte, error) {
+	if f.attached == nil {
+		return nil, fmt.Errorf("demux: attachment %d: %w", i, fs.ErrNotExist)
+	}
+	return f.attached.ReadAttachment(i)
+}

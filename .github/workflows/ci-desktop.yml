@@ -467,6 +467,14 @@ jobs:
             Stop-Process -Id $id -Force
             Start-Sleep -Seconds 2
           }
+      - name: keep the firewall from asking
+        # Windows asks whether a test that listens on the network may, in a
+        # "Windows Security" window that darkens and covers the whole desktop
+        # for the rest of the job (net/mdns and net/ice do; Jan 1, 2027).
+        # Nobody is there to answer. What it lets through stays the same.
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        shell: pwsh
+        run: Set-NetFirewallProfile -All -NotifyOnListen False
       - name: build (CGO_ENABLED=0)
         if: matrix.shard == 1
         env:

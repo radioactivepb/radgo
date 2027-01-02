@@ -37,6 +37,10 @@ The times in the file count, not the number of sound samples: the clocks of a ca
 
 When the sound device goes away, a video plays on in silence and has its sound back as soon as there is a device. Without a picture the state is Failed, and Play goes on from there.
 
+### Streams
+
+A demuxer that has the methods Window, Begin and Interrupt of media/dash's Reader can be a live stream: it begins in the middle, its Duration is 0, and Window says from when to when Seek can go. After a pause so long that the server doesn't have the place any more, the Player goes on with the oldest moment that there is. Where a stream changes its formats, and says so with a \*media.FormatChange, the Player takes other decoders.
+
 ### One file after another
 
 SetNext joins the sound of two files without a gap, as an album needs it. What an encoder has added at the start and the end is left out where the file says how much that is; AAC in .aac files and transport streams doesn't.
@@ -116,6 +120,7 @@ ended <nil>
   - [func (p \*Player) Chapters() []media.Chapter](<#Player.Chapters>)
   - [func (p \*Player) Close() error](<#Player.Close>)
   - [func (p \*Player) Cues() (cues []subtitle.Cue, stays time.Duration)](<#Player.Cues>)
+  - [func (p \*Player) CuesAt(t time.Duration) []subtitle.Cue](<#Player.CuesAt>)
   - [func (p \*Player) Duration() time.Duration](<#Player.Duration>)
   - [func (p \*Player) Err() error](<#Player.Err>)
   - [func (p \*Player) Frame() \*video.Frame](<#Player.Frame>)
@@ -141,6 +146,7 @@ ended <nil>
   - [func (p \*Player) State() State](<#Player.State>)
   - [func (p \*Player) Stats() Stats](<#Player.Stats>)
   - [func (p \*Player) Step()](<#Player.Step>)
+  - [func (p \*Player) SubtitleFonts() []subtitle.Font](<#Player.SubtitleFonts>)
   - [func (p \*Player) Title() string](<#Player.Title>)
   - [func (p \*Player) Toggle()](<#Player.Toggle>)
   - [func (p \*Player) Track(k media.Kind) int](<#Player.Track>)
@@ -149,6 +155,7 @@ ended <nil>
   - [func (p \*Player) Wait(ctx context.Context) error](<#Player.Wait>)
   - [func (p \*Player) Waiting() bool](<#Player.Waiting>)
   - [func (p \*Player) Watch(fn func()) (stop func())](<#Player.Watch>)
+  - [func (p \*Player) Window() (from, to time.Duration)](<#Player.Window>)
 - [type State](<#State>)
   - [func (s State) String() string](<#State.String>)
 - [type Stats](<#Stats>)
@@ -353,6 +360,19 @@ func (p *Player) Cues() (cues []subtitle.Cue, stays time.Duration)
 Cues returns the subtitles to show now, lower layers first, and how long they stay, by the wall clock: then, and when Watch's fn is called, is the time to ask again. stays is 0 while nothing moves. Those that are pictures come from Pictures.
 
 A file has its subtitles between picture and sound. One that began well before the place of a seek comes a moment after the picture, and not at all if the file isn't an io.ReaderAt, or if it began more than 10 seconds before.
+
+An ASS script can have thousands of lines on screen, most of them for package subtitle/ass to draw and not for reading.
+
+<a name="Player.CuesAt"></a>
+### func (\*Player) CuesAt
+
+```go
+func (p *Player) CuesAt(t time.Duration) []subtitle.Cue
+```
+
+CuesAt returns the subtitles of another moment, such as the Time of a frame. Those of a later one may not have been read yet.
+
+Experimental: new in 1.5.
 
 <a name="Player.Duration"></a>
 ### func (\*Player) Duration
@@ -639,6 +659,19 @@ func (p *Player) Step()
 
 Step shows the next picture and pauses there. Of interlaced video that is the next half of a frame. It does nothing while the next one isn't decoded yet, or without a picture.
 
+<a name="Player.SubtitleFonts"></a>
+### func (\*Player) SubtitleFonts
+
+```go
+func (p *Player) SubtitleFonts() []subtitle.Font
+```
+
+SubtitleFonts returns the fonts that the file brings along for its ASS subtitles, as Matroska files can. The first call reads them, which can take a while: call it from a goroutine that may wait. Do not change what it returns.
+
+A file that isn't an io.ReaderAt has its fonts read by Open.
+
+Experimental: new in 1.5.
+
 <a name="Player.Title"></a>
 ### func (\*Player) Title
 
@@ -710,6 +743,17 @@ func (p *Player) Watch(fn func()) (stop func())
 ```
 
 Watch has fn called after each change: of the state, of the tracks, and when a seek has brought its first picture. Several changes can come as one. fn runs on a goroutine of the Player and may call its methods, except Close; it should be quick. stop ends it; a call may still be under way then.
+
+<a name="Player.Window"></a>
+### func (\*Player) Window
+
+```go
+func (p *Player) Window() (from, to time.Duration)
+```
+
+Window returns from when to when Seek can go: the whole file, or what the server of a live stream has, which moves on with time. Both are 0 while that isn't known, and for a live stream that can't seek.
+
+Experimental: new in 1.5.
 
 <a name="State"></a>
 ## type State

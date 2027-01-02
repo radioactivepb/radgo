@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/internal/vidframe"
 	"git.radon.win/radon/radgo/radlib/video"
@@ -120,6 +121,40 @@ func TestKeepMemory(t *testing.T) {
 		}
 	}
 	lent.Range(func(k, v any) bool { t.Error("a frame is left"); return false })
+}
+
+// Frames may be released while the decoder is closed, and nothing is left then.
+func TestKeepCloseRelease(t *testing.T) {
+	f := newFake(t)
+	f.use(t)
+	draws(t, nodeNumber(node))
+	c := f.clip(t, "h264.mp4")
+	for range 10 {
+		d := openFake(t, c, Options{KeepOnCard: true})
+		var kept []*video.Frame
+		for _, p := range c.Packets {
+			fs, err := d.Decode(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kept = append(kept, fs...); len(kept) >= 20 {
+				break
+			}
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for _, f := range kept {
+				f.Release()
+				time.Sleep(50 * time.Microsecond)
+			}
+		}()
+		d.Close()
+		<-done
+		if n := d.pool.out; n != 0 {
+			t.Fatalf("%d pieces of memory are never given back", n)
+		}
+	}
 }
 
 // Frames are copied if the samples are asked for, if too many are kept, if

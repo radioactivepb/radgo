@@ -175,6 +175,8 @@ func TestDebounceMerge(t *testing.T) {
 			[]Event{E("a", Write)}, "a"},
 		{"saved over, then removed", []Event{E(".t", Create), E(".t", Rename), From("a", ".t"), E("a", Remove)},
 			[]Event{E("a", Remove)}, "a"},
+		{"over another file and on", []Event{E("a", Rename), From("b", "a"), E("b", Rename), From("c", "b")},
+			[]Event{E("a", Rename), E("b", Rename), From("c", "a")}, "b"},
 		{"swap through a temporary name",
 			[]Event{E("a", Rename), From("t", "a"), E("b", Rename), From("a", "b"), E("t", Rename), From("b", "t")},
 			[]Event{E("a", Rename), E("b", Rename), From("a", "b"), From("b", "a")}, ""},

@@ -6,13 +6,13 @@
 906 radlib/text/vt
 776 radui/widget
 776 radui/widget/terminal
-574 radui/gfx/gpu/internal/paint
 460 radlib/image/docscan
 441 radlib/storage/filesync
 409 radlib/font/outlinetext
 378 radlib/image/svg
 370 radlib/text/regex
 316 radlib/math/geom
+271 radui/gfx/gpu/internal/paint
 244 radlib/cad/dwg
 235 radlib/sys/term/internal/live
 226 radlib/app/build

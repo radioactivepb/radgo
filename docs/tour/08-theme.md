@@ -13,7 +13,7 @@ tk.Accent = gfx.RGB(0, 121, 107) // teal
 root.SetTheme(t.WithTokens(tk))
 ```
 
-Where the desktop states an accent colour, it wins while the window follows the system. To let the user choose light or dark, stop following.
+Where the desktop states an accent colour, it wins while the window follows the system. Set `root.KeepAccent` to keep yours. To let the user choose light or dark, stop following.
 
 ```go
 case "dark":

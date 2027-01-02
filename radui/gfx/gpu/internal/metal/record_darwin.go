@@ -122,6 +122,8 @@ func (r *recorder) read(t *texture, from image.Rectangle, buffer objc.ID, row in
 	c.send()
 }
 
+var loads = [...]uintptr{device.Keep: loadLoad, device.Clear: loadClear, device.Discard: loadDontCare}
+
 func (r *recorder) pass(p *device.Pass) error {
 	r.endBlit()
 	d, c, s := r.d, &r.d.call, &r.d.sel
@@ -129,7 +131,7 @@ func (r *recorder) pass(p *device.Pass) error {
 	desc := c.msg(objc.Class("MTLRenderPassDescriptor"), s.PassDescriptor)
 	a := c.msg(c.msg(desc, s.ColorAttachments), s.At, 0)
 	c.msg(a, s.SetTexture, uintptr(target.image))
-	c.msg(a, s.SetLoadAction, [...]uintptr{device.Keep: loadLoad, device.Clear: loadClear, device.Discard: loadDontCare}[p.Load])
+	c.msg(a, s.SetLoadAction, loads[p.Load])
 	c.msg(a, s.SetStoreAction, storeStore)
 	if p.Load == device.Clear {
 		c.to(a, s.SetClearColor).Float(float64(p.Color[0])).Float(float64(p.Color[1])).Float(float64(p.Color[2])).Float(float64(p.Color[3]))

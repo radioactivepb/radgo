@@ -36,6 +36,8 @@ type text struct {
 	derives derives
 	next    [][]Stmt // of the loops around
 	turns   int      // of those that are written out
+	rations bool     // loops are counted, in left
+	counted []*Loop  // around, with their Until
 }
 
 func (p *Program) text(metal bool) (s string, err error) {
@@ -51,7 +53,7 @@ func (p *Program) text(metal bool) (s string, err error) {
 			panic(e)
 		}
 	}()
-	w := &text{metal: metal, made: map[string]bool{}, consts: map[*Lit]string{}, derives: derives{}}
+	w := &text{metal: metal, rations: p.work.Counted, made: map[string]bool{}, consts: map[*Lit]string{}, derives: derives{}}
 	var n int
 	w.rows, n = p.rows()
 	var body strings.Builder
@@ -89,6 +91,11 @@ func (p *Program) text(metal bool) (s string, err error) {
 			w.line("%s%s v%d;", static, w.typ(v.Type), v.ID)
 		}
 	}
+	if w.rations && metal {
+		w.line("int left;")
+	} else if w.rations {
+		w.line("static int left;")
+	}
 	if metal {
 		w.line("Effect(%s) : %s {}", strings.Join(take, ", "), strings.Join(with, ", "))
 	}
@@ -98,12 +105,22 @@ func (p *Program) text(metal bool) (s string, err error) {
 	}
 	w.line("float4 run(float4 at) {")
 	w.line("place = float4(at.x, %s - at.y, 0.0, 1.0);", w.bitsAs("float", "u[0].y"))
+	if w.rations {
+		w.line("left = %s;", w.bitsAs("int", "u[0].z"))
+	}
 	for _, v := range p.Globals {
 		if fixedValue(v) == nil {
 			w.line("v%d = %s;", v.ID, w.value(v.Init, v.Type))
 		}
 	}
 	w.line("float4 c = float4(0.0, 0.0, 0.0, 0.0);\nf%d(c, place.xy);", p.Main.ID)
+	if w.rations {
+		kill := "discard"
+		if metal {
+			kill = "discard_fragment()"
+		}
+		w.line("if (left <= 0) %s;", kill)
+	}
 	w.helper("isnan", vector(kFloat, 4))
 	w.line("c = %s;", w.choose("isnan_float4(c)", "float4(0.0, 0.0, 0.0, 0.0)", "c", true))
 	w.line("return %s(%[2]d.0, %s(-%[2]d.0, c));\n}", w.fn("min"), halfMost, w.fn("max"))
@@ -358,11 +375,16 @@ func (w *text) stmt(s Stmt) {
 		w.block(next)
 		w.line("continue;\n}")
 	case *Return:
-		if s.X == nil {
-			w.line("return;")
-		} else {
-			w.line("return %s;", w.expr(s.X))
+		x := ""
+		if s.X != nil {
+			if x = " " + w.expr(s.X); len(w.counted) > 0 {
+				x = " " + w.temp(s.X.Type(), x)
+			}
 		}
+		for _, l := range w.counted {
+			w.takeOff(l)
+		}
+		w.line("return%s;", x)
 	case *Perform:
 		x := w.apply(s.F, s.Args)
 		if s.Dst != nil {
@@ -387,6 +409,15 @@ func (w *text) loop(s *Loop) {
 			w.line("[loop]") // or it would write this out as well, and take long
 		}
 	}
+	cond := s.Cond
+	until := s.Until
+	if s.Ration == 0 {
+		until = nil
+	}
+	if until != nil {
+		cond = until.cond
+		w.line("int %s = %d + %d * (left > 0 ? min(left / %d + 1, %d) : 0);", w.name(until.end), until.first, until.by, s.Ration, s.Max)
+	}
 	if floatCounter(s) {
 		w.temps++
 		w.line("for (int n%d = 0; n%[1]d <= %d; n%[1]d++) {", w.temps, s.Max)
@@ -395,12 +426,27 @@ func (w *text) loop(s *Loop) {
 	}
 	w.block(s.Head)
 	w.depth = 0
-	w.line("if (!%s) break;", w.expr(s.Cond))
+	w.line("if (!%s) break;", w.expr(cond))
+	if until != nil {
+		w.counted = append(w.counted, s)
+	} else if s.Ration > 0 {
+		w.line("if (left <= 0) break;\nleft -= %d;", s.Ration)
+	}
 	w.next = append(w.next, s.Next)
 	w.block(s.Body)
 	w.next = w.next[:len(w.next)-1]
 	w.block(s.Next)
 	w.line("}")
+	if until != nil {
+		w.counted = w.counted[:len(w.counted)-1]
+		w.takeOff(s)
+	}
+}
+
+// takeOff takes the turns of a loop off the ration, with the one that it is in.
+func (w *text) takeOff(l *Loop) {
+	u := l.Until
+	w.line("left -= ((%s - (%d)) / %d + 1) * %d;", w.name(u.of), u.first, u.by, l.Ration)
 }
 
 // temp puts a value in a variable of its own.

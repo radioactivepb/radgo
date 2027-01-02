@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/internal/shade"
 )
 
 func newProgram(t *testing.T, d *Device, code string) device.Program {
@@ -47,7 +48,7 @@ func TestProgram(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.Run(device.Run{Program: p, Target: x, Block: f.Block(make([]uint32, 4)), Size: 16})
+		f.Run(device.Run{Program: p, Target: x, Ration: 99, Block: f.Block(make([]uint32, 4)), Size: 16})
 		k, err := d.Submit(f)
 		if err != nil {
 			t.Fatal(err)
@@ -63,8 +64,9 @@ func TestProgram(t *testing.T) {
 	if !bytes.Equal(got, bytes.Repeat([]byte{7}, len(got))) {
 		t.Errorf("the program has drawn %v", got)
 	}
-	if took, pixels := p.Took(); took != 3*time.Millisecond || pixels != 15 {
-		t.Errorf("it took %v for %d pixels", took, pixels)
+	took := p.Took()
+	if want := (shade.Took{Time: 3 * time.Millisecond, Pixels: 15, Ration: 99, Short: 5, Count: took.Count}); took != want || took.Count == 0 {
+		t.Errorf("%+v, want %+v", took, want)
 	}
 	p.Free()
 	f, err := d.NewFrame()

@@ -33,6 +33,8 @@ const (
 	triangle      = 3
 	triangleStrip = 4
 
+	countVisible = 2 // pixels that were drawn
+
 	statusScheduled = 3 // of a command buffer
 	statusCompleted = 4
 	statusError     = 5
@@ -55,6 +57,8 @@ type selectors struct {
 	SetLoadAction      objc.SEL `sel:"setLoadAction:"`
 	SetStoreAction     objc.SEL `sel:"setStoreAction:"`
 	SetClearColor      objc.SEL `sel:"setClearColor:"`
+	SetVisible         objc.SEL `sel:"setVisibilityResultBuffer:"`
+	VisibleMode        objc.SEL `sel:"setVisibilityResultMode:offset:"`
 	SetPipeline        objc.SEL `sel:"setRenderPipelineState:"`
 	SetVertexBuffer    objc.SEL `sel:"setVertexBuffer:offset:atIndex:"`
 	SetVertexBytes     objc.SEL `sel:"setVertexBytes:length:atIndex:"`

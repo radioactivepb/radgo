@@ -14,6 +14,10 @@ func TestPrograms(t *testing.T) {
 	devicetest.Programs(t, func(t testing.TB) device.Device { return open(t) })
 }
 
+func TestRations(t *testing.T) {
+	devicetest.Rations(t, func(t testing.TB) device.Device { return open(t) })
+}
+
 // The driver says what is wrong with a program that it can't make.
 func TestWrongProgram(t *testing.T) {
 	d := open(t)

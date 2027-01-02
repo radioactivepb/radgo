@@ -58,6 +58,7 @@ type Device struct {
 	modules                    [device.NumShaders][2]uint64
 	tick                       float32 // nanoseconds of the card's clock
 	timeMask                   uint64  // the bits that it has
+	counts                     bool    // the pixels that are drawn
 	options                    Options
 	maker                      maker
 
@@ -171,6 +172,7 @@ type card struct {
 	maxTexture      int
 	maxStream       int // bytes that a shader can reach
 	dualSource      bool
+	counts          bool
 	driver          uint32
 	tick            float32
 	timeBits        uint32
@@ -224,7 +226,7 @@ func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
 	d.extensions = best.extensions
 	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource, Card: best.id}
 	d.maxStream, d.driver = best.maxStream, best.driver
-	d.tick, d.timeMask = best.tick, 1<<best.timeBits-1
+	d.tick, d.timeMask, d.counts = best.tick, 1<<best.timeBits-1, best.counts
 	return d.findFormats(b)
 }
 
@@ -250,7 +252,7 @@ func (d *Device) findFormats(b *chelper.Batch) error {
 			d.info.Missing |= 1 << f
 		}
 	}
-	if d.info.Has(device.RGBA16F) && d.timeMask != 0 && d.tick > 0 {
+	if d.info.Has(device.RGBA16F) && d.timeMask != 0 && d.tick > 0 && d.counts {
 		d.info.Programs = device.SPIRV
 	}
 	return nil
@@ -307,6 +309,7 @@ func (d *Device) look(b *chelper.Batch, phys uint64) (*card, error) {
 		maxTexture: int(min(p.Limits.MaxImageDimension2D, math.MaxInt16)), // instances have 16 bits
 		maxStream:  int(p.Limits.MaxStorageBufferRange),
 		dualSource: features.Features.DualSrcBlend != 0,
+		counts:     features.Features.OcclusionQueryPrecise != 0,
 		driver:     driver.DriverID,
 	}
 	copy(c.id[:16], id.DeviceUUID[:])
@@ -382,6 +385,9 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 	features.RobustBufferAccess = 1 // a wrong number in a paint must not reach other memory
 	if d.info.DualSource {
 		features.DualSrcBlend = 1
+	}
+	if d.info.Programs != device.NoPrograms {
+		features.OcclusionQueryPrecise = 1
 	}
 	prio, one := chelper.New[float32](b)
 	*one = 1

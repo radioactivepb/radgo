@@ -152,6 +152,17 @@ const (
     //
     // Experimental: new in 1.5.
     CodecMJPEG = "mjpeg"
+    // CodecSpeex is Speex, as media/ogg and media/flv give it; media/speex
+    // decodes it. CodecPrivate is the 80 bytes of Speex's header where the
+    // container has them.
+    //
+    // Experimental: new in 1.6.
+    CodecSpeex = "speex"
+    // CodecWavPack is WavPack, as media/matroska gives it; media/wavpack
+    // decodes it. CodecPrivate is the two bytes of the stream's version.
+    //
+    // Experimental: new in 1.6.
+    CodecWavPack = "wavpack"
 )
 ```
 

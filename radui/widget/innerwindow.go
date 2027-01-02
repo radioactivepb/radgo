@@ -189,6 +189,11 @@ func (w *InnerWindow) SetTitle(s string) {
 	}
 }
 
+// NoClose reports whether the window has no close button: see SetNoClose.
+//
+// Experimental: new in 1.6.
+func (w *InnerWindow) NoClose() bool { return w.noClose }
+
 // SetNoClose hides the close button, for a window that stays.
 func (w *InnerWindow) SetNoClose(no bool) {
 	w.noClose = no

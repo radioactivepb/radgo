@@ -20,6 +20,8 @@ type stream struct {
 	url       string
 	list      *playlist
 	rendition *Rendition // set for sound kept apart from the variant
+	loaded    time.Time  // when list was last asked for
+	opening   bool       // a demuxer is being made, which Interrupt must let finish
 
 	seq   int64 // the next segment to hand to a demuxer
 	ahead *fetch
@@ -43,30 +45,78 @@ type stream struct {
 	at   time.Duration // head's DTS
 }
 
-// begin sets where playing starts: the first segment, or for a live stream
-// three target durations before its end, as RFC 8216 6.3.3 says, and counts
-// time from there.
-func (s *stream) begin() {
+// begin sets where playing starts and returns its time: the first segment, or
+// for a live stream three target durations before its end, as RFC 8216 6.3.3
+// says. Sound kept apart begins with the same segment as the pictures, and
+// counts time as they do.
+func (s *stream) begin() time.Duration {
 	segs := s.list.segments
 	i := 0
 	if !s.list.ended {
-		var held time.Duration
-		for i = len(segs) - 1; i > 0 && held+segs[i].dur < 3*s.list.target; i-- {
-			held += segs[i].dur
+		i = s.list.edge()
+	}
+	if len(s.r.streams) > 0 && !s.list.ended {
+		main := s.r.streams[0]
+		if n := main.seq - segs[0].seq; n >= 0 && n < int64(len(segs)) {
+			i = int(n)
 		}
-		if len(s.r.streams) > 0 {
-			// Sound starts at the same segment as the pictures.
-			want := s.r.streams[0].seq
-			if n := want - segs[0].seq; n >= 0 && n < int64(len(segs)) {
-				i = int(n)
-			}
-		}
-		base := segs[i].start
+		by := s.r.begin - segs[i].start
 		for j := range segs {
-			segs[j].start -= base
+			segs[j].start += by
 		}
 	}
 	s.seq = segs[i].seq
+	return segs[i].start
+}
+
+// edge returns the number of the listed segment where a live stream is joined.
+func (p *playlist) edge() int {
+	segs := p.segments
+	var held time.Duration
+	i := len(segs) - 1
+	for ; i > 0 && held+segs[i].dur < 3*p.target; i-- {
+		held += segs[i].dur
+	}
+	return i
+}
+
+// note records what Window needs, if s is the variant's stream.
+func (s *stream) note() {
+	r := s.r
+	if s != r.streams[0] {
+		return
+	}
+	segs := s.list.segments
+	first, last := segs[0], segs[len(segs)-1]
+	n := span{
+		first: first.start, edge: segs[s.list.edge()].start, end: last.start + last.dur,
+		margin: first.dur, target: s.list.target,
+		ended: s.list.ended, keeps: s.list.keeps, seen: s.loaded,
+	}
+	r.mu.Lock()
+	r.span = n
+	r.mu.Unlock()
+}
+
+// reload asks for the playlist again and takes what is new. It reports whether
+// there are new segments.
+func (s *stream) reload() (bool, error) {
+	list, err := s.r.load(s.r.life, s.url)
+	if err != nil {
+		return false, err
+	}
+	s.loaded = time.Now()
+	more := s.merge(list)
+	s.note()
+	return more, nil
+}
+
+// refresh reloads a live playlist that may have changed, for a Seek. If that
+// fails, the old one has to do.
+func (s *stream) refresh() {
+	if !s.list.ended && time.Since(s.loaded) >= s.list.target/2 {
+		s.reload()
+	}
 }
 
 // index returns the number of the listed segment that holds t.
@@ -145,9 +195,18 @@ func (s *stream) take() ([]byte, segment, error) {
 	if f == nil || f.seg.seq != seg.seq {
 		s.drop()
 		f = s.start(seg)
+		s.ahead = f
+	}
+	select {
+	case <-f.done:
+	default:
+		select {
+		case <-f.done:
+		case <-s.nudge():
+			return nil, seg, fmt.Errorf("hls: %w", media.ErrInterrupted)
+		}
 	}
 	s.ahead = nil
-	<-f.done
 	f.cancel()
 	if f.err != nil {
 		return nil, seg, f.err
@@ -161,6 +220,15 @@ func (s *stream) take() ([]byte, segment, error) {
 		s.ahead = s.start(segs[i+1])
 	}
 	return data, seg, nil
+}
+
+// nudge returns the channel that ends a wait for the server, or nil while that
+// has to be waited out.
+func (s *stream) nudge() <-chan struct{} {
+	if s.opening {
+		return nil
+	}
+	return s.r.nudge
 }
 
 // wait sees to it that segment s.seq is listed, asking a live stream's
@@ -182,17 +250,21 @@ func (s *stream) wait() error {
 		if waited > max(6*s.list.target, 30*time.Second) {
 			return fmt.Errorf("%w: a live stream that stopped growing", ErrFormat)
 		}
+		// A playlist that wasn't asked for in a while, as when playing far
+		// behind, is asked for at once.
 		select {
 		case <-s.r.life.Done():
 			return fmt.Errorf("hls: %w", s.r.life.Err())
-		case <-time.After(pause):
+		case <-s.nudge():
+			return fmt.Errorf("hls: %w", media.ErrInterrupted)
+		case <-time.After(pause - time.Since(s.loaded)):
 		}
 		waited += pause
-		list, err := s.r.load(s.r.life, s.url)
+		more, err := s.reload()
 		if err != nil {
 			return err
 		}
-		if s.merge(list) {
+		if more {
 			waited = 0
 		}
 	}
@@ -207,8 +279,14 @@ func (s *stream) merge(list *playlist) bool {
 		s.list.ended = list.ended
 		return false
 	}
-	// What the two have in common gives the new list its times.
+	// What the two have in common gives the new list its times. Where they have
+	// nothing, as after a long pause, the segments that were missed count as
+	// long as the last one, so that times keep step with the server's.
 	base := last.start + last.dur - list.segments[0].start
+	if missed := list.segments[0].seq - last.seq - 1; missed > 0 {
+		each := max(last.dur, time.Millisecond)
+		base += time.Duration(min(missed, int64(1000*time.Hour/each))) * each
+	}
 	if n := list.segments[0].seq - old[0].seq; n >= 0 && n < int64(len(old)) {
 		base = old[n].start - list.segments[0].start
 	}
@@ -292,7 +370,9 @@ func (s *stream) next() error {
 			return err
 		}
 	case len(data) > 0 && data[0] == 0x47:
+		s.opening = true
 		t, err := mpegts.NewReader(&runReader{s: s, buf: data, disc: seg.discontinuity})
+		s.opening = false
 		if err != nil {
 			return err
 		}

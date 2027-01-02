@@ -447,3 +447,35 @@ func TestSilence(t *testing.T) {
 		}
 	}
 }
+
+// A live HTTP Live Streaming stream plays near its newest moment and goes back.
+func TestHLSLive(t *testing.T) {
+	files := http.FileServer(http.Dir("../../dash/testdata/vp9"))
+	url := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/live.m3u8" {
+			files.ServeHTTP(w, r)
+			return
+		}
+		io.WriteString(w, "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MAP:URI=\"i1.mp4\"\n")
+		for i := range 6 {
+			if i == 3 {
+				io.WriteString(w, "#EXT-X-DISCONTINUITY\n")
+			}
+			fmt.Fprintf(w, "#EXTINF:2,\n1-%d.m4s\n", i%3+1)
+		}
+	})
+	p, err := remote.Open(context.Background(), url+"/live.m3u8", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	from, to := p.Window()
+	if from != 2*time.Second || to != 6*time.Second || p.Duration() != 0 || !p.CanSeek() || p.Position() != 6*time.Second {
+		t.Errorf("from %v to %v, %v long, at %v", from, to, p.Duration(), p.Position())
+	}
+	frame(t, p, 6*time.Second)
+	p.Seek(3 * time.Second)
+	frame(t, p, 3*time.Second)
+	p.Seek(0) // what there is
+	frame(t, p, 2*time.Second)
+}

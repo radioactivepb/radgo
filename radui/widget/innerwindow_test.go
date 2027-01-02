@@ -154,8 +154,14 @@ func TestDesk(t *testing.T) {
 		t.Errorf("closed: %d left, told %d, focus %v", len(desk.Windows()), closed, nameA.Focused())
 	}
 	b.Close() // again: nothing
+	if a.NoClose() {
+		t.Error("NoClose before SetNoClose")
+	}
 	a.SetNoClose(true)
 	h.Frame()
+	if !a.NoClose() {
+		t.Error("NoClose after SetNoClose(true)")
+	}
 	for _, n := range h.Tree().Nodes {
 		if n.Role == a11y.RoleButton && n.Name == "Close" {
 			t.Error("a close button on a window that stays")

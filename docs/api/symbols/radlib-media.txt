@@ -23,6 +23,7 @@ const CodecMPEG4 = "mpeg4"  (experimental)
 const CodecOpus = "opus"
 const CodecPCM = "pcm"
 const CodecPGS = "pgs"
+const CodecSpeex = "speex"  (experimental)
 const CodecTTML = "stpp"  (experimental)
 const CodecTeletext = "dvb_teletext"  (experimental)
 const CodecText = "text"
@@ -31,6 +32,7 @@ const CodecVP8 = "vp8"
 const CodecVP9 = "vp9"
 const CodecVobSub = "vobsub"
 const CodecVorbis = "vorbis"
+const CodecWavPack = "wavpack"  (experimental)
 const CodecWebVTT = "webvtt"
 const KindAudio Kind
 const KindData Kind
@@ -247,6 +249,7 @@ func Levels(dst []ChannelLevel, samples []float32)
 func NewEqualizer(src audio.Source, opt *EqualizerOptions) (*Equalizer, error)
 func NewGain(src audio.Source, opt *GainOptions) (*Gain, error)
 func NewMixer(f audio.Format) (*Mixer, error)
+func NewPCM16(src audio.Source, rate, channels int) (*PCM16, error)
 func NewRemix(src audio.Source, to audio.Layout, opt *RemixOptions) (*Remix, error)
 func NewResampler(src audio.Source, rate int, opt *ResamplerOptions) (*Resampler, error)
 func NewSpectrum(f audio.Format, opt *SpectrumOptions) (*Spectrum, error)
@@ -294,6 +297,9 @@ func (m *Mixer) Finish()
 func (m *Mixer) Format() audio.Format
 func (m *Mixer) ReadFloat32(dst []float32) (int, error)
 func (m *Mixer) Reset()
+type PCM16 struct
+func (p *PCM16) Read(b []byte) (int, error)
+func (p *PCM16) Reset()
 type Quality int
 type Remix struct
 func (r *Remix) Format() audio.Format
@@ -501,9 +507,11 @@ field Options.MaxHeight int
 field Options.MaxSegment int64
 field Options.Retry *retry.Options
 type Reader struct
+func (r *Reader) Begin() time.Duration
 func (r *Reader) Chosen() int
 func (r *Reader) Close() error
 func (r *Reader) Duration() time.Duration
+func (r *Reader) Interrupt()
 func (r *Reader) Live() bool
 func (r *Reader) ReadPacket() (media.Packet, error)
 func (r *Reader) Renditions() []Rendition
@@ -511,6 +519,7 @@ func (r *Reader) Seek(track int, t time.Duration) error
 func (r *Reader) Subtitles(ctx context.Context, i int) (*subtitle.Script, error)
 func (r *Reader) Tracks() []media.Track
 func (r *Reader) Variants() []Variant
+func (r *Reader) Window() (from, to time.Duration)
 type Rendition struct
 field Rendition.Autoselect bool
 field Rendition.Default bool

@@ -307,9 +307,6 @@ func TestLive(t *testing.T) {
 	if !r.Live() || r.Duration() != 0 {
 		t.Errorf("Live %v, Duration %v", r.Live(), r.Duration())
 	}
-	if err := r.Seek(0, 0); !errors.Is(err, hls.ErrUnsupported) {
-		t.Errorf("Seek: %v", err)
-	}
 	s := drain(t, r)
 	if s.n[media.KindVideo] != 150 || s.first[media.KindVideo] > 200*time.Millisecond {
 		t.Errorf("%d pictures from %v", s.n[media.KindVideo], s.first[media.KindVideo])
@@ -465,5 +462,113 @@ func TestManySubtitleSegments(t *testing.T) {
 	}))+"/split/master.m3u8", &hls.Options{MaxHeight: 100})
 	if _, err := r.Subtitles(t.Context(), 2); !errors.Is(err, hls.ErrTooLarge) || asked.Load() != 0 {
 		t.Errorf("%v after %d segments", err, asked.Load())
+	}
+}
+
+// A live stream of two-second segments, ts/0 to 2 again and again. It lists
+// those from its number first up to, but not including, end.
+func sliding(t *testing.T, first, end *atomic.Int32) string {
+	return serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/live.m3u8" {
+			http.FileServer(http.Dir("testdata/ts")).ServeHTTP(w, r)
+			return
+		}
+		from := int(first.Load())
+		fmt.Fprintf(w, "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:%d\n#EXT-X-DISCONTINUITY-SEQUENCE:%d\n", from, from/3)
+		for i := from; i < int(end.Load()); i++ {
+			if i%3 == 0 && i > from {
+				io.WriteString(w, "#EXT-X-DISCONTINUITY\n")
+			}
+			fmt.Fprintf(w, "#EXTINF:2,\n%d.ts\n", i%3)
+		}
+	}))
+}
+
+// A live stream goes back as far as its playlist reaches.
+func TestLiveSeek(t *testing.T) {
+	var first, end atomic.Int32
+	end.Store(6)
+	r := open(t, sliding(t, &first, &end)+"/live.m3u8", nil)
+	const s = time.Second
+	if from, to := r.Window(); r.Begin() != 6*s || from != 2*s || to != 6*s {
+		t.Fatalf("begins at %v, window %v to %v", r.Begin(), from, to)
+	}
+	p, err := r.ReadPacket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at := media.ToDuration(p.PTS, r.Tracks()[p.Track-1].Timescale); at < 5800*time.Millisecond || at > 6200*time.Millisecond {
+		t.Errorf("the first packet is at %v", at)
+	}
+	seek(t, r, 4*s, 4*s)
+	seek(t, r, 0, 2*s) // the oldest may be gone
+	seek(t, r, time.Hour, 6*s)
+	// The server goes on; a Seek after a while sees where it is now.
+	first.Store(3)
+	end.Store(9)
+	time.Sleep(1100 * time.Millisecond)
+	seek(t, r, 0, 8*s)
+	if from, to := r.Window(); from != 8*s || to != 12*s {
+		t.Errorf("window %v to %v", from, to)
+	}
+	// So long that nothing is left of what was listed.
+	first.Store(30)
+	end.Store(36)
+	time.Sleep(1100 * time.Millisecond)
+	seek(t, r, 0, 62*s)
+	if from, to := r.Window(); from != 62*s || to != 66*s {
+		t.Errorf("window %v to %v", from, to)
+	}
+}
+
+// Interrupt ends a wait for the server, and nothing is lost by it.
+func TestInterrupt(t *testing.T) {
+	var grown atomic.Bool
+	held := make(chan struct{})
+	base := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/live.m3u8" && !grown.Load():
+			io.WriteString(w, "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n0.ts\n")
+			return
+		case r.URL.Path == "/live.m3u8":
+			io.WriteString(w, "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n0.ts\n#EXTINF:2,\n1.ts\n#EXTINF:2,\n2.ts\n#EXT-X-ENDLIST\n")
+			return
+		case r.URL.Path == "/1.ts":
+			select {
+			case <-held:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		http.FileServer(http.Dir("testdata/ts")).ServeHTTP(w, r)
+	}))
+	r := open(t, base+"/live.m3u8", nil)
+	var pictures, interrupted int
+	interrupt := time.AfterFunc(200*time.Millisecond, r.Interrupt)
+	defer interrupt.Stop()
+	for {
+		p, err := r.ReadPacket()
+		if err == io.EOF {
+			break
+		}
+		if errors.Is(err, media.ErrInterrupted) {
+			switch interrupted++; interrupted {
+			case 1: // waiting for the playlist to grow
+				grown.Store(true)
+				interrupt.Reset(2 * time.Second)
+			case 2: // waiting for a segment
+				close(held)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Tracks()[p.Track-1].Kind == media.KindVideo {
+			pictures++
+		}
+	}
+	if interrupted != 2 || pictures != 150 {
+		t.Errorf("%d interrupts, %d pictures", interrupted, pictures)
 	}
 }

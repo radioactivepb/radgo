@@ -18,9 +18,9 @@ for {
 }
 ```
 
-Reader is a media.Demuxer and a media.Seeker, and gives packets as the MP4 and transport stream readers do. From a master playlist it takes one variant (the best within Options' limits) and, where the sound is kept apart, one of its audio renditions; the packets of both come in the order of their times. Live streams are followed as they grow. Segments that are encrypted with AES\-128 and a key that the playlist names are decrypted. Streams protected by DRM (SAMPLE\-AES, FairPlay, Widevine) are refused. There is no change of variant while playing: to change, open again.
+Reader is a media.Demuxer and a media.Seeker, and gives packets as the MP4 and transport stream readers do. From a master playlist it takes one variant (the best within Options' limits) and, where the sound is kept apart, one of its audio renditions; the packets of both come in the order of their times. Live streams are followed as they grow, and Seek goes back within what the server still lists (see Window). Segments that are encrypted with AES\-128 and a key that the playlist names are decrypted. Streams protected by DRM (SAMPLE\-AES, FairPlay, Widevine) are refused. There is no change of variant while playing: to change, open again.
 
-Times start at 0 at the first segment that is played.
+Times start at 0 at the first segment that is played. Those of a live stream count from the oldest segment that the server listed when it was opened, as media/dash's do: it begins to play at Begin, near the newest.
 
 ### Status
 
@@ -33,9 +33,11 @@ Experimental: new in 1.3.
 - [type Options](<#Options>)
 - [type Reader](<#Reader>)
   - [func Open(ctx context.Context, rawURL string, opt \*Options) (\*Reader, error)](<#Open>)
+  - [func (r \*Reader) Begin() time.Duration](<#Reader.Begin>)
   - [func (r \*Reader) Chosen() int](<#Reader.Chosen>)
   - [func (r \*Reader) Close() error](<#Reader.Close>)
   - [func (r \*Reader) Duration() time.Duration](<#Reader.Duration>)
+  - [func (r \*Reader) Interrupt()](<#Reader.Interrupt>)
   - [func (r \*Reader) Live() bool](<#Reader.Live>)
   - [func (r \*Reader) ReadPacket() (media.Packet, error)](<#Reader.ReadPacket>)
   - [func (r \*Reader) Renditions() []Rendition](<#Reader.Renditions>)
@@ -43,6 +45,7 @@ Experimental: new in 1.3.
   - [func (r \*Reader) Subtitles(ctx context.Context, i int) (\*subtitle.Script, error)](<#Reader.Subtitles>)
   - [func (r \*Reader) Tracks() []media.Track](<#Reader.Tracks>)
   - [func (r \*Reader) Variants() []Variant](<#Reader.Variants>)
+  - [func (r \*Reader) Window() (from, to time.Duration)](<#Reader.Window>)
 - [type Rendition](<#Rendition>)
 - [type StatusError](<#StatusError>)
   - [func (e \*StatusError) Error() string](<#StatusError.Error>)
@@ -118,7 +121,7 @@ type Options struct {
 <a name="Reader"></a>
 ## type Reader
 
-Reader plays one stream. Its methods, Close aside, must not be called concurrently.
+Reader plays one stream. Its methods must not be called concurrently, except Close, Interrupt, Window and Begin.
 
 ```go
 type Reader struct {
@@ -134,6 +137,17 @@ func Open(ctx context.Context, rawURL string, opt *Options) (*Reader, error)
 ```
 
 Open reads the playlists at rawURL and the start of the stream. ctx bounds the opening only; Close ends the Reader's requests.
+
+<a name="Reader.Begin"></a>
+### func (\*Reader) Begin
+
+```go
+func (r *Reader) Begin() time.Duration
+```
+
+Begin returns where the stream begins to play: 0, but for a live one.
+
+Experimental: new in 1.6.
 
 <a name="Reader.Chosen"></a>
 ### func (\*Reader) Chosen
@@ -162,6 +176,17 @@ func (r *Reader) Duration() time.Duration
 
 Duration returns how long the stream plays by its playlist, or 0 for a live one.
 
+<a name="Reader.Interrupt"></a>
+### func (\*Reader) Interrupt
+
+```go
+func (r *Reader) Interrupt()
+```
+
+Interrupt makes a ReadPacket that waits for the server return an error that matches media.ErrInterrupted, or else the next one that has to wait, if no Seek comes before it. Nothing is lost: the one after it goes on waiting. So a program can Seek at once in a live stream, whose ReadPacket waits most of the time.
+
+Experimental: new in 1.6.
+
 <a name="Reader.Live"></a>
 ### func (\*Reader) Live
 
@@ -169,7 +194,7 @@ Duration returns how long the stream plays by its playlist, or 0 for a live one.
 func (r *Reader) Live() bool
 ```
 
-Live reports whether the stream is still growing: it has no Duration and cannot Seek.
+Live reports whether the stream is still growing: it has no Duration, and Seek goes only within Window.
 
 <a name="Reader.ReadPacket"></a>
 ### func (\*Reader) ReadPacket
@@ -196,7 +221,7 @@ Renditions returns the other sound and the subtitles that a master playlist offe
 func (r *Reader) Seek(track int, t time.Duration) error
 ```
 
-Seek moves to the start of the segment that holds t: segments begin with a picture that decoding can begin with. track is not looked at. Live streams cannot seek.
+Seek moves to the start of the segment that holds t: segments begin with a picture that decoding can begin with. track is not looked at. In a live stream t is brought within Window.
 
 <a name="Reader.Subtitles"></a>
 ### func (\*Reader) Subtitles
@@ -224,6 +249,17 @@ func (r *Reader) Variants() []Variant
 ```
 
 Variants returns what a master playlist offers, and Chosen which of them plays: \-1 if the address was a media playlist.
+
+<a name="Reader.Window"></a>
+### func (\*Reader) Window
+
+```go
+func (r *Reader) Window() (from, to time.Duration)
+```
+
+Window returns from when to when Seek can go: the whole of a stream that had ended when it was opened. For a live one it is what the server lists, up to where a player begins, three target durations before the end; while nobody reads packets it moves on with time, as the server does.
+
+Experimental: new in 1.6.
 
 <a name="Rendition"></a>
 ## type Rendition

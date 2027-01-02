@@ -69,6 +69,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - net/dlna: All goes on correctly behind an entry without a usable ID, and Page.Next says where the next page starts.
 - text/vt, unicode/width (#830, Experimental): `Screen.SetAmbiguousWide` gives characters of East Asian Ambiguous width two cells, and `width.Ambiguous` says which they are.
 - text/vt (#831): the VT420's rectangle operations (DECCRA, DECFRA, DECERA, DECSERA, DECCARA, DECRARA, DECSACE), and DA1 says 28 for them.
+- media/player: turning on or changing the sound track while a file was being read could leave the sound playing from the wrong place from then on.
+- media/tags: a short file that ends in an APEv2 tag is no longer also read as ID3v1.
+- video/decode: on Linux, AV1 films with odd sizes, as SVT-AV1 writes them, and with film grain from libaom are decoded on the graphics card too.
 
 ### RadUI
 
@@ -101,6 +104,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
 - docs/tour (new): a tour of RadUI, from a first window to a packaged app, with a tested program for each chapter in examples/tour.
 - examples/gallery (new): a program that shows every widget with the code that makes it, with switches for theme, size and direction.
+- widget: RichEditor writes lists with a blank quote between them as one list, as they read back.
 
 ## 1.4.0 (2027-01-01)
 

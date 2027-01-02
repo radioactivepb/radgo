@@ -136,6 +136,19 @@ func (c *VP9Steps[P]) Reset() {
 type AV1Steps[P any] struct {
 	D      av1hdr.Decoder
 	frames SlotFrames
+	most   image.Point // the largest size above the announced one
+}
+
+// Size returns the size to prepare for. Pictures may be larger than the sequence
+// header says: SVT-AV1 rounds each size up to a multiple of 8 when it scales.
+func (c *AV1Steps[P]) Size(p *av1hdr.Picture) image.Point {
+	s := image.Pt(int(p.Sequence.MaxFrameWidthMinus1)+1, int(p.Sequence.MaxFrameHeightMinus1)+1)
+	if p.Width > s.X || p.Height > s.Y {
+		// All of it at once, or the decoder has to be made anew for each.
+		c.most.X = max(c.most.X, (max(s.X, p.Width)+7)&^7)
+		c.most.Y = max(c.most.Y, (max(s.Y, p.Height)+7)&^7)
+	}
+	return image.Pt(max(s.X, c.most.X), max(s.Y, c.most.Y))
 }
 
 // Next returns the steps of a packet.

@@ -144,6 +144,9 @@ func (s *synth) frame(unit []byte, key bool) ([]byte, bool) {
 		if key && (h.ShowExistingFrame || h.FrameType != KeyFrame || !h.ShowFrame) {
 			continue
 		}
+		if q := s.d.seq; h.UpscaledWidth > int(q.MaxFrameWidthMinus1)+1 || h.FrameHeight > int(q.MaxFrameHeightMinus1)+1 {
+			continue // most would be; there is a clip for it
+		}
 		g := &h.FilmGrain
 		if g.NumYPoints > 2 || g.NumCbPoints > 2 || g.NumCrPoints > 2 || !increasing(g.PointYValue[:g.NumYPoints]) ||
 			!increasing(g.PointCbValue[:g.NumCbPoints]) || !increasing(g.PointCrValue[:g.NumCrPoints]) {

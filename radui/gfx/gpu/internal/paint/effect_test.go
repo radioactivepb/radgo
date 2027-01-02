@@ -845,6 +845,70 @@ func TestEffectSuspects(t *testing.T) {
 	runtime.KeepAlive(ws)
 }
 
+// An effect that rests is no reason for the others to wait, whether its picture
+// is the processor's or the card's.
+func TestEffectRestsOnTrial(t *testing.T) {
+	forget(t)
+	rest, play := newTwin(t, feedback), newTwin(t, timed)
+	begun := func() (*Painter, *Canvas) {
+		p := New(openPrograms(t), 1<<20)
+		return p, newCanvas(t, p, 300, 200)
+	}
+	p, c := begun()
+	defer func() { c.Close(); p.Close() }()
+	loser, ok := p.dev.(*noRead).Device.(interface{ Lose(error) })
+	if !ok {
+		t.Skip("this device can't be lost")
+	}
+	// draw draws both, and returns which of them the card has drawn anew. The
+	// frame stays open until the next one.
+	open := false
+	draw := func() (on [2]bool) {
+		t.Helper()
+		if open {
+			end(t, c)
+		}
+		begin(t, c)
+		open = true
+		for i, w := range []*twin{rest, play} {
+			n := len(c.ran)
+			w.card.Draw(c, gfx.Rect{X: 10, Y: 20, W: ew, H: eh})
+			on[i] = len(c.ran) > n
+		}
+		return on
+	}
+	until := func(what string, good func() bool) {
+		t.Helper()
+		for start := time.Now(); !good(); time.Sleep(5 * time.Millisecond) {
+			if time.Since(start) > 20*time.Second {
+				t.Fatalf("%s: the card never draws it", what)
+			}
+		}
+	}
+	both := func() bool {
+		rest.step()
+		play.step()
+		return draw() == [2]bool{true, true}
+	}
+	until("at first", both)
+	loser.Lose(errors.New("on purpose"))
+	if _, err := c.End(nil); err == nil {
+		t.Fatal("no error")
+	}
+	c.Close()
+	p.Close()
+	p, c = begun()
+	open = false
+	playing := func() bool { play.step(); return draw()[1] }
+
+	rest.step()
+	until("beside one of the processor", playing)
+	play.card.Release() // isn't seen for a moment
+	until("the other one", func() bool { rest.step(); return draw()[0] })
+	until("beside one of the card", playing)
+	end(t, c)
+}
+
 // A loss long after the last one, or after an effect has shown that it is good,
 // counts for less than one while it is on trial.
 func TestBlame(t *testing.T) {

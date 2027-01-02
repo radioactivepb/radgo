@@ -160,12 +160,19 @@ func (e *Effect) drawByCard(s shade.Stage, size image.Point, dst gfx.Rect) bool 
 		e.card = e.newCard(shop)
 	}
 	c := e.card
+	// One that rests doesn't ask whether it may draw: after the card was lost
+	// effects do that in turns, and it would keep its turn for as long as it is
+	// seen.
+	if !e.due && !c.on && e.shown != nil {
+		return false // with the processor's picture
+	}
+	if !e.due && c.on && c.shown != nil && s.Good(c.shown) {
+		s.ShowPicture(c.shown, dst)
+		return true
+	}
 	if !c.ready() {
 		e.leaveCard() // it can have to wait for others
 		return false
-	}
-	if !e.due && !c.on && e.shown != nil {
-		return false // it rests, with the processor's picture
 	}
 	if !c.on && c.counted && !s.Measure() {
 		return false

@@ -22,6 +22,7 @@ type gallery struct {
 	pages   []page
 	columns []*widget.Flex    // one per page, empty until first shown
 	codes   []*widget.DocView // the code blocks built so far
+	recolor []func()          // for what else has colours of its own for light and dark
 	grammar *highlight.Registry
 }
 
@@ -58,6 +59,9 @@ func newGallery(root *widget.Root, light *widget.Theme) *gallery {
 	root.OnThemeChange = func(*widget.Theme) {
 		for _, v := range g.codes {
 			v.Rebuild()
+		}
+		for _, f := range g.recolor {
+			f()
 		}
 	}
 

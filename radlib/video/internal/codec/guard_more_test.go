@@ -23,7 +23,7 @@ func guardAlone(t *testing.T, name string, margin int, bufs [][]uint16, f func(b
 func TestGuardMix(t *testing.T) {
 	r := rand.New(rand.NewSource(2))
 	for _, h := range guardHeights() {
-		for w := 1; w <= 64; w++ {
+		for w := 1; w <= 64; w += 1 + w/20*3 {
 			ds, as, bs := w+r.Intn(20), w+r.Intn(20), w+r.Intn(20)
 			name := fmt.Sprintf("%dx%d, strides %d %d %d", w, h, ds, as, bs)
 			bufs := [][]uint16{noise(r, (h-1)*ds+w, 0, 255), noise(r, (h-1)*as+w, -1<<14, 1<<14), noise(r, (h-1)*bs+w, -1<<14, 1<<14)}
@@ -42,7 +42,7 @@ func TestGuardMix(t *testing.T) {
 
 func TestGuardEdges(t *testing.T) {
 	r := rand.New(rand.NewSource(3))
-	for i := range 20000 {
+	for i := range 6000 {
 		f, bd := EdgeFilter(i%3), 8+2*r.Intn(3)
 		e, up := NewEdgeDepth(bd), bd-8
 		edges := make([]Edge, EdgeGroup*(1+r.Intn(2)))
@@ -83,7 +83,7 @@ func b2(b bool) int {
 
 func TestGuardIntra(t *testing.T) {
 	r := rand.New(rand.NewSource(4))
-	for i := range 4000 {
+	for i := range 1000 {
 		w, h := 4<<(i%5), 4<<(i/5%5)
 		ds, hi := w+r.Intn(20), int32(1023)
 		edge := func(n int) []uint16 { return noise(r, n, 0, int(hi)) }

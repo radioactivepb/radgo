@@ -28,7 +28,7 @@ Packets come from a demuxer such as radlib/media/matroska (WebM) or radlib/media
 
 ### Speed
 
-The decoder uses all processors, and AVX2 or NEON where there is one. On four cores of a 2.1 GHz server Push gives 200 to 290 frames a second of 1920x1080 at 5 to 9 Mbit/s. The build tag purego leaves out the vector code.
+The decoder uses all processors, and AVX2 or NEON where there is one. On four cores of a 2.3 GHz server Push gives 260 to 450 frames a second of 1920x1080 at 5 to 9 Mbit/s. The build tag purego leaves out the vector code.
 
 ### Status
 

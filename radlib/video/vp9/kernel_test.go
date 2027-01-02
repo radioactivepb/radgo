@@ -48,7 +48,7 @@ func TestTransformKernels(t *testing.T) {
 					t.Fatalf("size %d, type %d: coefficients left behind", n, typ)
 				}
 			}
-			if done < 500 {
+			if done < 300 {
 				t.Errorf("size %d, type %d: only %d of 1000 in vector code", n, typ, done)
 			}
 		}

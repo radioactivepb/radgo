@@ -33,6 +33,7 @@ See the [release notes](release/v1.6.0-notes.md).
 ### RadUI
 
 - widget/terminal (Experimental): lines of double width and height are drawn large and sharp; Options.NoLineSizes turns that off. Options.Bidi draws right-to-left text in the order it is read in, with Arabic letters joined; pointer, selection, links, find and cursor follow. A selection by block takes what is drawn in it (#841).
+- widget (Experimental): InnerWindow.NoClose reads what SetNoClose set.
 - text: text stretched one way is as sharp as other text. A full repaint of a terminal takes about 20 percent less time.
 - gfx/pdfcanvas: stretched text stays text in the PDF.
 

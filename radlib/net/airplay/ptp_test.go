@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"slices"
@@ -200,6 +201,126 @@ func TestPTPFollow(t *testing.T) {
 	}
 	if d := time.Since(began); d > followAfter/2 {
 		t.Errorf("followed after %v", d)
+	}
+}
+
+// TestPTPRestarted has a speaker with a clock of its own that comes back after
+// a restart, with its clock set back.
+func TestPTPRestarted(t *testing.T) {
+	t.Parallel()
+	r := newReceiver(t)
+	r.model, r.ptp = "AudioAccessory11,1", newPTPListener(t)
+	s, clk := ptpSender(t, r.ptp, Options{Live: true})
+	home := netip.MustParseAddr("127.0.0.1")
+
+	speak := func(ahead time.Duration) (stop func()) {
+		theirs := &ptpClock{
+			id: [8]byte{1, 2, 3, 4, 5, 6, 0, 8}, clk: &clock{start: s.clk.start, add: ahead},
+			event: r.ptp.event, general: r.ptp.general, toEvent: udpPort(clk.event), toGeneral: udpPort(clk.general),
+		}
+		quit, done := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				theirs.sendAnnounce(home)
+				theirs.sendSync(home)
+				select {
+				case <-quit:
+					return
+				case <-time.After(ptpSyncEvery):
+				}
+			}
+		}()
+		return func() { close(quit); <-done }
+	}
+
+	stop := speak(1000 * time.Hour)
+	sp := connectTo(t, s, r, 0.5)
+	r.waitFor("their clock", func() bool {
+		return len(r.ptpSyncs) > 0 && r.ptpSyncs[len(r.ptpSyncs)-1].b[20] == 1
+	})
+	sp.Close()
+	stop()
+
+	// The restart.
+	const ahead = 500 * time.Hour
+	r.with(func() { r.ptpSyncs = nil })
+	stop = speak(ahead)
+	defer stop()
+	feed(t, s)
+	sp = connectTo(t, s, r, 0.5)
+	r.waitFor("sync packets", func() bool { return len(r.ptpSyncs) > 2 })
+	r.with(func() {
+		for _, p := range r.ptpSyncs {
+			theirs := bytes.Equal(p.b[20:], []byte{1, 2, 3, 4, 5, 6, 0, 8})
+			at := time.Unix(0, int64(binary.BigEndian.Uint64(p.b[8:])))
+			want := p.at
+			if theirs {
+				want = want.Add(ahead)
+			}
+			if d := at.Sub(want).Abs(); d > time.Second {
+				t.Errorf("a sync packet names a time %v off, by their clock: %v", d.Round(time.Second), theirs)
+			}
+		}
+	})
+}
+
+// TestFollowForHours runs three hours of two speakers with clocks of their
+// own, one fast and one slow, whose Syncs take their time. The Sender has to
+// know both clocks all along, and to keep the distance to the first.
+func TestFollowForHours(t *testing.T) {
+	rnd := rand.New(rand.NewPCG(1, 2))
+	c := &ptpClock{clk: newClock(), peers: map[netip.Addr]*ptpPeer{}}
+	speakers := []*struct {
+		ppm   float64
+		epoch int64
+		peer  ptpPeer
+		worst time.Duration
+	}{{ppm: 40, epoch: 5e12}, {ppm: -40, epoch: 9e14}}
+	for i, sp := range speakers {
+		sp.peer = ptpPeer{addr: netip.AddrFrom4([4]byte{10, 0, 0, byte(i)}), following: true, since: time.Unix(int64(i), 0)}
+		c.peers[sp.peer.addr] = &sp.peer
+	}
+	theirs := func(i int, raw time.Duration) int64 {
+		return speakers[i].epoch + int64(raw) + int64(float64(raw)*speakers[i].ppm*1e-6)
+	}
+	ahead := func(i int, raw time.Duration) int64 { // of the Sender's clock
+		return int64(raw) + speakers[i].peer.theirs.offset(raw) - c.clk.unix(c.clk.of(raw))
+	}
+	var first int64
+	for n := range int(3 * time.Hour / ptpSyncEvery) {
+		raw := time.Duration(n) * ptpSyncEvery
+		for i, sp := range speakers {
+			// Half a millisecond on its way, most often some more, and now
+			// and then much more.
+			way := time.Duration(5e5 + rnd.ExpFloat64()*2e6)
+			if rnd.IntN(500) == 0 {
+				way += time.Duration(rnd.IntN(200)) * time.Millisecond
+			}
+			sp.peer.theirs.sync(uint16(n), 0, raw+way)
+			sp.peer.theirs.followUp(uint16(n), theirs(i, raw))
+		}
+		now := raw + ptpSyncEvery/2
+		c.steerLocked(now)
+		if now < 2*time.Minute {
+			continue
+		}
+		if first == 0 {
+			first = ahead(0, now)
+		}
+		for i, sp := range speakers {
+			off := time.Duration(int64(now) + sp.peer.theirs.offset(now) - theirs(i, now))
+			sp.worst = max(sp.worst, off.Abs())
+		}
+		if d := time.Duration(ahead(0, now) - first).Abs(); d > 3*time.Millisecond {
+			t.Fatalf("after %v the Sender's clock is %v off the first speaker's", now, d)
+		}
+	}
+	for _, sp := range speakers {
+		t.Logf("%+.0f ppm: off by %v at most", sp.ppm, sp.worst)
+		if sp.worst > 3*time.Millisecond {
+			t.Errorf("%+.0f ppm: off by %v", sp.ppm, sp.worst)
+		}
 	}
 }
 

@@ -262,10 +262,12 @@ var fakePaths = []string{
 	"../h264/testdata/high10.mp4", "../h264/testdata/gray.mp4", "../h264/testdata/vui.mp4", "../h264/testdata/baseline.mp4",
 	"../h264/testdata/fields-0.mp4", "../h264/testdata/fields-1.mp4", "../h264/testdata/fields-2.mp4",
 	sharedClips + "h264.mp4", sharedClips + "h264-whole.mp4", sharedClips + "h264-full.mp4", sharedClips + "h264-sizes.mp4",
+	sharedClips + "h264-tv.mp4",
 	"../h265/testdata/opengop.mp4", "../h265/testdata/idr.mp4", "../h265/testdata/slices.mp4", "../h265/testdata/weighted.mp4",
 	"../h265/testdata/scaling.mp4", "../h265/testdata/lists.mp4", "../h265/testdata/main10.mp4", "../h265/testdata/hd.mp4",
 	"../h265/testdata/field.mp4", "../h265/testdata/layers.mp4", "../h265/testdata/refresh.mp4",
 	sharedClips + "h265.mp4", sharedClips + "h265-full.mp4", sharedClips + "h265-10.mp4",
+	sharedClips + "h265-fields-tff.mp4", sharedClips + "h265-fields-bff.mp4",
 	"../vp9/testdata/altref.ivf", "../vp9/testdata/intraonly.ivf", "../vp9/testdata/lossless.ivf", "../vp9/testdata/resize.ivf",
 	"../vp9/testdata/roi.ivf", "../vp9/testdata/svc.ivf", "../vp9/testdata/tiles.ivf", sharedClips + "vp9.webm", sharedClips + "vp9-10.mp4",
 	"../av1hdr/testdata/10bit.ivf", "../av1hdr/testdata/altref.ivf", "../av1hdr/testdata/fwdkf.ivf", "../av1hdr/testdata/grain.ivf",
@@ -448,6 +450,11 @@ func play(t *testing.T, d *Decoder, c *clip, packets []media.Packet) {
 			want = want[1:]
 			if at := media.ToDuration(c.shown[i].PTS, c.track.Timescale); f.Time != at {
 				t.Errorf("frame %d has the time %v, not %v", i, f.Time, at)
+			}
+			// Both clips of package h264 have the lower field first.
+			top := c.name == "h264-tv.mp4"
+			if tv := top || c.name == "tff.mp4" || c.name == "bff.mp4"; !strings.HasPrefix(c.name, "fields") && (f.Interlaced != tv || f.TopFirst != top) {
+				t.Errorf("frame %d: interlaced %v, top first %v", i, f.Interlaced, f.TopFirst)
 			}
 			if s := frameSum(t, f); s != c.sums[i] {
 				t.Errorf("frame %d is wrong (it is frame %d)", i, slices.Index(c.sums, s))

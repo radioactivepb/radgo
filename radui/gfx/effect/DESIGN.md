@@ -9,7 +9,7 @@ documentation.
 `parse.go`, `expr.go`) and makes a small tree of it (`tree.go`). Each target
 is written from that tree: the processor's version (`code.go`, `run.go`),
 SPIR-V for Vulkan (`spirv.go`), and text for Direct3D 11 and Metal (`text.go`).
-The renderer doesn't use the last three yet (#709).
+Who draws with them is under "On the card".
 
 All that is hard is done before the tree, so that no target has to do it
 again, and all agree:
@@ -99,11 +99,47 @@ a rule of its own. When the size changes, the old picture is scaled: a trail
 goes on while a window is resized.
 
 `Draw` aims at 8 ms a frame (`pace` in `draw.go`). It measures the cost of a
-pixel, and chooses one of seven sizes. It gets smaller at once, and larger only
-when that fits well and a second has passed, or the picture would jump to and
-fro between two sizes.
+pixel, and chooses one of seven sizes, or for programs that take 50 ms even at
+the smallest one of three more. It gets smaller at once, and larger only when
+that fits well and a second has passed, or the picture would jump to and fro
+between two sizes.
+
+A program can cost a thousand times as much from one frame to the next, and the
+app waits for the processor. So that gives a frame up after a quarter of a
+second, and draws it smaller. What was drawn of it is forgotten: the layers
+change back. If there is no smaller size, as with a layer of a fixed one, the
+effect stands still for a few seconds before the next try.
+
+## On the card
+
+`Draw` asks whether its canvas is a `shade.Stage`, as package video asks for
+`video.Canvas`. That of a window with a gpu renderer is one; a method on
+`gfx.Canvas` is out of the question, since apps implement that. The Stage gives
+programs (`NewProgram`), pictures that stay from frame to frame, and draws a
+program into a picture. `card.go` decides what is drawn when; how the renderer
+does it is in `gfx/gpu/DESIGN.md`.
+
+- Drivers need from a few milliseconds to seconds for a program, so they are
+  made beside the window, and the processor draws until all of an effect's are
+  there. The card then takes over the processor's pictures, and a trail goes on.
+- `last` and `spare` are two pictures on the card. A frame that never got drawn
+  (the window was resized, the card was busy) leaves `last` as it was: the
+  picture that was to be the new one isn't Good, and the older one serves again.
+  If the size changed in the same frame, the effect begins anew.
+- A `Float` layer has 16 bits for each number on the card and 32 on the
+  processor. Programs can't tell but by looking for it.
+- The card says later how long a program took (`Making.Cost`), and the same
+  seven sizes as above follow from that.
+- An effect is at home in one window. In another one it begins anew there, and
+  `Render` always works on the processor: don't mix it with `Draw`.
+- A card without room for the pictures is left alone for ten seconds.
+- `Release`, or the garbage collector, gives the pictures and programs back.
 
 ## Tests
+
+- `TestEffect...` in `gfx/gpu/internal/paint` draw the same effect with the card
+  and with the processor and compare each frame, also over a lost frame, a
+  new size and a lost card.
 
 - `TestVisuals` draws six visuals as people write them. With
   `EFFECT_PICTURES=folder` it saves them, to be looked at.

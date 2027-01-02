@@ -21,8 +21,8 @@ import (
 const doorVar = "RADGO_TEST_DOOR"
 
 func TestMain(m *testing.M) {
-	if name := os.Getenv(doorVar); name != "" {
-		if err := serve(name); err != nil {
+	if os.Getenv(doorVar) != "" {
+		if err := serve(); err != nil {
 			fmt.Fprintln(os.Stderr, "the other process:", err)
 			os.Exit(1)
 		}
@@ -33,12 +33,15 @@ func TestMain(m *testing.M) {
 
 // serve is the other process. For each number and size that it reads it
 // takes the memory, adds one to each byte, and answers with the first.
-func serve(name string) error {
-	b, err := Knock(name)
+func serve() error {
+	b, err := Knock()
 	if err != nil {
 		return err
 	}
 	defer b.Close()
+	if _, err := Knock(); err == nil {
+		return errors.New("the door is still kept for others")
+	}
 	for {
 		var in [2]uint64
 		if err := binary.Read(os.Stdin, binary.LittleEndian, &in); err != nil {
@@ -70,10 +73,9 @@ type process struct {
 	out *bufio.Reader
 }
 
-func start(t *testing.T, name string) *process {
+func start(t *testing.T, d *Door) *process {
 	t.Helper()
 	p := &process{Cmd: exec.Command(os.Args[0])}
-	p.Env = append(os.Environ(), doorVar+"="+name)
 	p.Stderr = os.Stderr
 	var err error
 	if p.in, err = p.StdinPipe(); err != nil {
@@ -84,7 +86,8 @@ func start(t *testing.T, name string) *process {
 		t.Fatal(err)
 	}
 	p.out = bufio.NewReader(out)
-	if err := p.Start(); err != nil {
+	p.Env = append(os.Environ(), doorVar+"=1")
+	if err := d.Start(p.Start); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -104,17 +107,30 @@ func open(t *testing.T) *Door {
 	return d
 }
 
+// knock knocks from this process.
+func knock(t testing.TB, d *Door) *Inbox {
+	t.Helper()
+	var b *Inbox
+	if err := d.Start(func() (err error) {
+		b, err = Knock()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 // connected returns a process and the way to it.
 func connected(t *testing.T) (*process, *Port) {
 	t.Helper()
 	d := open(t)
-	p := start(t, d.Name())
+	p := start(t, d)
 	port, err := d.Accept(p.Process.Pid, 10*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(port.Close)
-	d.Close() // nobody else needs it
+	d.Close()
 	return p, port
 }
 
@@ -256,14 +272,11 @@ func TestDoor(t *testing.T) {
 	if _, err := d.Accept(1, 20*time.Millisecond); !errors.Is(err, ErrTime) {
 		t.Errorf("nobody knocked: %v", err)
 	}
-	start(t, d.Name())
+	start(t, d)
 	if _, err := d.Accept(os.Getpid(), 2*time.Second); !errors.Is(err, ErrTime) {
 		t.Errorf("another process knocked: %v", err)
 	}
-	b, err := Knock(d.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := knock(t, d)
 	port, err := d.Accept(os.Getpid(), time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -278,9 +291,63 @@ func TestDoor(t *testing.T) {
 		t.Errorf("Send to a closed inbox: %v", err)
 	}
 	d.Close()
-	if _, err := Knock(d.Name()); err == nil {
-		t.Error("the closed door is still there")
+	if _, err := Knock(); err == nil {
+		t.Error("a door that nobody keeps")
 	}
+}
+
+// What the app itself asked for is as it was afterwards.
+func TestKeptByOthers(t *testing.T) {
+	before, err := kept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer before.right.Drop()
+	defer func() {
+		if err := keep(before); err != nil {
+			t.Error(err)
+		}
+	}()
+	other := open(t)
+	n := refs(t, Right(other.port))
+	mine := place{Right(other.port), exceptionState, 1} // ARM_THREAD_STATE
+	if err := keep(mine); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := connected(t)
+	_ = p.Process.Kill()
+	got, err := kept()
+	if err != nil || got != mine {
+		t.Errorf("%v, %v is kept, want %v", got, err, mine)
+	}
+	got.right.Drop()
+	if _, err := Knock(); err == nil {
+		t.Error("another port was taken for a door")
+	}
+	if err := keep(place{}); err != nil {
+		t.Fatal(err)
+	}
+	if k := refs(t, mine.right); k != n {
+		t.Errorf("%d rights, before %d", k, n)
+	}
+}
+
+// If the process doesn't start, the error is that, and nothing is kept.
+func TestStartFails(t *testing.T) {
+	before, err := kept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer before.right.Drop()
+	no := errors.New("no")
+	if err := open(t).Start(func() error { return no }); err != no {
+		t.Error(err)
+	}
+	got, err := kept()
+	if err != nil || got != before {
+		t.Errorf("%v, %v, before %v", got, err, before)
+	}
+	got.right.Drop()
 }
 
 func TestNoMemory(t *testing.T) {
@@ -310,10 +377,7 @@ func BenchmarkSend(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer d.Close()
-	in, err := Knock(d.Name())
-	if err != nil {
-		b.Fatal(err)
-	}
+	in := knock(b, d)
 	defer in.Close()
 	port, err := d.Accept(os.Getpid(), time.Second)
 	if err != nil {

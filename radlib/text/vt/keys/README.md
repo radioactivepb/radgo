@@ -545,7 +545,7 @@ type Input struct {
     // rest was dropped.
     Truncated bool
     // Reply is a terminal's answer to a query (DA1, DECRPM, cursor
-    // position, OSC), as received. It aliases no input buffer.
+    // position, window size, OSC), as received. It aliases no input buffer.
     Reply []byte
 }
 ```

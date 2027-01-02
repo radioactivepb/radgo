@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/app/pack"
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
@@ -424,8 +425,23 @@ func TestPanics(t *testing.T) {
 	other, _ := newTest(t, "")
 	mustPanic("foreign step", func() { b.Group("g", other.Step("o", nil)) })
 	exe := b.Exe("e", "./x", &ExeOptions{Targets: MustTargets("linux/amd64")})
-	mustPanic("MacApp without darwin", func() { b.MacApp("m", exe, nil, nil) })
+	app := &pack.App{ID: "org.example.App", Name: "App"}
+	mustPanic("MacApp without darwin", func() { b.MacApp("m", exe, app, nil) })
 	mustPanic("Sign without key", func() { b.Sign("sig", nil, exe) })
+	// A nil app panics with words, not with a fault: on some Windows
+	// machines Go can't recover from a fault (golang/go#81238).
+	noApp := func(name string, f func()) {
+		t.Helper()
+		defer func() {
+			if s, ok := recover().(string); !ok || !strings.Contains(s, "needs an app") {
+				t.Errorf("%s without an app: %q", name, s)
+			}
+		}()
+		f()
+	}
+	noApp("MacApp", func() { b.MacApp("n1", exe, nil, nil) })
+	noApp("FlatpakManifest", func() { b.FlatpakManifest("n2", "app.json", nil, nil) })
+	noApp("AppImageFromDir", func() { b.AppImageFromDir("n3", "AppDir", nil, nil) })
 }
 
 func TestQuietOutput(t *testing.T) {

@@ -174,6 +174,18 @@ type Frame struct {
 	Duration time.Duration // 0 if unknown
 	Key      bool          // it can be decoded without earlier ones
 
+	// Interlaced says that the even and the odd rows are two pictures, taken
+	// one after the other, as in many recordings of television and on DVDs.
+	// Drawing shows one of them, with the rows between made up (see Split);
+	// woven together they would look like combs where something moves. Set it
+	// to false to have all rows shown as they are. Planes always has both.
+	Interlaced bool
+	// TopFirst says that the even rows, with the topmost one, are the earlier
+	// picture, and not the odd ones.
+	TopFirst bool
+	// Later has the later of the two pictures shown.
+	Later bool
+
 	// OnLoad, if it isn't nil, is called by the first Load: it sets Planes and
 	// Stride.
 	OnLoad func(*Frame) error
@@ -184,6 +196,8 @@ type Frame struct {
 
 	refs   atomic.Int32 // Retains without a Release
 	number atomic.Uint64
+
+	whole *Frame // for one that Split made: the one it was made from
 
 	loading sync.Mutex
 	loaded  bool
@@ -202,9 +216,19 @@ func init() {
 	vidframe.Of = func(f any) uint64 { return f.(*Frame).id() }
 	vidframe.Conversion = func(f any) yuv.Conversion { return f.(*Frame).conversion() }
 	vidframe.Chroma = func(f any) yuv.Chroma { return f.(*Frame).chroma() }
+	vidframe.Rows = func(f any) int { return f.(*Frame).rows() }
+	vidframe.Whole = func(f any) any {
+		if w := f.(*Frame).whole; w != nil {
+			return w
+		}
+		return f
+	}
 }
 
 func (f *Frame) id() uint64 {
+	if f.whole != nil {
+		return f.whole.id()
+	}
 	if n := f.number.Load(); n != 0 {
 		return n
 	}

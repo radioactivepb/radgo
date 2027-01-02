@@ -1,30 +1,28 @@
 # Checkpoint
 
-2026-12-31 4:10 PM CT · project thread · branch `claude/project-thread-stkoum`
-from main 727312e
+2027-01-01 8:30 PM CT · lead of the sprint · branches `v1.4`, `v1.5`
 
-Josh removed the root HANDOFF, DECISIONS, PLAN, TEAM and TASKS files from
-main on 2026-12-30 and asked for their content to live in `.agent/`. Current
-rules and facts are now in the records here; full copies of the first four
-are in `history/`. TASKS.md only pointed to the tracker. No product code
-changed. No Go tests were run.
+**Where.** The lead alone pushes `main`, `v1.4`, `v1.5`, tags and the
+changelog. Everything named here is pushed.
 
-Carried over from [PR #827](https://git.radon.win/radon/radgo/pulls/827),
-which this replaces:
+**What changed.** `v1.4` holds all of 1.4.0, every area reviewed, and the
+release review found nothing that blocks. `v1.5` collects what is ready for
+1.5.0; `v1.4` is merged into it. All pull requests are closed.
 
-- v1.3.3 (c1450eb) is the latest release.
-  [PR #825](https://git.radon.win/radon/radgo/pulls/825) records Fedora tests
-  on an RTX 4090 and AMD graphics: TestCards 268 passes, 0 failures, 284
-  skips. HEVC sharing needed larger fixtures.
-- The release commit's push checks failed (radlib-checks, radlib-386,
-  radui-checks, radui-desktop, notes-packages, bench, mirror); causes are not
-  verified. Keep the mirror privacy checks on.
-- #801, #706 and #707 are still open ([open items](ISSUES.md)). Device
-  reports [#735](https://git.radon.win/radon/radgo/issues/735) and
-  [#736](https://git.radon.win/radon/radgo/issues/736) are separate.
+**What was checked.** On real Macs: AirPlay by ear, the graphics helper in
+Apple's sandbox, capture of one program's sound, several cursors, effects,
+the player. On a real Linux PC: 1.3.4's resize tests, the player's processor
+use, the PipeWire tests. Both full CI runs on the last commit are pending.
 
-Seen on 2026-12-31: the GitHub copy of main was at f0e85cc, well behind
-Forgejo. Read from Forgejo.
+**What comes next.**
 
-No product work is assigned by this checkpoint. For CI triage, compare the
-first failing steps on c1450eb with the latest main runs.
+1. Forgejo `ci.yml` (dispatched, so that the race jobs run) and GitHub
+   `ci-desktop` green on one commit of `v1.4`; then merge into main, tag
+   v1.4.0, release page, delete `bench-data` together with its entry in
+   `mirror.yml`'s MIRROR_SKIP.
+2. 1.5.0: the threads of the sprint hand over branches `v1.5-*`. Each
+   decoder that reads strangers' files gets a security review first.
+3. Issues that need real machines: #76, #77, #508, #709, #721, #735, #737.
+
+Not to be done without Josh: deleting the protected `v0.*` branches and
+closing issues that aren't finished (#463, #510, #689, #719, #727).

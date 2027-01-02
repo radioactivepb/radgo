@@ -116,6 +116,8 @@ RadLib or RadUI from before they became radgo
   connection, a watcher) have `Close`.
 - Pure in-memory parsing and encoding takes no context; it is bounded by
   limits instead.
+- `net/sftp` and parts of `net/ssh` have `Name` and `NameContext` pairs
+  from before this rule. New API does not add such pairs.
 
 ## Limits and budgets
 
@@ -142,7 +144,7 @@ hostile file cannot take unbounded memory, time or stack.
   input size; where a format makes that unavoidable, the work budget
   covers it. Recursive descent has a depth limit.
 - Tightening a default limit for safety is not a breaking change; note
-  it in the README and PLAN.
+  it in the README and the changelog.
 - A streaming decoder that keeps history bounds it too, whatever the
   stream declares: `zstd.ReaderOptions.MaxWindow`, and
   `lzma.ReaderOptions.MaxDictSize` and `xz.ReaderOptions.MaxDictSize`
@@ -297,7 +299,26 @@ A gap in an API is acceptable; incorrect behaviour is not.
   input returns an error or is documented as skipped; it is never
   silently handled wrongly.
 
+## The API index
+
+[llms.txt](llms.txt) and [docs/api](docs/api/packages.md) are generated from
+the source and its doc comments. After a change to an exported name, a
+signature or a package's first sentence, run `go run ./internal/apiindex`
+and commit what it writes; CI fails while it is out of date. Never edit the
+files by hand. After a merge conflict in them, run it again.
+
 ## Compatibility and deprecation
+
+The supported public API is every package of radlib/ and radui/ outside
+`internal/` that is not a command, less what is marked Experimental.
+`go run ./radlib/internal/apicompat -only-breaks` compares it with the last
+release and fails on a removed name, a changed signature or type, a method
+added to an interface that others implement and the like. It sees
+declarations only, not behaviour; [its doc](radlib/internal/apicompat/doc.go)
+lists what it misses ("Known gaps"). A break it finds passes only with a line
+in [api-breaks.txt](api-breaks.txt). Adding such a line needs the owner's
+explicit approval in the issue or pull request that adds it; a reviewer
+rejects one without it.
 
 Under the compatibility promise (from 1.0.0), callers' code must keep
 compiling and behaving the same for every stable package until the next

@@ -51,6 +51,13 @@ can reset when many workers fetch at once; retry.
 - After changing `radlib/image/gfx`, run `go generate ./radui/gfx/`.
 - Test the combined merge before pushing.
 
+- Run gofmt from the toolchain in go.mod (`GOTOOLCHAIN=go1.26.12`); newer
+  ones format differently and CI refuses that.
+- After a new name or package: `go run ./internal/apiindex`, the widget
+  README (gomarkdoc v1.1.0, then `radui/internal/docgen/fixmd`), a line in `docs/PACKAGES.md`, and a row in
+  `docs/cookbook.md`. `go test ./internal/docscheck ./internal/apiindex
+  ./radlib/internal/docgen/...` checks them.
+
 ## CI
 
 Forgejo runs the quick Linux gates; its `-race` jobs run on manual dispatch.

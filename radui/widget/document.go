@@ -73,13 +73,15 @@ type DocumentOptions struct {
 // launch.
 //
 //	doc := widget.NewDocumentController(root, &widget.DocumentOptions{
-//		Load: editor.Load, Save: editor.Save, AppName: "Notes",
+//		Load: loadFile, Save: saveFile, AppName: "Notes", // the app's functions
 //	})
-//	doc.SetUndoStack(editor.Undo) // modified = not at the clean mark
+//	doc.SetEditor(editor) // a CodeEditor, TextArea or RichEditor
 //	root.OnClose = doc.MayClose
 //	root.AddActions(doc.Actions()...)
 //
-// The app tells it about edits with SetModified, or by SetUndoStack.
+// It learns of edits from the editor given to SetEditor, from an undo.Stack
+// that the app keeps its own commands in (SetUndoStack), or from the app,
+// with SetModified.
 // Files reach it from AppOptions.OnOpen (a second launch,
 // SingleInstance) and, on macOS, from an assoc.Receiver polled in
 // AppOptions.OnTick: pass them to HandleArgs or OpenPath.
@@ -98,16 +100,19 @@ type DocumentController struct {
 	opt      DocumentOptions
 	path     string
 	modified bool
-	undo     *undo.Stack
-	unsub    func()
-	confirm  *Dialog // the "Save changes?" dialog while it shows
+	// What tells the modified state, one of the two or neither, and the
+	// function that ends its telling.
+	undo    *undo.Stack
+	editor  DocumentEditor
+	unsub   func()
+	confirm *Dialog // the "Save changes?" dialog while it shows
 	// pending: a ConfirmClose is under way, from its question (or a
 	// Save As it waits for) until its save ends; then is what runs at
 	// the end, the latest request.
 	pending  bool
 	then     func()
 	savingAs int  // SaveAs file dialogs open
-	quiet    bool // ignore the undo stack's changes (Clear on load)
+	quiet    bool // ignore the undo stack's or the editor's changes, while a document is replaced
 	actions  []*Action
 }
 
@@ -127,16 +132,21 @@ func NewDocumentController(r *Root, opt *DocumentOptions) *DocumentController {
 
 // Close detaches the controller from its Root: the Root stops calling it
 // when Strings change, so a controller made for a document that is gone
-// (a closed tab) can be freed. It also unties the undo stack. It may be
-// called more than once; the controller is not used afterwards. Close
-// does not ask to save changes and does not close the window: call
+// (a closed tab) can be freed. It also unties the editor or undo stack. It
+// may be called more than once; the controller is not used afterwards.
+// Close does not ask to save changes and does not close the window: call
 // ConfirmClose first when the document may be modified.
 func (c *DocumentController) Close() {
 	c.root.removeStringsHook(c)
+	c.untie()
+}
+
+// untie ends the following of an editor or an undo stack.
+func (c *DocumentController) untie() {
 	if c.unsub != nil {
 		c.unsub()
-		c.unsub = nil
 	}
+	c.undo, c.editor, c.unsub = nil, nil, nil
 }
 
 // Path returns the document's file, or "" for a document never saved.
@@ -155,23 +165,62 @@ func (c *DocumentController) Name() string {
 // saved.
 func (c *DocumentController) Modified() bool { return c.modified }
 
-// SetModified records whether the document has unsaved changes. With
-// an undo stack (SetUndoStack) the stack's clean mark decides instead,
-// and SetModified(true) only marks a change the stack does not hold.
+// SetModified records whether the document has unsaved changes. With an
+// editor (SetEditor) or an undo stack (SetUndoStack) its saved mark decides
+// instead, and SetModified(true) only marks a change it does not hold.
 func (c *DocumentController) SetModified(modified bool) { c.setState(c.path, modified) }
 
-// SetUndoStack ties the modified state to s: the document is modified
-// whenever s is not at its clean mark (undo.Stack.IsClean), saving sets
-// the mark, and opening a file or New clears s. Nil unties it. s must
-// be used on the UI goroutine. A document saved while s runs a command
-// stays modified, also after undoing, until it is saved again, as s
-// cannot mark that state. Opening a file or New from a running command
-// panics before the document is touched.
-func (c *DocumentController) SetUndoStack(s *undo.Stack) {
-	if c.unsub != nil {
-		c.unsub()
-		c.unsub = nil
+// DocumentEditor is an editor that knows whether its text is as last saved,
+// for DocumentController.SetEditor. CodeEditor, TextArea and RichEditor are
+// such editors; a widget of the app's own can be one too.
+//
+// Experimental: new in 1.4.
+type DocumentEditor interface {
+	// Modified reports whether the document differs from the state
+	// MarkSaved marked last.
+	Modified() bool
+	// MarkSaved marks the current state as the saved one.
+	MarkSaved()
+	// WatchModified calls f with Modified's new value whenever it changes,
+	// until cancel is called.
+	WatchModified(f func(modified bool)) (cancel func())
+}
+
+// SetEditor ties the modified state to ed: the document is modified when
+// ed is (DocumentEditor.Modified), so undoing back to the saved text makes
+// it unmodified again. Opening a file, saving and New call ed.MarkSaved, so
+// the app's Load and New only set the text. SetEditor itself does not: text
+// put in before it counts as a change unless the app called MarkSaved. A
+// Load that fails after it changed the text leaves the document modified.
+// An editor takes the place of an undo stack set before. Nil unties it.
+//
+// Experimental: new in 1.4.
+func (c *DocumentController) SetEditor(ed DocumentEditor) {
+	c.untie()
+	if ed == nil {
+		return
 	}
+	c.editor = ed
+	c.unsub = ed.WatchModified(func(modified bool) {
+		if !c.quiet {
+			c.setState(c.path, modified)
+		}
+	})
+	c.setState(c.path, ed.Modified())
+}
+
+// SetUndoStack is for an app that keeps its edits as commands in an
+// undo.Stack; for a CodeEditor, TextArea or RichEditor, which have an undo
+// history of their own, use SetEditor. It ties the modified state to s: the document
+// is modified whenever s is not at its clean mark (undo.Stack.IsClean),
+// saving sets the mark, and opening a file or New clears s. Nil unties it,
+// and a stack takes the place of an editor set before. s must be used on
+// the UI goroutine. A document saved while s runs a command stays modified,
+// also after undoing, until it is saved again, as s cannot mark that state.
+// Opening a file or New from a running command panics before the document
+// is touched.
+func (c *DocumentController) SetUndoStack(s *undo.Stack) {
+	c.untie()
 	c.undo = s
 	if s != nil {
 		c.unsub = s.OnChange(func() {
@@ -194,20 +243,27 @@ func (c *DocumentController) setState(path string, modified bool) {
 	}
 }
 
-// saved records a load or a save of path: not modified, the undo
-// stack's clean mark (cleared first after a load), and the recent
-// lists. The new path and state are set once, so OnChange does not
+// saved records a load or a save of path: not modified, the editor's or
+// the undo stack's mark (the stack cleared first after a load), and the
+// recent lists. The new path and state are set once, so OnChange does not
 // see the old path flash modified while the stack is cleared.
 func (c *DocumentController) saved(path string, loaded bool) {
-	c.setState(path, !c.resetUndo(loaded))
+	c.setState(path, !c.mark(loaded))
 	c.addRecent(path)
 }
 
-// resetUndo clears the undo stack, if clear is set, and sets its clean
-// mark, without the stack's changes reaching setState. It reports
-// whether the mark was set: not while the stack runs a command, when the
-// old mark is dropped. Callers that clear call checkReplace first.
-func (c *DocumentController) resetUndo(clear bool) bool {
+// mark marks the state of the editor or the undo stack as the saved one,
+// clearing the stack first if clear is set, without their changes reaching
+// setState. It reports whether the mark was set: not while the stack runs a
+// command, when the old mark is dropped. Callers that clear call
+// checkReplace first.
+func (c *DocumentController) mark(clear bool) bool {
+	if c.editor != nil {
+		c.quiet = true
+		defer func() { c.quiet = false }()
+		c.editor.MarkSaved()
+		return !c.editor.Modified()
+	}
 	if c.undo == nil {
 		return true
 	}
@@ -217,6 +273,26 @@ func (c *DocumentController) resetUndo(clear bool) bool {
 		c.undo.Clear()
 	}
 	return c.undo.SetClean() == nil
+}
+
+// replace runs f, which is to replace the document in the app's editor. The
+// editor's changes do not reach setState then, as for a moment the new text
+// would count as changes to the old path; only what f changed before an
+// error does, at the end.
+func (c *DocumentController) replace(f func() error) error {
+	if c.editor == nil {
+		return f()
+	}
+	ed, was := c.editor, c.editor.Modified()
+	c.quiet = true
+	err := func() error {
+		defer func() { c.quiet = false }()
+		return f()
+	}()
+	if err != nil && ed.Modified() != was {
+		c.setState(c.path, !was)
+	}
+	return err
 }
 
 // checkReplace panics if the undo stack runs a command: its history could
@@ -390,9 +466,9 @@ func (c *DocumentController) New() {
 	c.ConfirmClose(func() {
 		c.checkReplace()
 		if c.opt.New != nil {
-			c.opt.New()
+			_ = c.replace(func() error { c.opt.New(); return nil })
 		}
-		c.resetUndo(true)
+		c.mark(true)
 		c.setState("", false)
 	})
 }
@@ -430,7 +506,7 @@ func (c *DocumentController) load(path string) {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	if err := c.opt.Load(path); err != nil {
+	if err := c.replace(func() error { return c.opt.Load(path) }); err != nil {
 		if errors.Is(err, fs.ErrNotExist) && c.opt.Recent != nil {
 			_ = c.opt.Recent.Remove(path)
 		}

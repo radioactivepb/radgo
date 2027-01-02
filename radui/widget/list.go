@@ -286,6 +286,58 @@ func (l *List) replaceRows(n int, now func(int) int) {
 	l.resize(n)
 }
 
+// replaceItems is replaceRows for a wrapper that keeps the selection and
+// the cursor on its items itself: an open rename or cell editor follows
+// its item too, or ends with it. now may be nil if followsRows is false.
+func (l *List) replaceItems(n int, now func(int) int) {
+	if l.rename.field != nil {
+		if row := now(l.rename.row); row < 0 {
+			l.EndEdit(false)
+		} else {
+			l.rename.row = row
+		}
+	}
+	if row := l.rename.slowRow; row >= 0 && now(row) != row {
+		l.cancelSlowEdit() // the click was on another item's row
+		l.rename.slowRow = -1
+	}
+	l.replaceRows(n, now)
+	if l.rename.field != nil {
+		l.placeEditor()
+	}
+}
+
+// followsRows reports whether replaceItems has anything to follow.
+func (l *List) followsRows() bool {
+	return l.rename.field != nil || l.rename.slowRow >= 0 || l.holdsRows()
+}
+
+// followItems is replaceItems for a wrapper whose now knows every row: the
+// selection, the cursor and the anchor of a Shift range follow as well. A
+// cursor whose item is gone goes to the first selected row, or the first.
+func (l *List) followItems(n int, now func(int) int) {
+	selected, first := make(map[int]bool, len(l.selected)), -1
+	for i := range l.selected {
+		if j := now(i); j >= 0 {
+			selected[j] = true
+			if first < 0 || j < first {
+				first = j
+			}
+		}
+	}
+	l.selected = selected
+	if l.cursor = now(l.cursor); l.cursor < 0 {
+		l.cursor = max(first, 0)
+		if first < 0 {
+			l.picked = false // as after SetCount: Down starts at the first row
+		}
+	}
+	if l.anchor = now(l.anchor); l.anchor < 0 {
+		l.anchor = l.cursor
+	}
+	l.replaceItems(n, now)
+}
+
 // holdsRows reports whether a press, a drag or a waiting drop names rows by number,
 // which replaceRows has to follow.
 func (l *List) holdsRows() bool {
@@ -494,13 +546,18 @@ func (l *List) SetSelected(rows []int) {
 // In a variable-height list the row is measured on the way, so it
 // lands where asked even when its height was only estimated.
 func (l *List) ScrollToRow(i int) {
+	if s := &l.s; s.h && s.stopAnim != nil && s.target.X != s.off.X {
+		// A Table on its way sideways to a whole column gets there.
+		x := s.target.X
+		defer func() { s.scrollBy(gfx.Point{X: x - s.off.X}, true) }()
+	}
 	if l.vh != nil {
 		l.scrollToVar(i)
 		return
 	}
 	h := l.rowH()
 	above := l.pinnedAbove(i)
-	l.s.reveal(gfx.Rect{Y: float64(i)*h - above, W: 1, H: h + above})
+	l.s.reveal(gfx.Rect{X: l.s.physX(), Y: float64(i)*h - above, W: 1, H: h + above + l.barRoom()})
 	l.syncRows()
 }
 
@@ -516,12 +573,12 @@ func (l *List) Arrange() {
 	}
 	l.s.view = l.Size()
 	if l.vh != nil {
-		l.s.content.W = l.rect.W
+		l.s.content.W = l.contentW()
 		l.syncVar()
 		l.placeEditor()
 		return
 	}
-	l.s.content = Size{l.rect.W, float64(l.count) * l.rowH()}
+	l.s.content = Size{l.contentW(), l.contentH()}
 	l.s.clampNow()
 	l.syncRows()
 	l.placeEditor()
@@ -682,7 +739,7 @@ func (l *List) rowAt(p gfx.Point) int {
 	}
 	if l.vh != nil {
 		y := p.Y + l.s.off.Y
-		if p.Y < 0 || l.count == 0 || y >= l.contentH() {
+		if p.Y < 0 || l.count == 0 || y >= l.contentH()-l.barRoom() {
 			return -1
 		}
 		return l.vh.index(y, l.estH())

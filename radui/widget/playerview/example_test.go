@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"git.radon.win/radon/radgo/radlib/media/player"
+	"git.radon.win/radon/radgo/radui/gfx/gpu"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/playerview"
 	"git.radon.win/radon/radgo/radui/window"
@@ -17,7 +18,7 @@ func Example() {
 	}
 	defer p.Close()
 	err = widget.RunApp(context.Background(), &widget.AppOptions{
-		Window: window.Options{Title: "Film", Width: 960, Height: 540},
+		Window: window.Options{Title: "Film", Width: 960, Height: 540, Renderer: gpu.New(nil)},
 	}, func(r *widget.Root) widget.Widget {
 		w := playerview.New(p)
 		r.Post(func() { r.SetFocus(w) }) // for its keys

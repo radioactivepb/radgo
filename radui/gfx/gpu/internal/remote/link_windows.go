@@ -14,7 +14,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
-func unavailable() error { return nil }
+func program() (string, bool, error) { return ownProgram() }
 
 type handle = win32.Handle
 
@@ -33,6 +33,8 @@ func prepare(c *exec.Cmd) (*link, error) {
 	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detached}
 	return &link{}, nil
 }
+
+func (l *link) start(c *exec.Cmd) error { return c.Start() }
 
 func (l *link) connect(pid int, _ time.Duration) (err error) {
 	const duplicate = 0x40

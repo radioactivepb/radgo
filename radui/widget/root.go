@@ -1970,6 +1970,12 @@ func (r *Root) Animate(fn func(now time.Time) bool) (stop func()) {
 	return func() { a.dead = true }
 }
 
+// Now returns the time that After counts from and that Animate's callbacks
+// get: the clock's, or in a test the one that the test moves on.
+//
+// Experimental: new in 1.4.
+func (r *Root) Now() time.Time { return r.now() }
+
 // Deadline returns how long the loop may sleep before the Root needs
 // Frame again: 0 when there is work now, -1 when only input can create
 // work. It is -1 once the Root's window has closed: no Frame runs for
@@ -3711,8 +3717,16 @@ func (r *Root) sendKey(f Widget, e *KeyEvent) bool {
 	if r.ownerKey(e) { // a tool window's: the owner's shortcuts (toolwindow.go)
 		return true
 	}
+	if l, ok := f.(lateKeyer); ok && l.lateKey(e) {
+		return true
+	}
 	return r.zoomKey(e)
 }
+
+// lateKeyer is a widget with keys that came to it after its first release:
+// it is offered a press only when nothing of the program's used it, so
+// that the program's shortcuts go on working.
+type lateKeyer interface{ lateKey(e *KeyEvent) bool }
 
 // keyContextMenu opens the context menu of the focused widget, or of
 // the nearest ancestor that has one, as a right click on it would: the

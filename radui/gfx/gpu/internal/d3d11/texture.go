@@ -14,6 +14,7 @@ import (
 // All cards have these from feature level 11.0 on.
 var formats = [device.NumFormats]uint32{
 	device.R8: formatR8, device.BGRA8: formatBGRA8, device.RG8: formatRG8, device.R16: formatR16, device.RG16: formatRG16,
+	device.RGBA16F: formatRGBA16F,
 }
 
 // texture is a [device.Texture].

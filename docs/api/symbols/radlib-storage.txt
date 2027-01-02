@@ -1,0 +1,289 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/storage/filesync (experimental)
+const A Side
+const Applying Stage
+const B Side
+const Comparing Stage
+const Conflict Op
+const Copy Op
+const DefaultKeepOld = 30 * 24 * time.Hour
+const DefaultMaxEntries = 1_000_000
+const Delete Op
+const Mkdir Op
+const Rename Op
+const Replace Op
+const Restore Op
+const Rmdir Op
+const Scanning Stage
+var ErrChanged = errors.New("filesync: changed during the sync")
+var ErrClosed = errors.New("filesync: syncer is closed")
+var ErrDiskFull = errors.New("filesync: disk is full")
+var ErrIncomplete = errors.New("filesync: some paths could not be synced")
+var ErrKeepOld = errors.New("filesync: old versions cannot be kept")
+var ErrKept
+var ErrLeftover = errors.New("filesync: temporary file of another sync")
+var ErrLink = errors.New("filesync: symbolic link")
+var ErrName
+var ErrNameClash
+var ErrNotEmpty
+var ErrOtherPair
+var ErrOverlap
+var ErrSpecial = errors.New("filesync: not a file or folder")
+var ErrStalePlan = errors.New("filesync: the plan is out of date")
+var ErrState = errors.New("filesync: the state file is damaged")
+var ErrTooLarge = errors.New("filesync: folder is too large")
+var ErrTooManyDeletes = errors.New("filesync: the sync would delete too many files")
+func Dir(path string, opt *DirOptions) (Folder, error)
+func New(a, b Folder, statePath string, opt *Options) (*Syncer, error)
+type Action struct
+field Action.NewPath string
+field Action.Op Op
+field Action.Path string
+field Action.Side Side
+field Action.Size int64
+func (a Action) String() string
+type DeleteError struct
+field DeleteError.Deletes int
+field DeleteError.Emptied bool
+func (e *DeleteError) Error() string
+field DeleteError.Known int
+field DeleteError.Limit int
+field DeleteError.Replaces int
+field DeleteError.Side Side
+field DeleteError.Unmarked bool
+func (e *DeleteError) Unwrap() error
+type DirOptions struct
+field DirOptions.ID string
+type Folder interface
+type Op int
+func (o Op) String() string
+type Options struct
+field Options.Checksum bool
+field Options.Ignore *glob.Ignore
+field Options.KeepOld time.Duration
+field Options.MaxDeletes int
+field Options.MaxEntries int
+field Options.MaxReplaces int
+field Options.OnProgress func(Progress)
+type Plan struct
+field Plan.Actions []Action
+field Plan.AllowDeletes bool
+field Plan.Deletes [2]int
+func (p *Plan) Empty() bool
+field Plan.Failed []Problem
+field Plan.Recovery bool
+field Plan.Replaces [2]int
+field Plan.Skipped []Problem
+field Plan.Stop *DeleteError
+type Problem struct
+field Problem.Err error
+func (p Problem) Error() string
+field Problem.Path string
+field Problem.Side Side
+func (p Problem) Unwrap() error
+type Progress struct
+field Progress.Bytes int64
+field Progress.Done int
+field Progress.Path string
+field Progress.Side Side
+field Progress.Stage Stage
+field Progress.Total int
+field Progress.TotalBytes int64
+type Result struct
+field Result.Bytes int64
+field Result.Done []Action
+field Result.Failed []Problem
+field Result.Skipped []Problem
+type Side int
+func (s Side) String() string
+type Stage int
+type Syncer struct
+func (s *Syncer) Apply(ctx context.Context, p *Plan) (*Result, error)
+func (s *Syncer) Close() error
+func (s *Syncer) Plan(ctx context.Context) (*Plan, error)
+func (s *Syncer) Sync(ctx context.Context) (*Result, error)
+
+== radlib/storage/kv
+var ErrBucketExists = errors.New("kv: bucket already exists")
+var ErrBucketName = errors.New("kv: bucket name is empty or too long")
+var ErrBucketNotFound = errors.New("kv: bucket not found")
+var ErrClosed = errors.New("kv: database or transaction is closed")
+var ErrKeyEmpty = errors.New("kv: key is empty")
+var ErrKeyTooLarge = errors.New("kv: key is too large")
+var ErrLocked
+var ErrNeedsReopen = errors.New("kv: database must be closed and reopened")
+var ErrReadOnly = errors.New("kv: transaction is read-only")
+var ErrValueTooLarge = errors.New("kv: value is too large")
+func Open(path string, o *Options) (*DB, error)
+type Bucket struct
+func (b *Bucket) Cursor() *Cursor
+func (b *Bucket) Delete(key []byte) error
+func (b *Bucket) Get(key []byte) ([]byte, bool, error)
+func (b *Bucket) NextSequence() (uint64, error)
+func (b *Bucket) Put(key, value []byte) error
+func (b *Bucket) Scan(start, end []byte) iter.Seq2[[2][]byte, error]
+func (b *Bucket) Sequence() uint64
+type CorruptError struct
+func (e *CorruptError) Error() string
+field CorruptError.Msg string
+type Cursor struct
+func (c *Cursor) First() (key, value []byte, ok bool, err error)
+func (c *Cursor) Last() (key, value []byte, ok bool, err error)
+func (c *Cursor) Next() ([]byte, []byte, bool, error)
+func (c *Cursor) Prev() ([]byte, []byte, bool, error)
+func (c *Cursor) Seek(key []byte) ([]byte, []byte, bool, error)
+type DB struct
+func (db *DB) Backup(path string) error
+func (db *DB) Begin(writable bool) (*Tx, error)
+func (db *DB) Check() error
+func (db *DB) Close() error
+func (db *DB) CompactTo(path string) error
+func (db *DB) Stats() Stats
+func (db *DB) Update(fn func(*Tx) error) error
+func (db *DB) View(fn func(*Tx) error) error
+type Options struct
+field Options.CachePages int
+field Options.NoSync bool
+field Options.PageSize int
+field Options.ReadOnly bool
+type Stats struct
+field Stats.FreeListPages uint64
+field Stats.FreePages uint64
+field Stats.PageSize int
+field Stats.Pages uint64
+field Stats.PendingPages uint64
+field Stats.ReadTxs int
+field Stats.Size int64
+field Stats.TxID uint64
+type Tx struct
+func (tx *Tx) Bucket(name string) (*Bucket, error)
+func (tx *Tx) Buckets() ([]string, error)
+func (tx *Tx) Commit() (err error)
+func (tx *Tx) CreateBucket(name string) (*Bucket, error)
+func (tx *Tx) CreateBucketIfNotExists(name string) (*Bucket, error)
+func (tx *Tx) DeleteBucket(name string) error
+func (tx *Tx) ID() uint64
+func (tx *Tx) Rollback() error
+func (tx *Tx) Size() int64
+func (tx *Tx) Writable() bool
+func (tx *Tx) WriteTo(w io.Writer) (int64, error)
+
+== radlib/storage/kv/table (experimental)
+var ErrAfter = errors.New("table: page is no longer valid")
+var ErrDuplicate = errors.New("table: duplicate value in a unique index")
+var ErrInconsistent = errors.New("table: index and records disagree")
+var ErrNewerSchema
+var ErrNoKey = errors.New("table: record has an empty primary key")
+var ErrUnknownIndex = errors.New("table: unknown index")
+func Float64(v float64) []byte
+func Int64(v int64) []byte
+func New[T any](db *kv.DB, s Schema[T]) (*Collection[T], error)
+func Time(t time.Time) []byte
+func Tuple(parts ...[]byte) []byte
+func Uint64(v uint64) []byte
+type CBOR[T any] struct
+func (CBOR[T]) Marshal(v T) ([]byte, error)
+func (CBOR[T]) Unmarshal(data []byte, v *T) error
+type Codec[T any] interface
+method Codec.Marshal(v T) ([]byte, error)
+method Codec.Unmarshal(data []byte, v *T) error
+type Collection[T any] struct
+func (c *Collection[T]) Check(tx *kv.Tx) error
+func (c *Collection[T]) Delete(tx *kv.Tx, key []byte) error
+func (c *Collection[T]) Find(tx *kv.Tx, q Query) iter.Seq2[T, error]
+func (c *Collection[T]) Get(tx *kv.Tx, key []byte) (T, bool, error)
+func (c *Collection[T]) GetBy(tx *kv.Tx, index string, value []byte) (T, bool, error)
+func (c *Collection[T]) Name() string
+func (c *Collection[T]) NextSequence(tx *kv.Tx) (uint64, error)
+func (c *Collection[T]) Page(tx *kv.Tx, q Query) (items []T, next []byte, err error)
+func (c *Collection[T]) Put(tx *kv.Tx, v T) error
+type DuplicateError struct
+func (e *DuplicateError) Error() string
+field DuplicateError.Index string
+func (e *DuplicateError) Is(target error) bool
+field DuplicateError.Key []byte
+field DuplicateError.Value []byte
+type Index[T any] struct
+field Index.Key func(v T) []byte
+field Index.Keys func(v T) [][]byte
+field Index.Name string
+field Index.Unique bool
+type JSON[T any] struct
+func (JSON[T]) Marshal(v T) ([]byte, error)
+func (JSON[T]) Unmarshal(data []byte, v *T) error
+type Migration func(data []byte) ([]byte, error)
+type Query struct
+field Query.After []byte
+field Query.End []byte
+field Query.Index string
+field Query.Limit int
+field Query.Prefix []byte
+field Query.Reverse bool
+field Query.Start []byte
+field Query.Value []byte
+type Schema[T any] struct
+field Schema.Codec Codec[T]
+field Schema.Indexes []Index[T]
+field Schema.Key func(v T) []byte
+field Schema.Migrations []Migration
+field Schema.Name string
+
+== radlib/storage/lru
+const PolicyARC Policy
+const PolicyLRU Policy
+const PolicyS3FIFO Policy
+const ReasonEvicted Reason
+const ReasonExpired Reason
+const ReasonRejected Reason
+const ReasonRemoved Reason
+const ReasonReplaced Reason
+var ErrLoadExited = errors.New("lru: load exited without returning")
+func New[K comparable, V any](capacity int, opt *Options[K, V]) *Cache[K, V]
+func NewUnlocked[K comparable, V any](capacity int, opt *Options[K, V]) *Unlocked[K, V]
+type Cache[K comparable, V any] struct
+func (c *Cache[K, V]) Add(key K, value V) bool
+func (c *Cache[K, V]) AddTTL(key K, value V, ttl time.Duration) bool  (experimental)
+func (c *Cache[K, V]) Cap() int
+func (c *Cache[K, V]) Contains(key K) bool
+func (c *Cache[K, V]) Cost() int64
+func (c *Cache[K, V]) Get(key K) (value V, ok bool)
+func (c *Cache[K, V]) GetOrLoad(ctx context.Context, key K, load func(ctx context.Context, key K) (V, error)) (V, error)
+func (c *Cache[K, V]) Keys() []K
+func (c *Cache[K, V]) Len() int
+func (c *Cache[K, V]) Peek(key K) (value V, ok bool)
+func (c *Cache[K, V]) Purge()
+func (c *Cache[K, V]) Remove(key K) bool
+func (c *Cache[K, V]) Resize(capacity int) (evicted int)
+func (c *Cache[K, V]) ResizeCost(maxCost int64) (evicted int)
+type Options[K comparable, V any] struct
+field Options.Cost func(key K, value V) int64
+field Options.MaxCost int64
+field Options.Now func() time.Time
+field Options.OnEvict func(key K, value V, reason Reason)
+field Options.Policy Policy
+field Options.TTL time.Duration
+type PanicError struct
+func (e *PanicError) Error() string
+field PanicError.Stack []byte
+func (e *PanicError) Unwrap() error
+field PanicError.Value any
+type Policy uint8
+func (p Policy) String() string
+type Reason uint8
+func (r Reason) String() string
+type Unlocked[K comparable, V any] struct
+func (c *Unlocked[K, V]) Add(key K, value V) bool
+func (c *Unlocked[K, V]) AddTTL(key K, value V, ttl time.Duration) bool  (experimental)
+func (c *Unlocked[K, V]) Cap() int
+func (c *Unlocked[K, V]) Contains(key K) bool
+func (c *Unlocked[K, V]) Cost() int64
+func (c *Unlocked[K, V]) Get(key K) (value V, ok bool)
+func (c *Unlocked[K, V]) Keys() []K
+func (c *Unlocked[K, V]) Len() int
+func (c *Unlocked[K, V]) Peek(key K) (value V, ok bool)
+func (c *Unlocked[K, V]) Purge()
+func (c *Unlocked[K, V]) Remove(key K) bool
+func (c *Unlocked[K, V]) Resize(capacity int) (evicted int)
+func (c *Unlocked[K, V]) ResizeCost(maxCost int64) (evicted int)

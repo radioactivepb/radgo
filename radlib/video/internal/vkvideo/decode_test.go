@@ -228,7 +228,9 @@ func TestFields(t *testing.T) {
 			}
 			for _, f := range frames {
 				if f.Time == last {
-					found = true
+					if found = true; f.Interlaced {
+						t.Error("the lone field is interlaced")
+					}
 					if err := f.Load(); err != nil {
 						t.Fatal(err)
 					}

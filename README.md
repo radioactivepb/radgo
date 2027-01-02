@@ -12,7 +12,7 @@ They used to be two repos, radlib-go and radui-go. Since Dec 20, 2026 they are o
 - **Pure Go, no CGO.** `go build` is all you need. Native OS features are reached through Go-only bindings, never a C toolchain.
 - **Stable APIs.** Semantic versioning, strictly kept: nothing breaks within a major version, and breaks are rare, batched and documented. The exceptions are packages and names marked Experimental, which say so in their documentation and may change in a minor release ([API.md](API.md)).
 - **Feels like the standard library.** Same naming, error handling and `io` interfaces, so it sits beside stdlib code without friction.
-- **Cross-platform desktop.** Linux (Wayland, with X11 supported but untested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI supports macOS on Apple silicon as it does Linux; what is not yet proven there is named in [radui/README.md](radui/README.md). What on Windows is Experimental or untried is listed under [Windows](radui/README.md#windows).
+- **Cross-platform desktop.** Linux (Wayland, with X11 best effort; [SUPPORT.md](SUPPORT.md) says what is tested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI supports macOS on Apple silicon as it does Linux; what is not yet proven there is named in [radui/README.md](radui/README.md). What on Windows is Experimental or untried is listed under [Windows](radui/README.md#windows).
 - **Documented and tested.** Every package has docs, most have runnable examples, and tests run in CI on Linux, macOS and Windows.
 - **No dependencies.** Every package uses only the Go standard library and other packages of this module (RadUI uses only the standard library and RadLib); `go.mod` has no `require` lines. Builds stay small, auditable and reproducible.
 - **MIT licensed.**
@@ -57,13 +57,19 @@ The API is the same as RadLib and RadUI v2 apart from the import paths. Apps tha
 
 ## Where to read next
 
+- [docs/desktop-tasks.md](docs/desktop-tasks.md): what a desktop app gets ready-made, by task: build an editor, show searchable data, keep settings, run background work, test without a screen.
+- [docs/cookbook.md](docs/cookbook.md): start here to find how to do something; tasks and their other names, mapped to packages and runnable examples.
+- [radlib/docs/PACKAGES.md](radlib/docs/PACKAGES.md) and [radui/docs/PACKAGES.md](radui/docs/PACKAGES.md): one line per package.
+- [docs/apps.md](docs/apps.md): how to lay out, run and test an app. [docs/library-first.md](docs/library-first.md): what belongs in radgo.
+- [Testing offline](docs/testing-offline.md): local sockets, headless tests and interpreting skips.
+- [llms.txt](llms.txt) and [the API index](docs/api/packages.md): every public package, and a search (`go run ./internal/apiindex -q "play sound"`)
 - [radlib/README.md](radlib/README.md): every RadLib package, with examples, limits, known gaps and testing.
 - [radui/README.md](radui/README.md): every RadUI package, windows, widgets, drawing, text and platform status.
 - [MIGRATING.md](MIGRATING.md): moving an app from radlib-go and radui-go v2.
 - [docs/upgrading-from-0.5.md](docs/upgrading-from-0.5.md) and [docs/upgrading-from-0.2.1.md](docs/upgrading-from-0.2.1.md): upgrading an app to 0.5, and from any later version to 0.7.
 - [docs/upgrading-from-0.6.md](docs/upgrading-from-0.6.md): upgrading an app from 0.6 to 1.0.
 - [docs/stable-in-1.0.md](docs/stable-in-1.0.md): what is Stable in 1.0, package by package.
-- [API.md](API.md): API conventions and the stability policy.
+- [API.md](API.md): API conventions and the stability policy; [docs/api-audit.md](docs/api-audit.md): where the API does not follow them.
 - [CHANGELOG.md](CHANGELOG.md): changes by version.
 - [.agent/](.agent/HANDOFF.md): for people working on radgo: the current state, open work and decisions.
 - [SUPPORT.md](SUPPORT.md): supported Go versions, platforms and versions. [SECURITY.md](SECURITY.md): how to report a vulnerability privately.

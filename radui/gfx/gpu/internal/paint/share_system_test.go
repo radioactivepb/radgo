@@ -79,6 +79,9 @@ func testShareSystem(t *testing.T, name string, d *sharing, inner *noRead, c, e 
 	var uploaded []*video.Frame
 	decodeAll(t, track, packets, nil, func(f *video.Frame) { uploaded = append(uploaded, f) })
 	foreign := false
+	why := "nothing was said" // Windows says it
+	note := func(s string) { why = s }
+	defer vidframe.NotKept.Store(vidframe.NotKept.Swap(&note))
 	n := 0
 	d.bytes, d.planes = 0, 0
 	info := decodeAll(t, track, packets, &decode.Options{KeepOnCard: true}, func(f *video.Frame) {
@@ -93,7 +96,7 @@ func testShareSystem(t *testing.T, name string, d *sharing, inner *noRead, c, e 
 			if !everywhere && n == 0 {
 				t.Skip("not decoded on the card")
 			}
-			t.Fatalf("%s: frame %d can't be shared", name, n)
+			t.Fatalf("%s: frame %d can't be shared: %s", name, n, why)
 		}
 		pictures := [2]*gfx.Surface{}
 		for i, x := range []*Canvas{c, e} {
@@ -153,6 +156,10 @@ func readVideo(t *testing.T, path string) (track media.Track, packets []media.Pa
 	}
 }
 
+// runnerFault says why an error is the fault of the machine that runs the
+// tests, "" if it isn't. A system's test file sets it.
+var runnerFault = func(error) string { return "" }
+
 // decodeAll gives all frames to show. It skips the test without a decoder of
 // the system's.
 func decodeAll(t *testing.T, track media.Track, packets []media.Packet, o *decode.Options, show func(*video.Frame)) decode.Info {
@@ -171,6 +178,9 @@ func decodeAll(t *testing.T, track media.Track, packets []media.Packet, o *decod
 	defer d.Close()
 	take := func(fs []*video.Frame, err error) {
 		t.Helper()
+		if why := runnerFault(err); why != "" {
+			t.Skip(why)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

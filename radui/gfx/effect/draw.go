@@ -31,8 +31,10 @@ func (e *Effect) pixels(size image.Point) int {
 	return n
 }
 
-// render draws the next frame.
-func (e *Effect) render(size image.Point) {
+// render draws the next frame and returns how many pixels that were. If until
+// isn't zero and comes before it is done, render reports false, and it is as if
+// the frame had never been begun.
+func (e *Effect) render(size image.Point, until time.Time) (pixels int, ok bool) {
 	for _, l := range e.layers {
 		// Before any is drawn, since each can read all others.
 		l.resize(l.sizeOf(size))
@@ -42,11 +44,32 @@ func (e *Effect) render(size image.Point) {
 	}
 	for n := range e.uniforms {
 		if t := e.images[n]; t != nil {
-			e.set.Textures[n] = t
+			e.set.Textures[n] = &t.Texture
 		} else {
 			delete(e.set.Textures, n)
 		}
 	}
+	e.setFrame()
+	for i, l := range e.layers {
+		e.setLayer(l.last.W, l.last.H)
+		n, ok := l.draw(&e.set, until)
+		if pixels += n; !ok {
+			for _, l := range e.layers[:i] {
+				l.last, l.spare = l.spare, l.last
+			}
+			return pixels, false
+		}
+		if l.Name != "" {
+			e.set.Textures[l.Name] = l.last
+		}
+	}
+	e.drawn()
+	e.show(e.layers[len(e.layers)-1].last)
+	return pixels, true
+}
+
+// setFrame gives the uniforms of ours their values for the next frame.
+func (e *Effect) setFrame() {
 	rate := 60.0
 	if e.delta > 0 {
 		rate = 1 / e.delta.Seconds()
@@ -55,28 +78,29 @@ func (e *Effect) render(size image.Point) {
 	e.value("iTimeDelta", e.delta.Seconds())
 	e.value("iFrameRate", rate)
 	e.set.Values["iFrame"] = append(e.set.Values["iFrame"][:0], uint32(int32(e.frame)))
-	for _, l := range e.layers {
-		w, h := float64(l.last.W), float64(l.last.H)
-		e.value("iResolution", w, h, 1)
-		var m [4]float64
-		if e.touched {
-			m = [4]float64{e.mouse[0] * w, (1 - e.mouse[1]) * h, e.press[0] * w, (1 - e.press[1]) * h}
-			if !e.down {
-				m[2] = -m[2]
-			}
-			if !e.clicked {
-				m[3] = -m[3]
-			}
+}
+
+// setLayer does so for those that depend on a layer's size.
+func (e *Effect) setLayer(width, height int) {
+	w, h := float64(width), float64(height)
+	e.value("iResolution", w, h, 1)
+	var m [4]float64
+	if e.touched {
+		m = [4]float64{e.mouse[0] * w, (1 - e.mouse[1]) * h, e.press[0] * w, (1 - e.press[1]) * h}
+		if !e.down {
+			m[2] = -m[2]
 		}
-		e.value("iMouse", m[:]...)
-		l.draw(&e.set)
-		if l.Name != "" {
-			e.set.Textures[l.Name] = l.last
+		if !e.clicked {
+			m[3] = -m[3]
 		}
 	}
+	e.value("iMouse", m[:]...)
+}
+
+// drawn is the end of a frame.
+func (e *Effect) drawn() {
 	e.frame++
 	e.delta, e.due, e.clicked = 0, false, false
-	e.show(e.layers[len(e.layers)-1].last)
 }
 
 func (e *Effect) value(name string, v ...float64) {
@@ -118,11 +142,13 @@ func (l *layer) resize(size image.Point) {
 	})
 }
 
-// draw draws the layer anew.
-func (l *layer) draw(set *shade.Set) {
+// draw draws the layer anew. As with render, it can give up.
+func (l *layer) draw(set *shade.Set, until time.Time) (pixels int, ok bool) {
 	to := l.spare
 	run := l.code.Start(set, to.W, to.H)
+	run.Until = until
 	var next atomic.Int32
+	var done atomic.Int64
 	n := (to.H + 1) / 2
 	if len(l.workers) == 0 {
 		l.workers = make([]*shade.Worker, max(procs, 1))
@@ -131,9 +157,13 @@ func (l *layer) draw(set *shade.Set) {
 		i := next.Add(1) - 1
 		w := run.Worker(l.workers[i])
 		l.workers[i] = w
-		return func(y int) { w.Rows(2*y, to.PutRow) }
+		return func(y int) { done.Add(int64(w.Rows(2*y, to.PutRow) * min(2, to.H-2*y))) }
 	})
+	if pixels = int(done.Load()); pixels < to.W*to.H {
+		return pixels, false
+	}
 	l.last, l.spare = to, l.last
+	return pixels, true
 }
 
 // parallel calls what start returns for all numbers below n. Each goroutine
@@ -183,17 +213,25 @@ func (e *Effect) show(t *shade.Texture) {
 }
 
 // pace chooses how many pixels are drawn, so that a frame takes no longer than
-// budget.
+// shade.Budget.
 type pace struct {
-	cost    float64 // seconds a pixel, 0 while that isn't known
-	step    int     // of steps
+	step    int // of steps
 	changed time.Time
 }
 
-const budget = 8 * time.Millisecond
+// steps are the sizes, as parts of the full one. Those after usual are blurs,
+// for programs that would bring the app, or the whole desktop, to a halt.
+var steps = [...]float64{1, 3. / 4, 1. / 2, 3. / 8, 1. / 4, 3. / 16, 1. / 8, 1. / 16, 1. / 32, 1. / 64}
 
-// steps are the sizes, as parts of the full one.
-var steps = [...]float64{1, 3. / 4, 1. / 2, 3. / 8, 1. / 4, 3. / 16, 1. / 8}
+const usual = 6
+
+// most is how long a frame may take at a step before a smaller one is taken.
+func most(step int) time.Duration {
+	if step < usual {
+		return shade.Budget
+	}
+	return 6 * shade.Budget
+}
 
 func scaled(size image.Point, step int) image.Point {
 	f := steps[step]
@@ -201,12 +239,12 @@ func scaled(size image.Point, step int) image.Point {
 }
 
 // size returns the size to draw at when full is shown. Pixels counts those of
-// all layers.
-func (p *pace) size(full image.Point, pixels func(image.Point) int) image.Point {
-	if p.cost == 0 {
+// all layers, and takes says how long they take, or 0 if that isn't known.
+func (p *pace) size(full image.Point, pixels func(image.Point) int, takes func(image.Point) time.Duration) image.Point {
+	if takes(full) == 0 {
 		// The first frame is a guess, on the safe side.
-		p.step = len(steps) - 1
-		for i := range steps {
+		p.step = usual
+		for i := range usual {
 			if pixels(scaled(full, i)) <= 1<<16 {
 				p.step = i
 				break
@@ -214,17 +252,14 @@ func (p *pace) size(full image.Point, pixels func(image.Point) int) image.Point 
 		}
 		return scaled(full, p.step)
 	}
-	takes := func(step int) time.Duration {
-		return time.Duration(p.cost * float64(pixels(scaled(full, step))) * float64(time.Second))
-	}
 	want := p.step
-	for want < len(steps)-1 && takes(want) > budget {
+	for want < len(steps)-1 && takes(scaled(full, want)) > most(want) {
 		want++
 	}
 	// A larger one has to fit well, and not too soon, or the size would go to
 	// and fro.
 	if want == p.step && time.Since(p.changed) > time.Second {
-		for want > 0 && takes(want-1) < budget*7/10 {
+		for want > 0 && takes(scaled(full, want-1)) < most(want-1)*7/10 {
 			want--
 		}
 	}
@@ -234,15 +269,29 @@ func (p *pace) size(full image.Point, pixels func(image.Point) int) image.Point 
 	return scaled(full, p.step)
 }
 
-// took notes how long a frame took whose layers had n pixels.
-func (p *pace) took(d time.Duration, n int) {
+// cost is how many seconds a pixel takes, or 0 while that isn't known.
+type cost float64
+
+// took notes how long n pixels took.
+func (c *cost) took(d time.Duration, n int) {
 	if n == 0 {
 		return
 	}
-	c := max(d.Seconds()/float64(n), 1e-12)
-	if p.cost == 0 {
-		p.cost = c
+	now := cost(max(d.Seconds()/float64(n), 1e-12))
+	if *c == 0 {
+		*c = now
 		return
 	}
-	p.cost += (c - p.cost) / 8
+	*c += (now - *c) / 8
+}
+
+// tooLong is as took, for what was given up after n pixels.
+func (c *cost) tooLong(d time.Duration, n int) {
+	*c = 0
+	c.took(d, max(n, 64)) // it was at work on so many
+}
+
+// of returns how long n pixels take.
+func (c cost) of(n int) time.Duration {
+	return time.Duration(float64(c) * float64(n) * float64(time.Second))
 }

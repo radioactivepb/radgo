@@ -27,7 +27,7 @@ type dragProg struct {
 // render draws the prompt and text, as the line editor does: not while
 // the terminal is being resized.
 func (p *dragProg) render() {
-	if p.r.Resizing() {
+	if p.r.Resizing() && !(p.r.Live && p.r.Parked()) {
 		return
 	}
 	if p.tm.edge && p.r.moved {

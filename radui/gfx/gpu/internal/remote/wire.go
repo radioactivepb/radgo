@@ -17,30 +17,33 @@ import (
 // protocol changes with everything below that the app and the helper have to
 // agree on. They are two runs of one program, unless that was updated while
 // the app was running.
-const protocol = 3
+const protocol = 4
 
 // Op says what a message is.
 type Op uint32
 
 // Orders of the app. Those with an answer are answered in their order.
 const (
-	opOpen    Op = iota + 1 // the card; answered
-	opMemory                // a memory's number, size and token
-	opForget                // a memory
-	opTexture               // a new texture; answered
-	opFree                  // a texture
-	opFrame                 // answered once the driver has it, with how many frames are drawn
-	opRead                  // a part of a texture into a memory; answered
-	opTell                  // the number of a frame: say it when that one is drawn
+	opOpen        Op = iota + 1 // the card; answered
+	opMemory                    // a memory's number, size and token
+	opForget                    // a memory
+	opTexture                   // a new texture; answered
+	opFree                      // a texture
+	opFrame                     // answered once the driver has it, with how many frames are drawn
+	opRead                      // a part of a texture into a memory; answered
+	opProgram                   // a new program; sayProgram follows some time
+	opFreeProgram               // a program
+	opTell                      // the number of a frame: say it when that one is drawn
 )
 
 // What the helper says.
 const (
-	sayHello  Op = iota + 1 // the version, first of all
-	sayAnswer               // to the oldest order that hasn't got one: an error, and what belongs to it
-	sayDrawn                // how many frames are drawn, after opTell
-	sayLost                 // why the card is lost
-	sayLog                  // a line for Options.Log
+	sayHello   Op = iota + 1 // the version, first of all
+	sayAnswer                // to the oldest order that hasn't got one: an error, and what belongs to it
+	sayDrawn                 // how many frames are drawn, after opTell
+	sayProgram               // that one is made, or why not
+	sayLost                  // why the card is lost
+	sayLog                   // a line for Options.Log
 )
 
 // FirstSystem is the first of the orders that only one system has. All of

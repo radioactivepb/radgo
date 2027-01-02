@@ -24,8 +24,8 @@
 //
 // A frame of interlaced video holds two pictures, taken one after the other:
 // its even rows and its odd rows. This package returns such frames as they
-// are, with Frame.Interlaced set; what shows them on a progressive screen may
-// want to deinterlace them.
+// are, with Frame.Interlaced set. A screen shows them best deinterlaced, which
+// video.Frame does when it is drawn.
 //
 // # Damage
 //

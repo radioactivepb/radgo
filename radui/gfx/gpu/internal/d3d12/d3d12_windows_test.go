@@ -8,6 +8,7 @@ import (
 	"image"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -109,6 +110,44 @@ func TestShrinkResting(t *testing.T) {
 	}
 	if held > 4<<20 {
 		t.Errorf("%d MB are still held after 200 small frames", held>>20)
+	}
+}
+
+// When no frame follows, the memory of a large one and the texture for copies
+// inside one go back by themselves.
+func TestShrinkAtRest(t *testing.T) {
+	d := open(t)
+	d.mu.Lock()
+	d.restIn = 50 * time.Millisecond
+	d.mu.Unlock()
+	x := devicetest.Texture(t, d, device.BGRA8, 1500, 1500, true)
+	held := func() (n int) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		for _, f := range slices.Concat(d.free, d.flying) {
+			n += f.held()
+		}
+		if d.scratch[device.BGRA8] != nil || len(d.graves) > 0 {
+			n += large
+		}
+		return n
+	}
+	for i := range 2 { // and it can be used again
+		f := devicetest.Frame(t, d)
+		b := f.Upload(x, devicetest.Whole(x), false)
+		for j := range b {
+			b[j] = byte(255 - i*(3-j%4)) // an opaque colour
+		}
+		f.Copy(x, image.Pt(800, 800), x, image.Rect(0, 0, 700, 700))
+		devicetest.Submit(t, d, f)
+		for end := time.Now().Add(time.Minute); held() > large; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("still %d bytes", held())
+			}
+		}
+	}
+	if got := devicetest.Read(t, d, x).Pixel(1499, 1499); got != gfx.RGB(254, 253, 252) {
+		t.Errorf("%v", got)
 	}
 }
 

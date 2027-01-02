@@ -14,6 +14,67 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 1.4.0 (2027-01-01)
+
+See the [release notes](release/v1.4.0-notes.md).
+
+### RadLib
+
+- video/mpeg4 (new, Experimental): decodes MPEG-4 Part 2, the video of DivX and Xvid files. video/decode plays it on every system (#734).
+- media (Experimental): CodecMPEG4 and CodecDVBSub. media/avi, media/matroska, media/mp4 and media/mpegts name MPEG-4 Part 2 tracks and give their headers, where media/matroska and media/mp4 gave the file's own names, such as "V_MPEG4/ISO/ASP" and "mp4v"; media/mpegts marks only real key pictures of it as Key (#734).
+- media/subtitle: PictureDecoder reads DVB subtitles (ETSI EN 300 743). media/matroska maps S_DVBSUB. media/mpegts has one track per subtitle service, with its page IDs in CodecPrivate, and gives the packets without the PES header bytes and end marker (#728).
+- net/airplay (new, Experimental): plays sound on AirPlay 2 speakers, one or several in step, with pause, jump, volume and reconnecting. The delay is 300 ms by default and can be set from 100 ms to 2 s. Checked by ear on one HomePod mini only (#708).
+- sys/sound (Experimental): CaptureProgram takes the sound that one program plays, on Linux (PulseAudio, PipeWire) and macOS 14.2 or later away from the speakers, and as a copy on Windows (#723).
+- video/decode (Windows): with KeepOnCard up to 32 frames stay on the card at once, twice as many as before (#735).
+- video (Experimental): interlaced frames are drawn with their missing lines filled in, where they showed combs. Frame.Interlaced and TopFirst say what a frame is, Later draws its second picture, and Split parts the two fields (#726).
+- video/decode: says which MPEG-2, MPEG-4 Part 2, H.264 and H.265 frames are interlaced. H.265 with one field in each picture plays in full height (#726).
+- media/player: interlaced films show both pictures of a frame, so they move smoothly. Options.HalfRate shows one. Frames stay on the graphics card by default (#726, #721).
+- media/player: AddLoaded adds subtitle files while a film plays, those with pictures too (#721).
+- video/av1: warped motion is filtered in AVX2 and NEON, about 5 to 7 times as fast. A clip that uses it much decodes about a quarter faster (#734).
+- video/decode: the last frames of a stream show also when a damaged frame is among them. They were lost without an error.
+- video/decode: on macOS a VideoToolbox session that stalls (OSStatus -19092) no longer fails the rest of the video. The next key frame begins a new one.
+- app/build (Experimental): Dir builds, vets, tests and generates a module below the project (#729). Run.Foreground and Builder.Foreground run a program with the terminal (#732). Builder.Install installs under a prefix with DestDir (#731). Builder.FlatpakManifest bundles a hand-written manifest (#733).
+- app/build, app/pack (Experimental): AppImageFromDir makes an AppImage of a ready AppDir (#730), App.InstallTree writes the Linux install layout (#731), Flatpak has Base and BaseVersion (#733).
+- app/build (Experimental): Program.OS ships a program for one system only. CodeSignOptions.Inherit signs programs that a sandboxed app starts (#587).
+- app/build: a step that is given no App panics with a message that says so.
+- app/update: Forge and NewForgeChecker are no longer Experimental.
+- text/buffer (Experimental): PosUnits and OffsetUnits count columns in grapheme clusters with the unit Graphemes (#739). Buffer.SetClean and IsClean mark the saved text and follow undo and redo (#744).
+- text/vt (#784): the first row of a two-line bash prompt no longer disappears after a resize when the next row starts with the same text. Broken in 1.3.4.
+- sys/term/lineedit (Experimental): Options.LiveResize draws the prompt while the window is dragged, off by default. In Apple Terminal the prompt still waits for the end of the drag (#118).
+- Damaged and hostile input, found by fuzzing: archive/sevenzip no longer panics on a damaged header, and font/shape bounds the text that several lookups of a font make longer one after the other. text/diff writes no carriage return into a hunk line, intl/po's WriteMO returns an error for a NUL in a translation, where it wrote a file that could not be read, sys/term/lineedit's history keeps a carriage return at the end of an entry, and net/download's SafeName gives the same name for a name it has already cut.
+- text/vt/keys: a terminal's window size report is an Input.Reply (#118).
+- text/fts: an example that puts an exact symbol name first, then pages (#758).
+
+### RadUI
+
+- widget (Experimental): CodeEditor has several cursors: Ctrl+D (Cmd+D) for the next match, Ctrl+Shift+L for all, Ctrl+Alt+Up and Down, Alt+click, Shift+Alt+drag for columns (#35).
+- widget (Experimental): Table.ScrollSideways scrolls a table sideways, header included, when its columns are wider than it. ScrollToColumn shows a column (#742).
+- widget (Experimental): TableOf sorts and filters its items and keeps the selection on them (#741).
+- widget (Experimental): LatestTask keeps only the newest of a run of background requests (#743).
+- widget (Experimental): CodeEditor, TextArea and RichEditor have MarkSaved, Modified and WatchModified, and DocumentController.SetEditor follows them (#744).
+- widget: ImageCache loads the newest request first. New options (Experimental) bound the queue, set how many load at once, try again after temporary failures, rest failed sources and keep downloads on disk (#711).
+- examples/player: the graphics card draws the video, where the processor converted and scaled each picture (#736). widget/playerview, widget/videoview: the docs say what a window without a gpu renderer costs.
+- widget: typing over a selection in a CodeEditor is one undo step. The first undo left the first letter.
+- widget: a finger drags the scroll bar thumb of a Tree, TreeTable or ListOf.
+- a11y: on macOS VoiceOver says the prompt's row of a terminal that the focus comes to and then stops, also between two terminals of one window and after a palette closes (#700).
+- gfx/gpu: in Apple's App Sandbox the graphics driver runs in a helper too, if the app ships the program radui/gfx/gpu/gpuhelper (new, Experimental). On macOS the helper is reached without a registered name (#587).
+- gfx/gpu: with Direct3D 12 (`RADUI_GPU=d3d12`), large frames give their memory back when the app comes to rest (#659).
+- examples/miniedit (#740): a small text editor made of ready-made parts. examples/tables: sorting, filtering and sideways scrolling.
+- gfx/effect (Experimental): the graphics card draws effects in windows with a gpu renderer (Vulkan, Direct3D 11, Metal), and the processor draws them elsewhere. Effect.Release gives their memory back (#709).
+- gfx/effect: an effect that is too much for the processor stands still and tries again. It could stop the app for a minute.
+- widget/effectview (new, Experimental): View shows an effect at the display's pace, rests while it can't be seen and respects reduced motion (#709).
+- widget: Root.Now (Experimental) gives the time that After and Animate count from, in tests too (#709).
+- examples/visualizer: draws music, also with your own GLSL file (#709).
+
+### Project
+
+- A cookbook from tasks to packages and examples, checked by tests, and pages on app conventions, on what belongs in radgo and on API consistency (#738, #780, #781, #786, #790, #793).
+- Cookbook rows and examples for AirPlay, capture, effects, interlaced video, several cursors, sortable tables, the saved mark, LiveResize and the sandbox helper.
+- A generated API index (llms.txt, docs/api) with a search: `go run ./internal/apiindex -q "play sound"` (#785, #788).
+- apicompat checks type parameters of generic aliases, embedded field names through aliases, and linux/arm64 (#789). Every Go file is checked for outside imports and production cgo, and tests also run without cgo (#783). CI builds and vets one list of targets, now with linux/arm; SUPPORT.md has each platform's limits (#792).
+- Consumer apps in testdata and scripts/downstream.sh check apps and real consumer repositories against the candidate (#787). Benchmarks compare base and head in the same job, with allocations as the strict gate (#791).
+- Offline test fixtures and preflight checks are documented (#757).
+
 ## 1.3.4 (2027-01-01)
 
 See the [release notes](release/v1.3.4-notes.md).

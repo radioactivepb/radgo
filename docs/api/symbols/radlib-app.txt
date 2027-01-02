@@ -1,0 +1,817 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/app/build
+const DefaultForegroundGrace = 10 * time.Second  (experimental)
+const DefaultInstallPrefix = "/usr/local"  (experimental)
+var ErrCycle = errors.New("build: dependency cycle")
+var ErrUnknownStep = errors.New("build: unknown step")
+var ErrUsage = errors.New("build: usage")
+func CodeSign(opt *CodeSignOptions) func(ctx context.Context, r *Run, bundle string) error
+func DefaultAppImageRuntimeURL() string
+func DefaultAppTargets() []Target
+func DefaultFlatpakRuntimeRepo() string
+func DefaultFlatpakRuntimeVersion() string
+func Host() Target
+func MustTargets(s ...string) []Target
+func New(opt *Options) *Builder
+func ParseTarget(s string) (Target, error)
+type AppImageFromDirOptions struct  (experimental)
+field AppImageFromDirOptions.Arch string  (experimental)
+field AppImageFromDirOptions.RuntimeDir string  (experimental)
+field AppImageFromDirOptions.RuntimeSHA256 map[string]string  (experimental)
+field AppImageFromDirOptions.RuntimeURL string  (experimental)
+field AppImageFromDirOptions.UpdateInfo string  (experimental)
+type AppImageOptions struct
+field AppImageOptions.Icons []string
+field AppImageOptions.Programs []*Step
+field AppImageOptions.RuntimeDir string
+field AppImageOptions.RuntimeSHA256 map[string]string
+field AppImageOptions.RuntimeURL string
+field AppImageOptions.UpdateInfo string
+type AppSpec struct
+field AppSpec.App pack.App
+field AppSpec.AppImage AppImageOptions
+field AppSpec.Artifacts []*Step
+field AppSpec.Build ExeOptions
+field AppSpec.Exe string
+field AppSpec.Files []string
+field AppSpec.Flatpak FlatpakOptions
+field AppSpec.FlatpakBundle *FlatpakBundleOptions
+field AppSpec.Icon func(size int) image.Image
+field AppSpec.MacApp MacAppOptions
+field AppSpec.Main string
+field AppSpec.NoWindowsResources bool
+field AppSpec.Programs []Program
+field AppSpec.Release *Release
+field AppSpec.Targets []Target
+field AppSpec.WindowsInstaller *WindowsInstallerOptions
+type AppSteps struct
+field AppSteps.AppImage *Step
+field AppSteps.Archives *Step
+field AppSteps.Binaries *Step
+field AppSteps.Build *Step
+field AppSteps.Check *Step
+field AppSteps.Checksums *Step
+field AppSteps.Flatpak *Step
+field AppSteps.FlatpakBundle *Step
+field AppSteps.Fmt *Step
+field AppSteps.Icons *Step
+field AppSteps.MacApp *Step
+field AppSteps.MacZip *Step
+field AppSteps.Package *Step
+field AppSteps.Release *Step
+field AppSteps.Sign *Step
+field AppSteps.Test *Step
+field AppSteps.Vet *Step
+field AppSteps.WindowsInstaller *Step
+type ArchiveOptions struct
+field ArchiveOptions.Files []string
+field ArchiveOptions.ModTime time.Time
+field ArchiveOptions.Programs []*Step
+field ArchiveOptions.Version string
+type Builder struct
+func (b *Builder) App(spec *AppSpec) *AppSteps
+func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageOptions) *Step
+func (b *Builder) AppImageFromDir(name, dir string, app *pack.App, opt *AppImageFromDirOptions) *Step  (experimental)
+func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step
+func (b *Builder) Bool(name string, def bool, usage string) bool
+func (b *Builder) CacheDir() string
+func (b *Builder) Checksums(name string, opt *ChecksumsOptions, from ...*Step) *Step
+func (b *Builder) Cmd(name string, argv ...string) *Step
+func (b *Builder) Default(steps ...*Step)
+func (b *Builder) Dir() string
+func (b *Builder) DryRun() bool
+func (b *Builder) Exe(name, pkg string, opt *ExeOptions) *Step
+func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOptions) *Step
+func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleOptions) *Step
+func (b *Builder) FlatpakManifest(name, manifest string, app *pack.App, opt *FlatpakManifestOptions) *Step  (experimental)
+func (b *Builder) Fmt(name string, opt *FmtOptions) *Step
+func (b *Builder) Foreground(name string, exe *Step, opt *ForegroundOptions) *Step  (experimental)
+func (b *Builder) Generate(name string, opt *GenerateOptions) *Step
+func (b *Builder) Group(name string, steps ...*Step) *Step
+func (b *Builder) Install(name string, exe *Step, app *pack.App, opt *InstallOptions) *Step  (experimental)
+func (b *Builder) Int(name string, def int, usage string) int
+func (b *Builder) Licenses(name string, opt *LicensesOptions, exe ...*Step) *Step
+func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptions) *Step
+func (b *Builder) MacZip(name string, macApp *Step, opt *MacZipOptions) *Step
+func (b *Builder) Main()
+func (b *Builder) OutDir() string
+func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step
+func (b *Builder) Run(ctx context.Context) error
+func (b *Builder) Sign(name string, opt *SignOptions, from ...*Step) *Step
+func (b *Builder) SourceDate() time.Time
+func (b *Builder) Step(name string, fn func(ctx context.Context, r *Run) error) *Step
+func (b *Builder) String(name, def, usage string) string
+func (b *Builder) Test(name string, opt *TestOptions) *Step
+func (b *Builder) Verbose() bool
+func (b *Builder) Version() string
+func (b *Builder) Vet(name string, opt *VetOptions) *Step
+func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *WindowsInstallerOptions) *Step
+type ChecksumsOptions struct
+field ChecksumsOptions.File string
+type CodeSignOptions struct
+field CodeSignOptions.Entitlements string
+field CodeSignOptions.Identity string
+field CodeSignOptions.Inherit string  (experimental)
+field CodeSignOptions.Keychain string
+field CodeSignOptions.NotaryProfile string
+type ExeOptions struct
+field ExeOptions.Dir string  (experimental)
+field ExeOptions.Env []string
+field ExeOptions.Flags []string
+field ExeOptions.GUI bool
+field ExeOptions.KeepPaths bool
+field ExeOptions.LDFlags []string
+field ExeOptions.SignWindows func(ctx context.Context, r *Run, file string) error  (experimental)
+field ExeOptions.Strip bool
+field ExeOptions.Tags []string
+field ExeOptions.Targets []Target
+field ExeOptions.Windows *WinResources
+type FlatpakBundleOptions struct
+field FlatpakBundleOptions.Args []string
+field FlatpakBundleOptions.Branch string
+field FlatpakBundleOptions.NoSandbox bool
+field FlatpakBundleOptions.RuntimeRepo string
+type FlatpakManifestOptions struct  (experimental)
+field FlatpakManifestOptions.Arch string  (experimental)
+type FlatpakOptions struct
+field FlatpakOptions.Base string  (experimental)
+field FlatpakOptions.BaseVersion string  (experimental)
+field FlatpakOptions.Dir string
+field FlatpakOptions.Icons []string
+field FlatpakOptions.Permissions []string
+field FlatpakOptions.Programs []*Step
+field FlatpakOptions.Runtime string
+field FlatpakOptions.RuntimeVersion string
+field FlatpakOptions.Target Target
+type FmtOptions struct
+field FmtOptions.Dirs []string
+field FmtOptions.Write bool
+type ForegroundOptions struct  (experimental)
+field ForegroundOptions.Args []string  (experimental)
+field ForegroundOptions.Dir string  (experimental)
+field ForegroundOptions.Env []string  (experimental)
+field ForegroundOptions.Grace time.Duration  (experimental)
+type GenerateOptions struct
+field GenerateOptions.Dir string  (experimental)
+field GenerateOptions.Env []string
+field GenerateOptions.Packages []string
+field GenerateOptions.Run string
+type InstallOptions struct  (experimental)
+field InstallOptions.DestDir string  (experimental)
+field InstallOptions.Files map[string]string  (experimental)
+field InstallOptions.Icons []string  (experimental)
+field InstallOptions.Prefix string  (experimental)
+field InstallOptions.Programs []*Step  (experimental)
+field InstallOptions.Target Target  (experimental)
+type LicensesOptions struct
+field LicensesOptions.Extra map[string]string
+field LicensesOptions.ModuleFiles map[string][]string
+type MacAppOptions struct
+field MacAppOptions.Executable string
+field MacAppOptions.Icons []string
+field MacAppOptions.Programs []*Step
+field MacAppOptions.Sign func(ctx context.Context, r *Run, bundle string) error
+type MacZipOptions struct
+field MacZipOptions.ModTime time.Time
+field MacZipOptions.Version string
+type Options struct
+field Options.Args []string
+field Options.CacheDir string
+field Options.Dir string
+field Options.Go string
+field Options.OutDir string
+field Options.Stderr io.Writer
+field Options.Stdout io.Writer
+field Options.TagPrefix string
+type Program struct
+field Program.Dir string  (experimental)
+field Program.GUI bool
+field Program.Main string
+field Program.Name string
+field Program.OS string  (experimental)
+type Release struct
+field Release.Client *http.Client
+field Release.Draft bool
+field Release.KeepExisting bool
+field Release.Notes string
+field Release.Prerelease bool
+field Release.Repo string
+field Release.Server string
+field Release.Tag string
+field Release.Target string
+field Release.Title string
+field Release.Token string
+type Run struct
+func (r *Run) Command(ctx context.Context, name string, args ...string) *exec.Cmd
+func (r *Run) Dir() string
+func (r *Run) Exec(ctx context.Context, name string, args ...string) error
+func (r *Run) Foreground(ctx context.Context, name string, args ...string) error  (experimental)
+func (r *Run) Logf(format string, args ...any)
+func (r *Run) Name() string
+func (r *Run) OutDir() string
+func (r *Run) Path(p string) string
+func (r *Run) Printf(format string, args ...any)
+field Run.Stderr io.Writer
+field Run.Stdout io.Writer
+type SignOptions struct
+field SignOptions.KeyFile string
+field SignOptions.Password func() ([]byte, error)
+field SignOptions.TrustedComment string
+type Step struct
+func (s *Step) Binary(t Target) string
+func (s *Step) DependOn(deps ...*Step) *Step
+func (s *Step) Describe(text string) *Step
+func (s *Step) Inputs(patterns ...string) *Step
+func (s *Step) Key(values ...string) *Step
+func (s *Step) Name() string
+func (s *Step) OutputPaths() []string
+func (s *Step) Outputs(paths ...string) *Step
+func (s *Step) Targets() []Target
+type StepError struct
+field StepError.Err error
+func (e *StepError) Error() string
+field StepError.Step string
+func (e *StepError) Unwrap() error
+type Target struct
+field Target.Arch string
+func (t Target) ExeName(name string) string
+field Target.OS string
+func (t Target) String() string
+type TestOptions struct
+field TestOptions.Count int
+field TestOptions.Dir string  (experimental)
+field TestOptions.Env []string
+field TestOptions.Flags []string
+field TestOptions.Packages []string
+field TestOptions.Run string
+field TestOptions.Short bool
+field TestOptions.Tags []string
+field TestOptions.Targets []Target
+field TestOptions.Timeout time.Duration
+type VetOptions struct
+field VetOptions.Dir string  (experimental)
+field VetOptions.Env []string
+field VetOptions.Flags []string
+field VetOptions.Packages []string
+field VetOptions.Tags []string
+field VetOptions.Targets []Target
+type WinResources struct
+field WinResources.Company string
+field WinResources.Copyright string
+field WinResources.Description string
+field WinResources.Icons []string
+field WinResources.Manifest []byte
+field WinResources.OriginalFilename string
+field WinResources.ProductName string
+func (r *WinResources) Syso(goarch string) ([]byte, error)
+field WinResources.Version string
+type WindowsInstallerOptions struct
+field WindowsInstallerOptions.AllUsers bool  (experimental)
+field WindowsInstallerOptions.AppUninstalls bool
+field WindowsInstallerOptions.Files map[string]string
+field WindowsInstallerOptions.Icons []string
+field WindowsInstallerOptions.Programs []*Step
+field WindowsInstallerOptions.Sign func(ctx context.Context, r *Run, file string) error
+
+== radlib/app/cli (experimental)
+const Bash Shell = "bash"
+const DirsOnly Directive
+const FilesOnly Directive
+const Fish Shell = "fish"
+const GNU Syntax
+const GoFlag Syntax
+const MaxLine = 1 << 20
+const MaxWords = 4096
+const NoFiles Directive
+const NoSpace Directive
+const PowerShell Shell = "powershell"
+const Zsh Shell = "zsh"
+var ErrTooLarge = errors.New("cli: input too large")
+var ErrTooLong = errs.Kind("cli: line too long", ErrTooLarge)
+var ErrTooManyWords = errs.Kind("cli: too many words", ErrTooLarge)
+var ErrUnterminated = errors.New("cli: unterminated quote or escape")
+func Complete(ctx context.Context, root *Command, args []string, opt *Options) ([]Completion, Directive)
+func CompletionCommand() *Command
+func ExactArgs(n int) func([]string) error
+func Help(w io.Writer, cmd *Command, opt *Options) error
+func Main(root *Command, opt *Options)
+func NewChoice(def string, choices ...string) *Choice
+func NoArgs(args []string) error
+func RangeArgs(min, max int) func([]string) error
+func Run(ctx context.Context, root *Command, args []string, opt *Options) error
+func Script(w io.Writer, sh Shell, name string) error
+func Split(line string) ([]string, error)
+type Choice struct
+func (c *Choice) Choices() []string
+func (c *Choice) Complete(prefix string) []Completion
+func (c *Choice) Get() any
+func (c *Choice) Set(s string) error
+func (c *Choice) String() string
+type Command struct
+field Command.Aliases []string
+field Command.Args func(args []string) error
+field Command.Commands []*Command
+field Command.Complete func(ctx context.Context, args []string, prefix string) ([]Completion, Directive)
+field Command.Exec func(ctx context.Context, args []string) error
+field Command.Flags *flag.FlagSet
+field Command.Global *flag.FlagSet
+field Command.Hidden bool
+field Command.Long string
+field Command.Name string
+field Command.Short string
+field Command.Usage string
+type Completer interface
+method Completer.Complete(prefix string) []Completion
+type Completion struct
+field Completion.Description string
+field Completion.Value string
+type Directive uint
+type Options struct
+field Options.EnvPrefix string
+field Options.Getenv func(string) string
+field Options.Name string
+field Options.Stderr io.Writer
+field Options.Stdout io.Writer
+field Options.Syntax Syntax
+field Options.Version string
+type Shell string
+type Syntax int
+type UsageError struct
+field UsageError.Err error
+func (e *UsageError) Error() string
+field UsageError.Path []string
+func (e *UsageError) Unwrap() error
+
+== radlib/app/crash
+const DefaultLogLines = 100
+const DefaultMaxReports = 10
+const DefaultMaxSize = 1 << 20
+var ErrActive = errors.New("crash: a Recorder is already active")
+var ErrClosed = errors.New("crash: Recorder is closed")
+func Go(fn func())
+func Init(name string, opt *Options) (*Recorder, error)
+type Options struct
+field Options.Dir string
+field Options.LogLevel slog.Leveler
+field Options.LogLines int
+field Options.MaxReports int
+field Options.MaxSize int
+field Options.Redact func(string) string
+field Options.Version string
+type Recorder struct
+func (r *Recorder) Close() error
+func (r *Recorder) Dir() string
+func (r *Recorder) Handler(next slog.Handler) slog.Handler
+func (r *Recorder) Pending() ([]*Report, error)
+type Report struct
+field Report.Arch string
+field Report.Build string
+func (rep *Report) Delete() error
+field Report.GoVersion string
+field Report.ID string
+field Report.Log []string
+field Report.OS string
+field Report.Panic string
+field Report.Stack string
+field Report.Start time.Time
+func (rep *Report) String() string
+field Report.Time time.Time
+field Report.Truncated bool
+field Report.Uptime time.Duration
+field Report.Version string
+func (rep *Report) WriteTo(w io.Writer) (int64, error)
+
+== radlib/app/cron (experimental)
+const CatchUpAll CatchUp
+const CatchUpOnce CatchUp
+const CatchUpSkip CatchUp
+const DefaultGrace = time.Minute
+const DefaultMaxCatchUp = 100
+const DefaultMaxLength = 1024
+const OverlapAllow Overlap
+const OverlapQueue Overlap
+const OverlapSkip Overlap
+var ErrExists = errors.New("cron: job name already in use")
+var ErrRunning = errors.New("cron: scheduler already running")
+var ErrTooLarge = errors.New("cron: spec too long")
+func MustParse(spec string) *Schedule
+func New(opt *Options) *Scheduler
+func Parse(spec string, opt *ParseOptions) (*Schedule, error)
+type CatchUp int
+type Clock interface
+method Clock.Now() time.Time
+method Clock.Sleep(ctx context.Context, d time.Duration) error
+type Entry struct
+field Entry.Last time.Time
+field Entry.Name string
+field Entry.Next time.Time
+field Entry.Running int
+field Entry.Schedule *Schedule
+type JobFunc func(ctx context.Context, scheduled time.Time) error
+type JobOptions struct
+field JobOptions.CatchUp CatchUp
+field JobOptions.Grace time.Duration
+field JobOptions.Last time.Time
+field JobOptions.MaxCatchUp int
+field JobOptions.Overlap Overlap
+type Options struct
+field Options.Clock Clock
+field Options.OnError func(name string, scheduled time.Time, err error)
+field Options.OnSkip func(name string, scheduled time.Time)
+type Overlap int
+type PanicError struct
+func (e *PanicError) Error() string
+field PanicError.Stack []byte
+field PanicError.Value any
+type ParseError struct
+func (e *ParseError) Error() string
+field ParseError.Field string
+field ParseError.Msg string
+field ParseError.Spec string
+type ParseOptions struct
+field ParseOptions.Location *time.Location
+field ParseOptions.MaxLength int
+type Schedule struct
+func (s *Schedule) Location() *time.Location
+func (s *Schedule) Next(t time.Time) time.Time
+func (s *Schedule) Prev(t time.Time) time.Time
+func (s *Schedule) String() string
+type Scheduler struct
+func (s *Scheduler) Add(name string, sched *Schedule, fn JobFunc, opt *JobOptions) error
+func (s *Scheduler) Entries() []Entry
+func (s *Scheduler) Remove(name string) bool
+func (s *Scheduler) Run(ctx context.Context) error
+
+== radlib/app/install (experimental)
+const UninstallArg = "--radlib-uninstall"
+var ErrElevated
+var ErrExists
+var ErrManaged = errors.New("install: installed by a package manager")
+var ErrNotElevated = errors.New("install: needs administrator rights")
+var ErrNotInstalled = errors.New("install: not installed")
+var ErrUnsupported = errs.Unsupported("install: not supported on this system")
+func Find(id string) (*Installation, error)
+func FindAllUsers(id, name string) (*Installation, error)
+func Install(ctx context.Context, opt *Options) (*Installation, error)
+func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err error)
+func IsUninstall(args []string) bool
+func Relaunch(inst *Installation, args ...string) error
+func Uninstall(ctx context.Context, id string, opt *UninstallOptions) error
+func UninstallAllUsers(ctx context.Context, id, name string, opt *UninstallOptions) error
+type App struct
+field App.Categories []string
+field App.Homepage string
+field App.ID string
+field App.Icon func(size int) image.Image
+field App.Name string
+field App.Publisher string
+field App.Summary string
+field App.Types assoc.Types
+field App.Version string
+type Installation struct
+field Installation.DefaultsErr error
+field Installation.DesktopShortcut bool
+field Installation.Dir string
+field Installation.ID string
+field Installation.Installed time.Time
+field Installation.Partial bool
+field Installation.Running bool
+field Installation.Target string
+field Installation.Version string
+type LeftoverError struct
+func (e *LeftoverError) Error() string
+field LeftoverError.Paths []string
+type Options struct
+field Options.App App
+field Options.Command string
+field Options.Confirm func(old *Installation) error
+field Options.DesktopShortcut bool
+field Options.Dir string
+field Options.Files fs.FS
+field Options.KeepSource bool
+field Options.Program string
+field Options.UninstallArgs []string
+field Options.Uninstaller string
+type UninstallOptions struct
+field UninstallOptions.OnUninstall func(ctx context.Context) error
+
+== radlib/app/install/setup (experimental)
+func Main()
+func MainAllUsers(payload string)
+func MainAllUsersUninstall(id, name string)
+
+== radlib/app/instance
+var ErrNotRunning = errors.New("instance: no instance is running")
+var ErrRunning = errors.New("instance: another instance is running")
+func Call(ctx context.Context, id string, o *Options, m Message) ([]byte, error)
+func Lock(id string, o *Options) (*Instance, error)
+func NewMessage(args []string) Message
+func Send(ctx context.Context, id string, o *Options, m Message) error
+func Start(id string, args []string) (*Instance, error)
+type Instance struct
+func (in *Instance) Close() error
+func (in *Instance) Messages() <-chan *Message
+func (in *Instance) RequireReply()
+func (in *Instance) StopListening()
+type Message struct
+field Message.ActivationToken string
+field Message.Args []string
+field Message.Data []byte
+field Message.Dir string
+func (m *Message) Reply(data []byte)
+type Options struct
+field Options.Dir string
+
+== radlib/app/logging
+const ColorAlways ColorMode
+const ColorAuto ColorMode
+const ColorNever ColorMode
+const DefaultMaxFiles = 5
+const DefaultMaxSize = 10 << 20
+const DefaultTimeFormat = "15:04:05.000"
+var ErrClosed = errors.New("logging: file closed")
+func DefaultPath(app string) string
+func NewTerminalHandler(w io.Writer, opt *TerminalOptions) *TerminalHandler
+func OpenFile(path string, opt *FileOptions) (*File, error)
+type ColorMode int
+type File struct
+func (l *File) Close() error
+func (l *File) Rotate() error
+func (l *File) Sync() error
+func (l *File) Write(p []byte) (int, error)
+type FileOptions struct
+field FileOptions.Compress bool
+field FileOptions.MaxAge time.Duration
+field FileOptions.MaxFiles int
+field FileOptions.MaxSize int64
+field FileOptions.Perm fs.FileMode
+type TerminalHandler struct
+func (h *TerminalHandler) Enabled(_ context.Context, level slog.Level) bool
+func (h *TerminalHandler) Handle(_ context.Context, r slog.Record) error
+func (h *TerminalHandler) WithAttrs(attrs []slog.Attr) slog.Handler
+func (h *TerminalHandler) WithGroup(name string) slog.Handler
+type TerminalOptions struct
+field TerminalOptions.AddSource bool
+field TerminalOptions.Color ColorMode
+field TerminalOptions.Level slog.Leveler
+field TerminalOptions.OmitTime bool
+field TerminalOptions.TimeFormat string
+
+== radlib/app/pack
+var FlatpakPermissions
+func AppImageFromDir(out, dir string, opt *AppImageOptions) error  (experimental)
+func ICNS(pngs ...[]byte) ([]byte, error)
+func Universal(out string, thin ...string) error
+type App struct
+field App.Actions []DesktopAction
+field App.AdHocSign bool  (experimental)
+field App.Agent bool
+func (a *App) AppDir(dir, exe string) (string, error)
+func (a *App) AppImage(out string, opt *AppImageOptions) error
+field App.BugTracker string
+field App.Build string
+func (a *App) Bundle(dir string) (string, error)
+field App.Categories []string
+field App.Category string
+field App.Copyright string
+field App.Description string
+func (a *App) DesktopEntry(exe string) *desktopentry.Entry
+field App.DesktopKeys map[string]string
+field App.Developer string
+field App.Executable string
+func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error)
+field App.GenericName string
+field App.Homepage string
+field App.ID string
+field App.Icons []string
+func (a *App) InfoPlist() map[string]any
+func (a *App) InstallTree(dir string, opt *InstallTreeOptions) error  (experimental)
+field App.Keywords []string
+field App.License string
+field App.LinuxFiles map[string]string
+func (a *App) Metainfo(exe string) []byte
+field App.MinOS string
+field App.Name string
+field App.Plist map[string]any
+field App.Programs []string
+field App.ReleaseDate time.Time
+field App.Resources map[string]string
+field App.SVGIcon string
+field App.Screenshots []string
+field App.Summary string
+field App.Terminal bool
+field App.Types assoc.Types
+field App.Version string
+type AppImageOptions struct
+field AppImageOptions.Compression squashfs.Compression
+field AppImageOptions.Executable string
+field AppImageOptions.ModTime time.Time
+field AppImageOptions.Runtime string
+field AppImageOptions.UpdateInfo string
+type DesktopAction struct
+field DesktopAction.Args []string
+field DesktopAction.ID string
+field DesktopAction.Name string
+type FlatpakOptions struct
+field FlatpakOptions.Base string  (experimental)
+field FlatpakOptions.BaseVersion string  (experimental)
+field FlatpakOptions.Executable string
+field FlatpakOptions.Permissions []string
+field FlatpakOptions.Runtime string
+field FlatpakOptions.RuntimeVersion string
+type InstallTreeOptions struct  (experimental)
+field InstallTreeOptions.Command string  (experimental)
+field InstallTreeOptions.Executable string  (experimental)
+
+== radlib/app/settings
+const DefaultFile = "settings.toml"
+const MaxFileSize = 1 << 20
+var ErrClosed = errors.New("settings: store is closed")
+var ErrCorrupt = errors.New("settings: damaged settings file")
+var ErrNewerVersion
+func Open[T any](app dirs.App, defaults T, o *Options) (*Store[T], error)
+type CorruptError struct
+field CorruptError.Backup string
+field CorruptError.Err error
+func (e *CorruptError) Error() string
+func (e *CorruptError) Is(target error) bool
+field CorruptError.Path string
+func (e *CorruptError) Unwrap() error
+type Options struct
+field Options.EnvPrefix string
+field Options.Getenv func(string) string
+field Options.Migrate func(doc map[string]any, from int) error
+field Options.OnError func(error)
+field Options.Path string
+field Options.SaveDelay time.Duration
+field Options.System []string
+field Options.Version int
+field Options.Watch bool
+type Store[T any] struct
+func (s *Store[T]) Close() error
+func (s *Store[T]) Get() T
+func (s *Store[T]) OnChange(fn func(old, new T)) (remove func())
+func (s *Store[T]) Path() string
+func (s *Store[T]) Reload() error
+func (s *Store[T]) Save() error
+func (s *Store[T]) Update(fn func(*T)) error
+
+== radlib/app/undo
+const DefaultMaxBytes = 256 << 20
+const DefaultMaxSteps = 1000
+var ErrBusy = errors.New("undo: stack is running a command")
+var ErrEmpty = errors.New("undo: nothing to undo or redo")
+var ErrGroupOpen = errors.New("undo: group is open")
+var ErrHistoryLost
+var ErrNoGroup = errors.New("undo: no group is open")
+func Func(label string, do, undo func() error) Command
+func New(opts *Options) *Stack
+type Command interface
+method Command.Do() error
+method Command.Label() string
+method Command.Undo() error
+type Merger interface
+method Merger.Merge(next Command) bool
+type Options struct
+field Options.MaxBytes int64
+field Options.MaxSteps int
+type Sizer interface
+method Sizer.Size() int64
+type Stack struct
+func (s *Stack) AbortGroup() error
+func (s *Stack) BeginGroup(label string) error
+func (s *Stack) BreakMerge()
+func (s *Stack) Busy() bool
+func (s *Stack) CanRedo() bool
+func (s *Stack) CanUndo() bool
+func (s *Stack) Clear() error
+func (s *Stack) Do(c Command) error
+func (s *Stack) EndGroup() error
+func (s *Stack) Group(label string, f func() error) (err error)
+func (s *Stack) IsClean() bool
+func (s *Stack) OnChange(f func()) (remove func())
+func (s *Stack) Push(c Command) error
+func (s *Stack) Redo() error
+func (s *Stack) RedoLabel() string
+func (s *Stack) SetClean() error
+func (s *Stack) Undo() error
+func (s *Stack) UndoLabel() string
+
+== radlib/app/update
+const Bsdiff = "bsdiff"
+const DefaultInterval = 24 * time.Hour
+const DefaultRemindAfter = 24 * time.Hour
+const DefaultRetryInterval = time.Hour
+const Zstd = "zstd"
+var ErrChecksum = errors.New("update: download does not match its checksum")
+var ErrManaged
+var ErrName = errors.New("update: manifest is for a different program")
+var ErrNoAsset
+var ErrNoPrevious = errors.New("update: no previous version to roll back to")
+var ErrNoRelease = errors.New("update: the server has no release")  (experimental)
+var ErrRolledBack
+var ErrSignature = errors.New("update: manifest signature is not valid")
+var ErrUnavailable = errors.New("update: the server is unavailable")  (experimental)
+func Compare(a, b string) int
+func HashFile(name string) (sum string, size int64, err error)
+func MakePatch(format string, old, new []byte) ([]byte, error)
+func Managed() string
+func NewChecker(u *Updater, st State, save func(State) error) *Checker
+func NewForgeChecker(f *Forge, st State, save func(State) error) *Checker
+func PreviousPath(target string) string
+func Restart() error
+func SignManifest(m *Manifest, key *minisign.PrivateKey) (manifest, sig []byte, err error)
+func Target() (string, error)
+type Asset struct
+field Asset.Arch string
+field Asset.Archive bool
+field Asset.FileSHA256 string
+field Asset.FileSize int64
+field Asset.OS string
+field Asset.Patches []Patch
+field Asset.SHA256 string
+field Asset.Size int64
+field Asset.URL string
+type Checker struct
+func (c *Checker) Apply(rel *Release) error
+func (c *Checker) Check(ctx context.Context) (*Release, error)
+func (c *Checker) Healthy() error
+func (c *Checker) Install(ctx context.Context, rel *Release, progress func(done, total int64)) error
+field Checker.Interval time.Duration
+field Checker.Jitter time.Duration
+func (c *Checker) Later()
+field Checker.MaxStarts int
+func (c *Checker) Next() time.Time
+field Checker.OnError func(error)
+field Checker.OnRelease func(*Release)
+field Checker.RemindAfter time.Duration
+field Checker.RetryInterval time.Duration
+func (c *Checker) Rollback() error
+func (c *Checker) Run(ctx context.Context) error
+func (c *Checker) ShouldOffer(rel *Release) bool
+func (c *Checker) Skip(version string)
+func (c *Checker) Start() error
+func (c *Checker) State() State
+func (c *Checker) Updater() *Updater
+type ElevateOptions struct  (experimental)
+field ElevateOptions.Prerelease bool  (experimental)
+field ElevateOptions.Window uintptr  (experimental)
+type Forge struct
+func (f *Forge) Check(ctx context.Context) (*Release, error)
+field Forge.Client *http.Client
+field Forge.Repo string
+field Forge.Server string
+field Forge.TagPrefix string
+field Forge.Version string
+type Manifest struct
+field Manifest.Assets []Asset
+field Manifest.Date time.Time
+field Manifest.Name string
+field Manifest.Notes string
+field Manifest.Page string
+field Manifest.Version string
+type Patch struct
+field Patch.Format string
+field Patch.From string
+field Patch.FromSHA256 string
+field Patch.SHA256 string
+field Patch.Size int64
+field Patch.URL string
+type Release struct
+func (r *Release) Apply() error
+field Release.Asset Asset
+field Release.Comment string
+func (r *Release) Discard() error
+func (r *Release) Download(ctx context.Context, progress func(done, total int64)) error
+func (r *Release) Install(ctx context.Context, progress func(done, total int64)) error
+embedded Release.Manifest Manifest
+func (r *Release) Staged() string
+type State struct
+field State.LastCheck time.Time
+field State.NextCheck time.Time
+field State.RemindAt time.Time
+field State.Skipped string
+field State.Trial Trial
+type Trial struct
+field Trial.From string
+field Trial.Notes string
+field Trial.PreviousSHA256 string
+field Trial.Starts int
+field Trial.Version string
+type Updater struct
+field Updater.AllowLegacySignature bool
+field Updater.Arch string
+func (u *Updater) Check(ctx context.Context) (*Release, error)
+field Updater.Client *http.Client
+field Updater.Elevate *ElevateOptions  (experimental)
+field Updater.ManifestURL string
+field Updater.MaxManifest int64
+field Updater.Name string
+field Updater.OS string
+field Updater.Prerelease bool
+field Updater.PublicKey string
+func (u *Updater) ServeHelper(ctx context.Context, s *elevate.Server) error  (experimental)
+field Updater.Target string
+field Updater.Version string

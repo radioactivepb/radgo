@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -96,6 +97,11 @@ type axElem struct {
 	asked *string
 	// settable is what axSettables holds for the element.
 	settable settable
+	// whole is a terminal's text while the element shows only a part of it
+	// (termSpeech.part), or nil.
+	whole *Text
+	// partAsked is when that part was first asked for (axShown.asked).
+	partAsked *atomic.Int64
 	// table is whether a list is shown as a table (listTable).
 	table bool
 	// rows, visible, selected and heads are what a tree or table was told
@@ -425,6 +431,7 @@ func (a *Adapter) setClock() {
 // It also announces a field's description that is due.
 func (a *Adapter) sayOutput() {
 	a.tick = time.Time{}
+	a.awaitAsked()
 	if at, ok := a.speech.due(); ok && !time.Now().Before(at) {
 		prio := axPriorityHigh
 		if a.speech.starting {
@@ -434,9 +441,46 @@ func (a *Adapter) sayOutput() {
 			a.hushed = 0
 			announce(text, prio)
 		}
+		a.showWhole()
 	}
 	announce(a.news.say(time.Now()), axPriorityMedium)
 	a.setClock()
+}
+
+// awaitAsked has the terminal go on showing only its caret's row while
+// VoiceOver has not asked for that.
+func (a *Adapter) awaitAsked() {
+	w := a.windows[a.speech.win]
+	if w == nil {
+		return
+	}
+	if e := w.elems[a.speech.id]; e != nil && e.partAsked != nil {
+		var asked time.Time
+		if ns := e.partAsked.Load(); ns != 0 {
+			asked = time.Unix(0, ns)
+		}
+		a.speech.unasked(asked, time.Now())
+	}
+}
+
+// showWhole gives the terminal that showed only its caret's row all of its
+// text again. VoiceOver is not told: it would take the rows for typed ones,
+// and it asks anew for what it reads next.
+func (a *Adapter) showWhole() {
+	w := a.windows[a.speech.win]
+	if w == nil || !a.speech.wholeAt.IsZero() {
+		return
+	}
+	n, e := w.tree.Nodes[a.speech.id], w.elems[a.speech.id]
+	if n == nil || e == nil || e.whole == nil || !hasAXText(n) {
+		return
+	}
+	e.whole, e.partAsked = nil, nil
+	p, q := e.props, propsOf(n, gfx.Rect{})
+	p.str, p.sel, p.selText, p.chars, p.line = q.str, q.sel, q.selText, q.chars, q.line
+	axTexts.Store(e.obj, &axShown{text: n.Text, bounds: n.Bounds})
+	applyProps(e.obj, &e.props, &p, true)
+	e.props = p
 }
 
 // hush reports whether the element obj of node n is not to tell of its
@@ -877,6 +921,20 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		a.elems[e.obj] = ref
 	}
 	e.asked = nil
+	// Coming to a terminal and leaving it, its text only looks changed.
+	whole, silent := n.Text, false
+	if t := a.speech.part(win, n); t != nil {
+		silent = e.whole == nil
+		part := *n
+		part.Text = t
+		if silent {
+			e.partAsked = new(atomic.Int64)
+		}
+		n, e.whole = &part, whole
+	} else if e.whole != nil {
+		silent = whole != nil && whole.Value == e.whole.Value
+		e.whole, e.partAsked = nil, nil
+	}
 	if s := settableOf(n); created || s != e.settable {
 		axSettables.Store(e.obj, s)
 		e.settable = s
@@ -918,9 +976,9 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	}
 	if p.text {
 		// Before the notifications, which make VoiceOver ask.
-		axTexts.Store(e.obj, &axShown{text: n.Text, bounds: n.Bounds})
+		axTexts.Store(e.obj, &axShown{text: n.Text, bounds: n.Bounds, asked: e.partAsked})
 	}
-	applyProps(e.obj, old, &p, old != nil && a.hush(win, n, e.obj))
+	applyProps(e.obj, old, &p, old != nil && (a.hush(win, n, e.obj) || silent))
 	if msg := announcement(n, old, &p); msg != "" {
 		announce(msg, axPriorityHigh)
 	}

@@ -77,7 +77,7 @@ func TestImageCacheRemoveDuringLoad(t *testing.T) {
 func TestAsyncImageReloadDuringSharedLoad(t *testing.T) {
 	z := newChangingSource(t)
 	c := NewImageCache(&ImageCacheOptions{Open: z.open})
-	c.decoding = make(chan struct{}, 2) // also on a one-CPU machine
+	c.queue.free = 2 // also on a one-CPU machine
 	a, b := NewAsyncImage("a"), NewAsyncImage("a")
 	a.Cache, b.Cache = c, c
 	r, h := newTestRoot(t, 200, 100, Row(Grow(a, 1), Grow(b, 1)))
@@ -95,7 +95,7 @@ func TestAsyncImageReloadDuringSharedLoad(t *testing.T) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		for _, k := range c.loading {
-			n += k
+			n += k.callers
 		}
 		return n
 	}

@@ -198,7 +198,7 @@ func (u *ui) printOut(text string) {
 		fmt.Fprintf(b.stderr, "\x1b[%dA\x1b[J", u.drawn)
 		u.drawn = 0
 	}
-	io.WriteString(b.stdout, text)
+	b.write(b.stdout, []byte(text))
 	b.outMu.Unlock()
 	if u.live {
 		u.print("")
@@ -217,14 +217,14 @@ func (u *ui) print(text string) {
 		u.drawn = 0
 	}
 	sb.WriteString(text)
-	if u.live {
+	if u.live && !b.holding {
 		now := time.Now()
 		for _, r := range u.running {
 			fmt.Fprintf(&sb, "  ▸ %s %s\n", r.name, round(now.Sub(r.start)))
 			u.drawn++
 		}
 	}
-	io.WriteString(b.stderr, sb.String())
+	b.write(b.stderr, []byte(sb.String()))
 }
 
 func round(d time.Duration) string {
@@ -365,6 +365,6 @@ func (l *lineWriter) emit(lines []byte) {
 		lines = lines[i+1:]
 	}
 	l.b.outMu.Lock()
-	l.w.Write(out)
+	l.b.write(l.w, out)
 	l.b.outMu.Unlock()
 }

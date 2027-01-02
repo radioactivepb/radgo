@@ -750,6 +750,11 @@ func (f *TextField) Event(e Event) bool {
 // When a resize, the UI scale or a font change wraps the text anew, the
 // area keeps the reader's place: the line at the top of the view, and
 // the caret if it was in view. A RichEditor does the same.
+//
+// For the files it edits, see [DocumentController], which opens and saves
+// them, titles the window and asks about unsaved changes, and follows the
+// editor's MarkSaved and Modified (DocumentController.SetEditor). Put a
+// [FindBar] around it to find and replace.
 type TextArea struct {
 	Base
 	ed          editor
@@ -962,6 +967,30 @@ func (a *TextArea) Redo() {
 		a.sync(true)
 	}
 }
+
+// MarkSaved marks the text as saved: call it after saving or loading the
+// document, or let a DocumentController do so (DocumentController.SetEditor).
+// Modified then reports false until the text changes, and again when undo
+// or redo brings this state back. Typing that follows is an undo step of
+// its own. OnChange is not called.
+//
+// Experimental: new in 1.4.
+func (a *TextArea) MarkSaved() { a.ed.markSaved() }
+
+// Modified reports whether the text is in another state than MarkSaved
+// marked last; a new, empty area is not modified. It follows the undo
+// history rather than comparing the text, so it is quick for a long text,
+// and text that is typed again by hand counts as modified.
+//
+// Experimental: new in 1.4.
+func (a *TextArea) Modified() bool { return a.ed.modified() }
+
+// WatchModified calls f with Modified's new value whenever it changes, by
+// an edit, undo or redo, SetText or MarkSaved, until cancel is called. f
+// runs before OnChange and must not change the text.
+//
+// Experimental: new in 1.4.
+func (a *TextArea) WatchModified(f func(modified bool)) (cancel func()) { return a.ed.saved.watch(f) }
 
 // Cut moves the selection to the clipboard, as Ctrl+X does. It needs the
 // TextArea to be in a Root.

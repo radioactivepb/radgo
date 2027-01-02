@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/widget"
@@ -55,6 +56,39 @@ func ExampleRoot_Go() {
 	if err != nil {
 		log.Print(err) // no display, or no UI font
 	}
+}
+
+// A search that runs in the background as the user types. An earlier, slower
+// search is cancelled by the next one and cannot put its results over the
+// newer ones.
+func ExampleLatestTask() {
+	names := []string{"Ada", "Grace", "Linus", "Margaret"}
+	build := func(root *widget.Root) widget.Widget {
+		status := widget.NewLabel("")
+		var search widget.LatestTask
+		field := widget.NewSearchField("Filter", func(query string) {
+			var found []string // this search's own
+			search.Go(context.Background(), root, func(ctx context.Context, _ func(widget.TaskProgress)) error {
+				for _, name := range names {
+					if err := ctx.Err(); err != nil {
+						return err // a newer search started
+					}
+					if strings.Contains(strings.ToLower(name), strings.ToLower(query)) {
+						found = append(found, name)
+					}
+				}
+				return nil
+			}, &widget.TaskOptions{OnDone: func(err error) {
+				if err != nil {
+					status.SetText("Search failed: " + err.Error())
+					return
+				}
+				status.SetText(fmt.Sprintf("%d found", len(found)))
+			}})
+		})
+		return widget.Column(field, status)
+	}
+	_ = build // widget.RunApp(ctx, opt, build) in main
 }
 
 // A TaskView shows several tasks as one: how many run, their combined

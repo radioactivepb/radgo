@@ -60,11 +60,13 @@ type AppSpec struct {
 	// DefaultAppTargets.
 	Targets []Target
 	// Build sets go build options (LDFlags, Tags, Strip and so on) for
-	// every binary; its Targets field is ignored. A nil Build.Windows
-	// means resources filled in from App: the icon (from Icon, else
-	// the PNG files of App.Icons), Version, Name (as product and
-	// description), Developer (as company) and Copyright, with the
-	// default manifest. They are left out, with a line in the step's
+	// every binary; its Targets field is ignored. With a Build.Dir, Main
+	// counts from it, and the vet and test steps run there.
+	//
+	// A nil Build.Windows means resources filled in from App: the icon
+	// (from Icon, else the PNG files of App.Icons), Version, Name (as
+	// product and description), Developer (as company) and Copyright,
+	// with the default manifest. They are left out, with a line in the step's
 	// log, when the main package already has its own resource .syso
 	// file. See NoWindowsResources to turn them off.
 	Build ExeOptions
@@ -92,8 +94,9 @@ type AppSpec struct {
 	Files []string
 	// Programs are further programs that ship in every package beside
 	// the main one, such as a command-line tool, built like it (Build,
-	// except Build.GUI) for the same targets. For a program released on
-	// its own, make your own steps and name them in Artifacts.
+	// except Build.GUI) for the same targets, or for those with one
+	// operating system (Program.OS). For a program released on its own,
+	// make your own steps and name them in Artifacts.
 	Programs []Program
 	// MacApp sets options for the .app; its Icons and Programs fields
 	// are ignored.
@@ -229,8 +232,8 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 
 	st := &AppSteps{}
 	st.Fmt = b.Fmt("fmt", nil).Describe("check gofmt formatting")
-	st.Vet = b.Vet("vet", &VetOptions{Targets: sp.Targets}).Describe("go vet for every target")
-	st.Test = b.Test("test", nil).Describe("run the tests")
+	st.Vet = b.Vet("vet", &VetOptions{Targets: sp.Targets, Dir: sp.Build.Dir}).Describe("go vet for every target")
+	st.Test = b.Test("test", &TestOptions{Dir: sp.Build.Dir}).Describe("run the tests")
 	st.Check = b.Group("check", st.Fmt, st.Vet, st.Test).Describe("gofmt, vet and test")
 
 	// Windows resources: from App unless Build.Windows sets them.
@@ -284,17 +287,33 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 		if names[strings.ToLower(p.Name)] {
 			panic(fmt.Sprintf("build: App: two programs are named %s", p.Name))
 		}
+		if p.OS != "" && len(p.targets(sp.Targets)) == 0 && !slices.Contains(systems, p.OS) {
+			panic(fmt.Sprintf("build: App: the OS of program %s, %q, is no GOOS value", p.Name, p.OS))
+		}
 		names[strings.ToLower(p.Name)] = true
 		one, all := hostOpt, allOpt
 		one.GUI, all.GUI = p.GUI, p.GUI
-		build := b.exeStep("build-"+p.Name, p.Name, p.Main, &one, true).
-			Describe("build " + p.Name + " for this machine")
+		if p.Dir != "" {
+			one.Dir, all.Dir = p.Dir, p.Dir
+		}
+		if p.OS == "" || p.OS == Host().OS {
+			build := b.exeStep("build-"+p.Name, p.Name, p.Main, &one, true).
+				Describe("build " + p.Name + " for this machine")
+			build.exe.winAuto = winAuto
+			st.Build.DependOn(build)
+			progBuilds = append(progBuilds, build)
+		}
+		if all.Targets = p.targets(sp.Targets); len(all.Targets) == 0 {
+			continue // no target has the program's system
+		}
 		bins := b.exeStep("binaries-"+p.Name, p.Name, p.Main, &all, false).
 			Describe("build " + p.Name + " for every target")
-		build.exe.winAuto, bins.exe.winAuto = winAuto, winAuto
-		st.Build.DependOn(build)
+		if p.OS != "" {
+			bins.Describe("build " + p.Name + " for every target with " + p.OS)
+		}
+		bins.exe.winAuto, bins.exe.os = winAuto, p.OS
 		st.Binaries.DependOn(bins)
-		progs, progBuilds = append(progs, bins), append(progBuilds, build)
+		progs = append(progs, bins)
 	}
 	if sp.Icon != nil {
 		file, files := iconFile, iconFiles
@@ -353,7 +372,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	var release []*Step
 	if hasDarwin {
 		mo := sp.MacApp
-		mo.Icons, mo.Programs = macIcons, progs
+		mo.Icons, mo.Programs = macIcons, forOS(progs, "darwin")
 		st.MacApp = withIcons(b.MacApp("macapp", st.Binaries, &app, &mo)).
 			Describe(app.Name + ".app for macOS")
 		st.MacZip = b.MacZip("macapp-zip", st.MacApp, nil).Describe(app.Name + ".app as a zip")
@@ -362,7 +381,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	}
 	if len(linuxTargets) > 0 {
 		ao := sp.AppImage
-		ao.Icons, ao.Programs = linuxIcons, progs
+		ao.Icons, ao.Programs = linuxIcons, forOS(progs, "linux")
 		if runtimes != "" {
 			ao.RuntimeDir = runtimes
 		}
@@ -370,7 +389,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 			Describe("AppImages for Linux")
 		fo := sp.Flatpak
 		fo.Icons, fo.Target, fo.Dir = linuxIcons, linuxTargets[0], ""
-		fo.Programs = progs
+		fo.Programs = forOS(progs, "linux")
 		for _, t := range linuxTargets {
 			if t.Arch == "amd64" {
 				fo.Target = t
@@ -393,7 +412,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	pkgs = append(pkgs, st.Archives)
 	if sp.WindowsInstaller != nil && slices.ContainsFunc(sp.Targets, func(t Target) bool { return t.OS == "windows" }) {
 		wo := *sp.WindowsInstaller
-		wo.Programs = progs
+		wo.Programs = forOS(progs, "windows")
 		if wo.Sign == nil {
 			wo.Sign = sp.Build.SignWindows
 		}

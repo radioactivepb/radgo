@@ -1,0 +1,139 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/archive/extract
+const Bzip2 Format = "bzip2"
+const DefaultMaxBytes int64 = 4 << 30
+const DefaultMaxFiles int = 1 << 16
+const Gzip Format = "gzip"
+const LZ4 Format = "lz4"
+const SevenZip Format = "7z"
+const Tar Format = "tar"
+const Unknown Format = ""
+const XZ Format = "xz"
+const Zip Format = "zip"
+const Zstd Format = "zstd"
+var ErrFormat = errors.New("extract: unrecognized archive format")
+var ErrTooLarge = errors.New("extract: archive exceeds the size limit")
+var ErrTooMany = errors.New("extract: archive exceeds the file count limit")
+var ErrUnsafePath = errors.New("extract: entry path leaves the destination")
+func Detect(b []byte) Format
+func File(dst, src string, opt *Options) error
+func Reader(dst string, r io.Reader, name string, opt *Options) error
+type Format string
+type Options struct
+field Options.MaxBytes int64
+field Options.MaxFiles int
+field Options.OnEntry func(name string, mode fs.FileMode) bool
+field Options.Overwrite bool
+field Options.Password string
+field Options.Symlinks bool
+
+== radlib/archive/sevenzip
+const BZip2 Method
+const Copy Method
+const DefaultMaxFiles = 1 << 18
+const DefaultMaxHeaderSize = 64 << 20
+const DefaultMaxPPMdMemory = 256 << 20
+const Deflate Method
+const FilterARM Filter
+const FilterARM64 Filter
+const FilterARMThumb Filter
+const FilterDelta Filter
+const FilterIA64 Filter
+const FilterPowerPC Filter
+const FilterRISCV Filter
+const FilterSPARC Filter
+const FilterX86 Filter
+const LZMA Method
+const LZMA2 Method
+const NoFilter Filter
+const PPMd Method
+var ErrChecksum = errors.New("sevenzip: checksum mismatch")
+var ErrFormat = errors.New("sevenzip: not a valid 7z archive")
+var ErrNeedPass
+var ErrPassword = errors.New("sevenzip: wrong password or corrupt data")
+var ErrTooLarge = errors.New("sevenzip: archive header exceeds a limit")
+var ErrTooManyEntries = fmt.Errorf("%w: too many entries", ErrTooLarge)
+func NewReader(ra io.ReaderAt, size int64, password string) (*Reader, error)
+func NewReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*Reader, error)
+func NewWriter(w io.WriteSeeker, opt *WriterOptions) (*Writer, error)
+func OpenReader(path, password string) (*Reader, error)
+func OpenReaderOptions(path string, opt *ReaderOptions) (*Reader, error)
+type File struct
+field File.Accessed time.Time
+field File.Attributes uint32
+field File.CRC32 uint32
+field File.Created time.Time
+field File.HasCRC bool
+field File.IsAnti bool
+field File.IsDir bool
+func (f *File) Mode() fs.FileMode
+field File.Modified time.Time
+field File.Name string
+func (f *File) Open() (io.ReadCloser, error)
+field File.Size uint64
+type FileHeader struct
+field FileHeader.Mode fs.FileMode
+field FileHeader.Modified time.Time
+field FileHeader.Name string
+type Filter int
+type Method int
+type Reader struct
+func (r *Reader) Close() error
+field Reader.File []*File
+type ReaderOptions struct
+field ReaderOptions.MaxFiles int
+field ReaderOptions.MaxHeaderSize int64
+field ReaderOptions.MaxPPMdMemory int64
+field ReaderOptions.Password string
+type Writer struct
+func (z *Writer) AddFS(fsys fs.FS) error
+func (z *Writer) Close() error
+func (z *Writer) Create(h *FileHeader) (io.Writer, error)
+type WriterOptions struct
+field WriterOptions.DeltaDist int
+field WriterOptions.DictSize uint32
+field WriterOptions.EncryptHeader bool
+field WriterOptions.Filter Filter
+field WriterOptions.Level int
+field WriterOptions.Method Method
+field WriterOptions.NoHeaderCompression bool
+field WriterOptions.NonSolid bool
+field WriterOptions.Order int
+field WriterOptions.Password string
+field WriterOptions.SolidBlockSize int64
+
+== radlib/archive/squashfs
+const Gzip Compression = 1
+const Zstd Compression = 6
+func Write(w io.WriteSeeker, fsys fs.FS, opt *Options) error
+func WriteDir(w io.WriteSeeker, dir string, opt *Options) error
+type Compression int
+type Options struct
+field Options.BlockSize int
+field Options.Compression Compression
+field Options.Level int
+field Options.ModTime time.Time
+type ReadLinkFS interface
+embedded ReadLinkFS fs.FS
+method ReadLinkFS.Lstat(name string) (fs.FileInfo, error)
+method ReadLinkFS.ReadLink(name string) (string, error)
+
+== radlib/archive/zipx
+const BZIP2 uint16 = 12
+const Deflate64 uint16 = 9
+const LZMA uint16 = 14
+const PPMd uint16 = 98
+const XZ uint16 = 95
+const Zstd uint16 = 93
+var ErrAuth = errors.New("zipx: encrypted data failed authentication")
+var ErrChecksum = errors.New("zipx: checksum mismatch")
+var ErrNeedPass = errors.New("zipx: entry is encrypted; a password is needed")
+var ErrPassword = errors.New("zipx: wrong password")
+var ErrUnsupported = errs.Unsupported("zipx: unsupported compression method")
+func CreateEncrypted(w *zip.Writer, fh *zip.FileHeader, password string) (io.WriteCloser, error)
+func CreateHeader(w *zip.Writer, fh *zip.FileHeader) (io.Writer, error)
+func Open(f *zip.File, password string) (io.ReadCloser, error)
+func RegisterCompressors(w *zip.Writer)
+func RegisterDecompressors()

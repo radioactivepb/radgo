@@ -1,0 +1,444 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/font/color
+const CompositeClear CompositeMode
+const CompositeColorBurn CompositeMode
+const CompositeColorDodge CompositeMode
+const CompositeDarken CompositeMode
+const CompositeDest CompositeMode
+const CompositeDestAtop CompositeMode
+const CompositeDestIn CompositeMode
+const CompositeDestOut CompositeMode
+const CompositeDestOver CompositeMode
+const CompositeDifference CompositeMode
+const CompositeExclusion CompositeMode
+const CompositeHSLColor CompositeMode
+const CompositeHSLHue CompositeMode
+const CompositeHSLLuminosity CompositeMode
+const CompositeHSLSaturation CompositeMode
+const CompositeHardLight CompositeMode
+const CompositeLighten CompositeMode
+const CompositeMultiply CompositeMode
+const CompositeOverlay CompositeMode
+const CompositePlus CompositeMode
+const CompositeScreen CompositeMode
+const CompositeSoftLight CompositeMode
+const CompositeSrc CompositeMode
+const CompositeSrcAtop CompositeMode
+const CompositeSrcIn CompositeMode
+const CompositeSrcOut CompositeMode
+const CompositeSrcOver CompositeMode
+const CompositeXor CompositeMode
+const ExtendPad Extend
+const ExtendReflect Extend
+const ExtendRepeat Extend
+const UsableWithDarkBackground PaletteFlags = 1 << 1
+const UsableWithLightBackground PaletteFlags = 1 << 0
+func New(f *sfnt.Font) *Font
+func NormalizeColorLine(stops []ColorStop) (lo, hi float32)
+func ReduceLinearAnchors(x0, y0, x1, y1, x2, y2 float32) (rx0, ry0, rx1, ry1 float32)
+type ColorLine struct
+func (cl *ColorLine) Extend() Extend
+func (cl *ColorLine) Len() int
+func (cl *ColorLine) Stops(dst []ColorStop) []ColorStop
+type ColorStop struct
+field ColorStop.Color stdcolor.NRGBA
+field ColorStop.Foreground bool
+field ColorStop.Offset float32
+type CompositeMode uint8
+type Extend uint8
+type Extents struct
+field Extents.Height int32
+field Extents.Width int32
+field Extents.XBearing int32
+field Extents.YBearing int32
+type Font struct
+func (f *Font) ClipBox(g sfnt.GlyphID) (Extents, bool)
+func (f *Font) Extents(g sfnt.GlyphID, opt *PaintOptions) (Extents, bool)
+func (f *Font) HasBitmaps() bool
+func (f *Font) HasCOLR() (version int, ok bool)
+func (f *Font) IsColorGlyph(g sfnt.GlyphID) bool
+func (f *Font) Layers(g sfnt.GlyphID) []Layer
+func (f *Font) NumPaletteEntries() int
+func (f *Font) NumPalettes() int
+func (f *Font) PNG(g sfnt.GlyphID, ppem int) []byte
+func (f *Font) Paint(g sfnt.GlyphID, p Painter, opt *PaintOptions) bool
+func (f *Font) Palette(i int) []stdcolor.NRGBA
+func (f *Font) PaletteEntryName(i int) sfnt.NameID
+func (f *Font) PaletteFlags(i int) PaletteFlags
+func (f *Font) PaletteName(i int) sfnt.NameID
+type Image struct
+field Image.Data []byte
+field Image.Extents Extents
+field Image.Format string
+field Image.Height int
+field Image.Width int
+type Layer struct
+field Layer.Glyph sfnt.GlyphID
+field Layer.PaletteIndex uint16
+type PaintOptions struct
+field PaintOptions.CustomColor func(index int) (stdcolor.NRGBA, bool)
+field PaintOptions.Foreground stdcolor.NRGBA
+field PaintOptions.NoClip bool
+field PaintOptions.PPEM int
+field PaintOptions.Palette int
+field PaintOptions.Slant float32
+field PaintOptions.Walked *int64  (experimental)
+type Painter interface
+method Painter.Color(c stdcolor.NRGBA, foreground bool)
+method Painter.ColorGlyph(g sfnt.GlyphID) bool
+method Painter.FillGlyph(g sfnt.GlyphID, c stdcolor.NRGBA, foreground bool)
+method Painter.Image(img Image) bool
+method Painter.LinearGradient(cl *ColorLine, x0, y0, x1, y1, x2, y2 float32)
+method Painter.PopClip()
+method Painter.PopGroup(mode CompositeMode)
+method Painter.PopTransform()
+method Painter.PushClipGlyph(g sfnt.GlyphID)
+method Painter.PushClipRect(xmin, ymin, xmax, ymax float32)
+method Painter.PushGroup(mode CompositeMode)
+method Painter.PushTransform(xx, yx, xy, yy, dx, dy float32)
+method Painter.RadialGradient(cl *ColorLine, x0, y0, r0, x1, y1, r1 float32)
+method Painter.SweepGradient(cl *ColorLine, cx, cy, startAngle, endAngle float32)
+type PaletteFlags uint32
+
+== radlib/font/fontconfig (experimental)
+const DefaultMaxBytes = 8 << 20
+const DefaultMaxDepth = 16
+const DefaultMaxFiles = 1024
+const HintFull HintStyle
+const HintMedium HintStyle
+const HintNone HintStyle
+const HintSlight HintStyle
+const HintUnset HintStyle
+const LCDDefault LCDFilter
+const LCDLegacy LCDFilter
+const LCDLight LCDFilter
+const LCDNone LCDFilter
+const LCDUnset LCDFilter
+const Off Switch
+const On Switch
+const SlantItalic Slant
+const SlantOblique Slant
+const SlantRoman Slant
+const SlantUnset Slant
+const SubpixelBGR Subpixel
+const SubpixelNone Subpixel
+const SubpixelRGB Subpixel
+const SubpixelUnknown Subpixel
+const SubpixelUnset Subpixel
+const SubpixelVBGR Subpixel
+const SubpixelVRGB Subpixel
+const Unset Switch
+var ErrNoDesktop = errors.New("fontconfig: no desktop font settings")
+var ErrSyntax = errors.New("fontconfig: malformed configuration")
+var ErrTooLarge = errors.New("fontconfig: configuration too large")
+func Load(opt *Options) (*Config, error)
+func NormalizeLang(tag string) string
+func Parse(name string, data []byte) (*Config, error)
+func ReadDesktop(ctx context.Context, opt *DesktopOptions) (*Desktop, error)
+type Config struct
+func (c *Config) Dirs() []string
+func (c *Config) Files() []string
+func (c *Config) Rejected(path string) bool
+func (c *Config) Rendering(p Pattern, font string) Rendering
+func (c *Config) Skipped() []string
+func (c *Config) Substitute(p Pattern) []string
+type Desktop struct
+field Desktop.Document DesktopFont
+field Desktop.Monospace DesktopFont
+field Desktop.Rendering Rendering
+field Desktop.Source string
+field Desktop.TextScale float64
+field Desktop.UI DesktopFont
+type DesktopFont struct
+field DesktopFont.Family string
+field DesktopFont.Size float64
+type DesktopOptions struct
+field DesktopOptions.Bus *dbus.Client
+field DesktopOptions.FS fs.FS
+field DesktopOptions.Getenv func(string) string
+type HintStyle uint8
+func (h HintStyle) String() string
+type LCDFilter uint8
+func (f LCDFilter) String() string
+type Options struct
+field Options.FS fs.FS
+field Options.File string
+field Options.Getenv func(string) string
+field Options.MaxBytes int64
+field Options.MaxDepth int
+field Options.MaxFiles int
+type Pattern struct
+field Pattern.Families []string
+field Pattern.Lang string
+field Pattern.Slant Slant
+field Pattern.Weight int
+type Rendering struct
+field Rendering.Antialias Switch
+field Rendering.Autohint Switch
+field Rendering.DPI float64
+field Rendering.EmbeddedBitmap Switch
+field Rendering.HintStyle HintStyle
+field Rendering.Hinting Switch
+field Rendering.LCDFilter LCDFilter
+func (r Rendering) Or(d Rendering) Rendering
+func (r Rendering) String() string
+field Rendering.Subpixel Subpixel
+type Slant uint8
+type Subpixel uint8
+func (s Subpixel) String() string
+type Switch uint8
+func (s Switch) String() string
+
+== radlib/font/outlinetext (experimental)
+const DefaultMaxPairSolidity = 0.8
+const DefaultMaxPolys = 1 << 18
+const DefaultMinScore = 0.62
+const DefaultShapeTol = 0.2
+var ErrBadOption = errors.New("outlinetext: invalid option")
+var ErrTooLarge = errors.New("outlinetext: too many polygons")
+func ArialAdvance(r rune) (w float64, ok bool)
+func Bundled() (regular, bold []byte)
+func New(opt *Options) (*Recognizer, error)
+type Glyph struct
+field Glyph.End drawing.Point
+field Glyph.Origin drawing.Point
+field Glyph.Rune string
+type Options struct
+field Options.Bold []byte
+field Options.Debug io.Writer
+field Options.MaxCapH float64
+field Options.MaxGapEm float64
+field Options.MaxPairSolidity float64
+field Options.MaxPolys int
+field Options.MinCapH float64
+field Options.MinScore float64
+field Options.NoHoleMatch bool
+field Options.NoSystemFonts bool
+field Options.Regular []byte
+field Options.ShapeTol float64
+field Options.SpaceRatio float64
+field Options.TouchEps float64
+type Outline struct
+field Outline.Adv float64
+field Outline.CapH float64
+field Outline.Rings [][]drawing.Point
+type Poly struct
+field Poly.Key string
+field Poly.Rings [][]drawing.Point
+field Poly.Strip bool
+field Poly.Tag int
+type Recognizer struct
+func (rz *Recognizer) Advance(char string) float64
+func (rz *Recognizer) Outlines(char string, bold bool) (out []Outline)
+func (rz *Recognizer) Recognize(polys []Poly) ([]Run, error)
+func (rz *Recognizer) RecognizeContext(ctx context.Context, polys []Poly) ([]Run, error)
+type Run struct
+field Run.Angle float64
+field Run.Bold bool
+field Run.CapH float64
+field Run.Glyphs []Glyph
+field Run.Key string
+field Run.Score float64
+field Run.Size float64
+field Run.Tags []int
+func (r *Run) Text() string
+field Run.Width float64
+
+== radlib/font/sfnt
+const CubicTo Op
+const DefaultMaxCmapGroups = 1 << 16
+const LineTo Op
+const MoveTo Op
+const NameCopyright NameID = 0
+const NameFamily NameID = 1
+const NameFull NameID = 4
+const NamePostScript NameID = 6
+const NameSubfamily NameID = 2
+const NameTypographicFamily NameID = 16
+const NameTypographicSubfam NameID = 17
+const NameUniqueID NameID = 3
+const NameVersion NameID = 5
+const QuadTo Op
+var ErrMalformed = errors.New("sfnt: malformed font")
+var ErrMissing = errors.New("sfnt: required table missing")
+var ErrNoGlyph = errors.New("sfnt: glyph index out of range")
+var ErrNotSfnt = errors.New("sfnt: not a TrueType or OpenType font")
+var ErrTooLarge = errors.New("sfnt: too large")
+var ErrUnsupported = errs.Unsupported("sfnt: unsupported font format")
+func Parse(b []byte) (*Font, error)
+func ParseCollection(b []byte) (*Collection, error)
+func ReadCoverage(r io.ReaderAt, i int, maxGroups int) (RangeSet, error)
+func ReadInfo(r io.ReaderAt, i int) (Info, int, error)
+type Axis struct
+field Axis.Default float64
+field Axis.Hidden bool
+field Axis.Max float64
+field Axis.Min float64
+field Axis.Name string
+field Axis.Tag string
+type Collection struct
+func (c *Collection) Font(i int) (*Font, error)
+func (c *Collection) NumFonts() int
+type Font struct
+func (f *Font) AdvanceWidth(g GlyphID) int
+func (f *Font) Axes() []Axis
+func (f *Font) Coverage() RangeSet
+func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int)
+func (f *Font) GlyphCID(g GlyphID) (int, bool)
+func (f *Font) GlyphIndex(r rune) GlyphID
+func (f *Font) HasOutlines() bool
+func (f *Font) HasTable(t string) bool
+func (f *Font) Instance(loc map[string]float64) *Font
+func (f *Font) IsCFF() bool
+func (f *Font) Kern(a, b GlyphID) int
+func (f *Font) LoadGlyph(g GlyphID, o *Outline) error
+func (f *Font) Metrics() Metrics
+func (f *Font) Name(id NameID) string
+func (f *Font) NamedInstances() []NamedInstance
+func (f *Font) NormalizedCoords() []float64
+func (f *Font) NumGlyphs() int
+func (f *Font) Style() Style
+func (f *Font) Subset(glyphs []GlyphID) ([]byte, error)
+func (f *Font) SubsetInstance(order []GlyphID) ([]byte, error)
+func (f *Font) SubsetRenumbered(order []GlyphID) ([]byte, []GlyphID, error)
+func (f *Font) Table(t string) []byte
+func (f *Font) UnitsPerEm() int
+type GlyphID uint16
+type Info struct
+field Info.CFF bool
+field Info.Color bool
+field Info.Family string
+field Info.FullName string
+field Info.MaxWeight int
+field Info.MinWeight int
+field Info.Monospaced bool
+field Info.PSName string
+field Info.Style Style
+field Info.Subfamily string
+field Info.Variable bool
+type Metrics struct
+field Metrics.Ascent int
+field Metrics.Bounds [4]int
+field Metrics.CapHeight int
+field Metrics.Descent int
+field Metrics.LineGap int
+field Metrics.XHeight int
+type NameID uint16
+type NamedInstance struct
+field NamedInstance.Coords map[string]float64
+field NamedInstance.Name string
+field NamedInstance.PostScriptName string
+type Op uint8
+type Outline struct
+func (o *Outline) Area() float64
+func (o *Outline) Bounds() (xMin, yMin, xMax, yMax float32)
+field Outline.Segments []Segment
+type Point struct
+field Point.X float32
+field Point.Y float32
+type RangeSet []RuneRange
+func (s RangeSet) Contains(r rune) bool
+type RuneRange struct
+field RuneRange.Hi rune
+field RuneRange.Lo rune
+type Segment struct
+field Segment.Args [3]Point
+field Segment.Op Op
+type Style struct
+field Style.FixedPitch bool
+field Style.Italic bool
+field Style.ItalicAngle float64
+field Style.Weight int
+
+== radlib/font/shape
+const BTT Direction
+const ClusterCharacters = 2
+const ClusterGraphemes = 3
+const ClusterMonotoneCharacters = 1
+const ClusterMonotoneGraphemes = 0
+const LTR Direction
+const RTL Direction
+const TTB Direction
+func NewFont(f *sfnt.Font) *Font
+func ParseFeature(s string) (Feature, error)
+func ScriptDirection(script string) Direction
+func ScriptOf(r rune) string
+func Shape(f *Font, text []rune, opt *Options) []Glyph
+func ShapeString(f *Font, s string, opt *Options) []Glyph
+type Direction uint8
+func (d Direction) IsBackward() bool
+func (d Direction) IsForward() bool
+func (d Direction) IsHorizontal() bool
+func (d Direction) IsVertical() bool
+func (d Direction) Reverse() Direction
+func (d Direction) String() string
+type Feature struct
+field Feature.End int
+field Feature.Start int
+field Feature.Tag string
+field Feature.Value uint32
+type Font struct
+func (f *Font) SFNT() *sfnt.Font
+type Glyph struct
+field Glyph.Cluster int
+field Glyph.ID sfnt.GlyphID
+field Glyph.XAdvance int32
+field Glyph.XOffset int32
+field Glyph.YAdvance int32
+field Glyph.YOffset int32
+type Options struct
+field Options.BeginningOfText bool
+field Options.ClusterLevel int
+field Options.Direction Direction
+field Options.EndOfText bool
+field Options.Features []Feature
+field Options.Invisible sfnt.GlyphID
+field Options.Language string
+field Options.NoDottedCircle bool
+field Options.NotFound sfnt.GlyphID
+field Options.NotFoundVS sfnt.GlyphID
+field Options.PostContext []rune
+field Options.PreContext []rune
+field Options.PreserveDefaultIgnorables bool
+field Options.RemoveDefaultIgnorables bool
+field Options.Script string
+field Options.UseNotFoundVS bool
+field Options.WorkLeft *int  (experimental)
+
+== radlib/font/sysfont
+func Dirs() []string
+func Families(fonts []Font) []string
+func Match(fonts []Font, families []string, weight int, italic bool) (Font, bool)
+func Monospace() []string
+func NewIndex(fonts []Font, opts *IndexOptions) *Index
+func Preferred(family, lang string) []string
+func Rendering(family string) fontconfig.Rendering  (experimental)
+func SansSerif() []string
+func Scan(dirs ...string) []Font
+type Font struct
+field Font.Index int
+embedded Font.Info sfnt.Info
+field Font.Path string
+type Index struct
+func (x *Index) Fonts(r rune) []Font
+func (x *Index) Match(r rune, families []string, weight int, italic bool) (Font, bool)
+func (x *Index) MatchText(s string, families []string, weight int, italic bool) (Font, bool)
+type IndexOptions struct
+field IndexOptions.MaxCmapGroups int
+
+== radlib/font/woff
+const DefaultMaxSize = 256 << 20
+var ErrCorrupt = errors.New("woff: corrupt file")
+var ErrFormat = errors.New("woff: not a WOFF or WOFF2 file")
+var ErrTooLarge = errors.New("woff: decoded font too large")
+func Decode(b []byte, maxSize int) ([]byte, error)
+func DecodeOptions(b []byte, opt *Options) ([]byte, *Metadata, error)
+func IsWOFF(b []byte) bool
+type Metadata struct
+field Metadata.Private []byte
+field Metadata.XML []byte
+type Options struct
+field Options.MaxSize int
+field Options.SkipMetadata bool

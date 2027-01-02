@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/avi"
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/mp4"
 	"git.radon.win/radon/radgo/radlib/video"
@@ -33,6 +34,8 @@ type clip struct {
 	// size says how large frame i is, in the order shown.
 	size  func(i int) (w, h int)
 	color media.ColorInfo // what the stream says; zeros are not looked at
+	tv    bool            // interlaced, with the upper field first
+	lower bool            // interlaced, with the lower field first
 }
 
 func fixed(w, h int) func(int) (int, int) {
@@ -49,6 +52,7 @@ var clips = []clip{
 		}
 		return 176, 144
 	}},
+	{name: "h264-tv.mp4", bits: 8, size: fixed(160, 96), tv: true},
 	{name: "h265.mp4", bits: 8, size: fixed(150, 98)},
 	{name: "h265-full.mp4", bits: 8, size: fixed(128, 96), color: media.ColorInfo{FullRange: true}},
 	{name: "h265-10.mp4", bits: 10, size: fixed(144, 96), color: media.ColorInfo{Primaries: 9, Transfer: 16, Matrix: 9}},
@@ -57,8 +61,10 @@ var clips = []clip{
 	{name: "vp9-10.mp4", bits: 10, size: fixed(144, 96)},
 	{name: "av1.mp4", bits: 8, size: fixed(150, 98)},
 	{name: "mpeg2.mkv", bits: 8, size: fixed(160, 96)},
-	{name: "mpeg2-tv.mp4", bits: 8, size: fixed(160, 96)},
+	{name: "mpeg2-tv.mp4", bits: 8, size: fixed(160, 96), tv: true},
 	{name: "mpeg1.mkv", bits: 8, size: fixed(150, 98)},
+	{name: "mpeg4.mp4", bits: 8, size: fixed(150, 98)},
+	{name: "mpeg4.mkv", bits: 8, size: fixed(160, 96), lower: true},
 }
 
 // file is a clip read into memory.
@@ -79,6 +85,8 @@ func load(t testing.TB, c clip) *file {
 	var r media.Demuxer
 	if strings.HasSuffix(c.name, ".mp4") {
 		r, err = mp4.NewReader(bytes.NewReader(data))
+	} else if strings.HasSuffix(c.name, ".avi") {
+		r, err = avi.NewReader(bytes.NewReader(data))
 	} else {
 		r, err = matroska.NewReader(bytes.NewReader(data))
 	}
@@ -291,6 +299,9 @@ func (c *checker) got(v *video.Frame) {
 	}
 	if rw, rh := v.DisplaySize(); rw != width || rh != height {
 		t.Errorf("frame %d: shown at %d x %d", n, rw, rh)
+	}
+	if v.Interlaced != (c.f.tv || c.f.lower) || v.TopFirst != c.f.tv || v.Later {
+		t.Errorf("frame %d: interlaced %v, top first %v, later %v", n, v.Interlaced, v.TopFirst, v.Later)
 	}
 	col := c.f.color
 	if col.Primaries != 0 && v.Color.Primaries != col.Primaries || col.Transfer != 0 && v.Color.Transfer != col.Transfer ||

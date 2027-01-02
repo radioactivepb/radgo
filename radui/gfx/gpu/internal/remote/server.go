@@ -45,6 +45,7 @@ type Server struct {
 	dev      device.Device
 	textures map[uint32]device.Texture
 	memories map[uint32]*memory
+	programs map[uint32]*serverProgram
 	last     device.Ticket
 	freed    bool      // a texture, since the last frame
 	lost     sync.Once // has been said
@@ -73,7 +74,7 @@ func serve(sys System) error {
 	}
 	os.Unsetenv(variable) // a program that a driver starts is no helper
 	leaveAlone()
-	s := &Server{sys: sys, out: out, textures: map[uint32]device.Texture{}, memories: map[uint32]*memory{}, want: make(chan struct{}, 1)}
+	s := &Server{sys: sys, out: out, textures: map[uint32]device.Texture{}, memories: map[uint32]*memory{}, programs: map[uint32]*serverProgram{}, want: make(chan struct{}, 1)}
 	var hello Body
 	hello.Text(version())
 	s.say(sayHello, hello)
@@ -214,6 +215,17 @@ func (s *Server) do(o order) error {
 			delete(s.textures, id)
 			s.freed = true
 		}
+	case opProgram:
+		if err := s.program(r); err != nil {
+			return err
+		}
+	case opFreeProgram:
+		id := r.U32()
+		if p := s.programs[id]; p != nil {
+			p.Free()
+			delete(s.programs, id)
+			s.freed = true
+		}
 	case opFrame:
 		t, err := s.frame(r)
 		var b Body
@@ -222,6 +234,7 @@ func (s *Server) do(o order) error {
 			s.last = t
 			n, _ := s.look(t)
 			b.U64(n)
+			s.times(&b)
 		}
 		s.answer(err, b)
 	case opRead:
@@ -288,7 +301,7 @@ func (s *Server) open(r *Reader) {
 		b.Bool(i.Software)
 		b.Int(i.MaxTexture)
 		b.Bool(i.DualSource)
-		b.U32(i.Missing)
+		b.U32(i.Missing, uint32(i.Programs))
 		b = append(b, i.Card[:]...)
 	}
 	s.say(sayAnswer, b)
@@ -336,9 +349,15 @@ func (s *Server) fill(r *Reader, f *device.Frame) error {
 		t := s.textures[id]
 		missing = missing || t == nil
 		return t
+	}, func(id uint32) device.Program {
+		if p := s.programs[id]; p != nil {
+			return p.Program
+		}
+		missing = true
+		return nil
 	})
 	if err == nil && missing {
-		err = errors.New("remote: a frame with a texture that isn't there")
+		err = errors.New("remote: a frame with a texture or program that isn't there")
 	}
 	return err
 }

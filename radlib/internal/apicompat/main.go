@@ -52,7 +52,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		dir        string
 		oldRef     = fs.String("old", "", "old git `ref` (default: highest vX.Y.Z tag reachable from HEAD)")
 		newRef     = fs.String("new", "", "new git `ref` (default: the working tree)")
-		platsFlag  = fs.String("platforms", "", "comma-separated GOOS/GOARCH `list` (default linux/amd64,linux/386,darwin/arm64,windows/amd64)")
+		platsFlag  = fs.String("platforms", "", "comma-separated GOOS/GOARCH `list` (default linux/amd64,linux/arm64,linux/386,darwin/arm64,windows/amd64)")
 		allowPath  = fs.String("allow", "", "allowlist `file` (default <dir>/api-breaks.txt, optional)")
 		acceptPath = fs.String("accept", "", "`file` of accepted new names (default <dir>/api-new.txt, optional)")
 		onlyBreaks = fs.Bool("only-breaks", false, "do not list compatible additions")

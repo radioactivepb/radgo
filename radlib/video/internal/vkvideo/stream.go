@@ -77,6 +77,7 @@ type picture struct {
 	// the lower. more says that the other field is the next picture.
 	fields uint8
 	more   bool
+	scan   scan
 
 	slot int
 	ref  bool // it can be referred to; else the slot is empty after it
@@ -97,6 +98,9 @@ type picture struct {
 	// setup writes the codec's slot info of the picture itself.
 	setup func(b *chelper.Batch) ptr
 }
+
+// scan is what video.Frame says of interlaced frames.
+type scan struct{ interlaced, topFirst bool }
 
 // reference is a picture that another one may refer to.
 type reference struct {

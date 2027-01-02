@@ -56,6 +56,10 @@ Package map
   radlib/media/opus  source code in appendix A of RFC 6716, with RFC 8251's
                changes (tables, rounding, resampler; see its PROVENANCE.md)
                BSD-3-Clause (section 25)
+  radlib/net/airplay  PipeWire's RAOP module, for what is sent to a speaker
+               MIT (section 29)
+  radlib/net/airplay  airplay-cli (PTP messages, sync packets, timing peers)
+               Apache-2.0 (section 30)
   radlib/media/vorbis  floor1_inverse_dB_table of the Vorbis I specification
                (Xiph.Org), numbers only, no code, no notice required
   radlib/image/svg  resvg test files and subsets of Noto Sans, M PLUS 1p
@@ -987,7 +991,6 @@ IETF Trust's Legal Provisions, section 4.e), with this notice:
     Copyright (c) 2017 IETF Trust and the persons identified as the
     document authors.  All rights reserved.
 
-
 26. Liberation Sans and DejaVu Sans Condensed (radlib/font/outlinetext)
 -----------------------------------------------------------------------
 
@@ -1220,6 +1223,58 @@ https://github.com/macosforge/alac
 
 It is licensed under the Apache License, Version 2.0; the full text is in
 LICENSES/Apache-2.0.txt.
+
+
+29. PipeWire's RAOP module (radlib/net/airplay)
+-----------------------------------------------
+
+radlib/net/airplay comes from RadMusic's AirPlay sender (MIT, same author).
+What that sends to a speaker was worked out with the help of the RAOP module
+of PipeWire (https://pipewire.org), which is under the MIT License:
+
+    Copyright (c) Wim Taymans
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+30. airplay-cli (radlib/net/airplay)
+------------------------------------
+
+Parts of radlib/net/airplay are translated to Go and adapted from
+src/ap2_ptp.c and src/ap2_client.c of Music Assistant's airplay-cli
+(https://github.com/music-assistant/airplay-cli, commit 30e4441):
+
+  ptp.go      the PTP messages that are sent (Announce, Signaling, Sync,
+              Follow_Up), when they are sent, and the answers to requests
+  stream.go   the sync packets, and the anchor of a buffered stream
+  speaker.go  the description of the timing peers
+
+They were changed: rewritten in Go, restructured, and combined with a clock
+that follows speakers, which is not from airplay-cli.
+
+Both source files carry the header:
+
+    Copyright (C) 2024-2026 Music Assistant Contributors
+    SPDX-License-Identifier: Apache-2.0
+
+The full Apache License 2.0 text is in LICENSES/Apache-2.0.txt. Other parts
+of airplay-cli are under the GNU General Public License; none of them is
+used.
 
 
 Part 2: radui

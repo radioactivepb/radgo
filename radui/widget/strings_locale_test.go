@@ -29,6 +29,7 @@ var stringsLocalePatterns = map[string]message.Args{
 	"FindPosition":              {"current": 3, "total": 12, "more": ""},
 	"FindMatches":               {"count": 12, "more": "+"},
 	"FindReplaced":              {"count": 2},
+	"CursorCount":               {"count": 2},
 	"TasksRunning":              {"count": 3},
 	"SaturationBrightnessValue": {"saturation": 0.5, "brightness": 0.25},
 }

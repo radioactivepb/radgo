@@ -181,7 +181,8 @@ type numbers struct {
 	mu     sync.Mutex
 	cost   time.Duration // of a packet
 	held   []*video.Frame
-	depth  int // frames that it keeps back
+	depth  int  // frames that it keeps back
+	tv     bool // frames are interlaced, and don't say how long they are
 	key    bool
 	fail   error // of the next packet
 	resets int
@@ -221,6 +222,9 @@ func (d *numbers) Decode(p media.Packet) ([]*video.Frame, error) {
 	}
 	copy(f.Planes[0], p.Data[:4])
 	f.Time, f.Duration = time.Duration(p.PTS)*time.Millisecond, time.Duration(p.Duration)*time.Millisecond
+	if d.tv {
+		f.Interlaced, f.TopFirst, f.Duration = true, true, 0
+	}
 	d.out++
 	f.OnRelease = func(*video.Frame) {
 		d.mu.Lock()

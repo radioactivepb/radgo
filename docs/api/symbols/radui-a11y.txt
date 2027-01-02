@@ -1,0 +1,217 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radui/a11y
+const Active State
+const Assertive Politeness
+const Busy State
+const Checkable State
+const Checked State
+const Click Action
+const Collapse Action
+const Decrement Action
+const Default State
+const DeleteText RequestKind
+const Disabled State
+const DoAction RequestKind
+const Editable State
+const Expand Action
+const Expandable State
+const Expanded State
+const Focus Action
+const Focusable State
+const Focused State
+const HasPopup State
+const Horizontal State
+const Increment Action
+const InsertText RequestKind
+const Invalid State
+const Mixed State
+const Modal State
+const MultiSelect State
+const Multiline State
+const Offscreen State
+const Polite Politeness
+const Pressed State
+const ReadOnly State
+const RoleAlert Role
+const RoleButton Role
+const RoleCheckBox Role
+const RoleCheckMenuItem Role
+const RoleColumnHeader Role
+const RoleComboBox Role
+const RoleDialog Role
+const RoleGroup Role
+const RoleHeading Role
+const RoleImage Role
+const RoleLabel Role
+const RoleLink Role
+const RoleList Role
+const RoleListItem Role
+const RoleMenu Role
+const RoleMenuBar Role
+const RoleMenuItem Role
+const RoleNone Role
+const RolePassword Role
+const RoleProgressBar Role
+const RoleRadioButton Role
+const RoleScrollView Role
+const RoleSeparator Role
+const RoleSlider Role
+const RoleSpinButton Role
+const RoleSplitPane Role
+const RoleStatusBar Role
+const RoleTab Role
+const RoleTabList Role
+const RoleTabPanel Role
+const RoleTable Role
+const RoleTableCell Role
+const RoleTableRow Role
+const RoleTerminal Role
+const RoleTextArea Role
+const RoleTextField Role
+const RoleToggleButton Role
+const RoleToolBar Role
+const RoleTooltip Role
+const RoleTree Role
+const RoleTreeItem Role
+const RoleWindow Role
+const ScrollBy RequestKind
+const ScrollIntoView RequestKind
+const ScrollTo RequestKind
+const Selectable State
+const Selected State
+const SetSelection RequestKind
+const SetText RequestKind
+const SetValue RequestKind
+const ShowMenu Action
+const TextBlockBulleted TextBlock
+const TextBlockCode TextBlock
+const TextBlockNone TextBlock
+const TextBlockNumbered TextBlock
+const TextBlockQuote TextBlock
+const TextBold TextAttr
+const TextCode TextAttr
+const TextItalic TextAttr
+const TextMisspelled TextAttr
+const TextStrikethrough TextAttr
+const Vertical State
+var ErrUnsupported error = unsupportedError("a11y: no accessibility service")
+func Check(t *Tree) []Problem
+func KindsOf(kinds ...RequestKind) RequestKinds
+func Open(ctx context.Context, opt *Options) (*Adapter, error)
+type Action uint8
+func (a Action) String() string
+type Adapter struct
+func (a *Adapter) Active() bool
+func (a *Adapter) Announce(win uint32, text string, p Politeness)
+func (a *Adapter) Close()
+func (a *Adapter) Done() <-chan struct{}
+func (a *Adapter) Remove(win uint32)
+func (a *Adapter) Update(win uint32, t *Tree)
+type Cell struct
+field Cell.Col int
+field Cell.ColSpan int
+field Cell.Row int
+field Cell.RowSpan int
+type Grid struct
+field Grid.Cols int
+field Grid.Rows int
+type Node struct
+field Node.Actions []Action
+field Node.Bounds gfx.Rect
+field Node.Cell *Cell
+field Node.Children []uint64
+field Node.Description string
+field Node.Grid *Grid
+field Node.ID uint64
+field Node.Level int
+field Node.Name string
+field Node.Pos int
+field Node.Refuses RequestKinds
+field Node.Role Role
+field Node.Scroll *Scroll
+field Node.SetSize int
+field Node.States State
+field Node.Text *Text
+field Node.Value *Value
+type Options struct
+field Options.AppName string
+field Options.Native func(win uint32) uintptr
+field Options.OnActive func(active bool)
+field Options.OnRequest func(Request)
+field Options.Toolkit string
+field Options.Version string
+type Politeness uint8
+type Problem struct
+field Problem.Node uint64
+field Problem.Role Role
+func (p Problem) String() string
+field Problem.Text string
+type Request struct
+field Request.Action Action
+field Request.End int
+field Request.Kind RequestKind
+field Request.Node uint64
+field Request.Number float64
+field Request.Start int
+field Request.Str string
+field Request.Window uint32
+field Request.X float64
+field Request.Y float64
+type RequestKind uint8
+type RequestKinds uint64
+func (s RequestKinds) Has(k RequestKind) bool
+type Role uint8
+type Scroll struct
+field Scroll.ContentH float64
+field Scroll.ContentW float64
+field Scroll.RightToLeft bool
+field Scroll.Step float64
+field Scroll.ViewH float64
+field Scroll.ViewW float64
+field Scroll.X float64
+field Scroll.Y float64
+type State uint64
+type Text struct
+field Text.Caret int
+field Text.Lines []TextLine
+field Text.Runs []TextRun  (experimental)
+field Text.SelEnd int
+field Text.SelStart int
+field Text.Typed TypedKeys  (experimental)
+field Text.Value string
+type TextAttr uint16  (experimental)
+type TextBlock uint8  (experimental)
+type TextLine struct
+field TextLine.Bounds gfx.Rect
+field TextLine.End int
+field TextLine.Start int
+field TextLine.X []float64
+field TextLine.XStart int
+type TextRun struct  (experimental)
+field TextRun.Attrs TextAttr  (experimental)
+field TextRun.Block TextBlock  (experimental)
+field TextRun.End int  (experimental)
+field TextRun.Heading int  (experimental)
+field TextRun.Image uint64  (experimental)
+field TextRun.Link uint64  (experimental)
+field TextRun.Start int  (experimental)
+type Tree struct
+field Tree.Changed []uint64
+field Tree.Focus uint64
+field Tree.Nodes map[uint64]*Node
+field Tree.Prev *Tree
+field Tree.Removed []uint64
+field Tree.Root uint64
+type TypedKeys struct  (experimental)
+func (t *TypedKeys) Enter()  (experimental)
+func (t *TypedKeys) Key()  (experimental)
+func (t *TypedKeys) Tab()  (experimental)
+func (t *TypedKeys) Text(s string)  (experimental)
+type Value struct
+field Value.Max float64
+field Value.Min float64
+field Value.Now float64
+field Value.Step float64
+field Value.Text string

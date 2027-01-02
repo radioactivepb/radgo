@@ -231,10 +231,11 @@
 // and Windows Server 2025.
 //
 // VoiceOver reads a terminal that the focus comes to from the top, all of
-// it. So on macOS the caret's row is announced once it has had time for the
-// names of the window and the terminal. That ends the reading when the user
-// comes back to the window; between two terminals of one window VoiceOver has
-// been heard to read on.
+// it. So on macOS the terminal shows only the caret's row, or the last one
+// above it with text, for 1.5 seconds, counted
+// anew when that row changes, and up to 6 if VoiceOver is slow to ask: VoiceOver says that row after the terminal's
+// name and then stops. Its commands find the other rows once that time is
+// over.
 //
 // # Announcements, invalid and busy states, and checking names
 //

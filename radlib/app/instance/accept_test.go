@@ -17,6 +17,7 @@ type failingListener struct {
 	net.Listener
 	failing atomic.Bool
 	fails   atomic.Int32
+	waits   atomic.Int32 // how often Accept got past failing
 }
 
 func (l *failingListener) Accept() (net.Conn, error) {
@@ -24,6 +25,7 @@ func (l *failingListener) Accept() (net.Conn, error) {
 		l.fails.Add(1)
 		return nil, errors.New("accept4: too many open files")
 	}
+	l.waits.Add(1)
 	return l.Listener.Accept()
 }
 
@@ -69,7 +71,11 @@ func TestAcceptFails(t *testing.T) {
 		t.Errorf("after the shortage: reply %q, %v", reply, err)
 	}
 
-	// Close while Accept fails.
+	// Close while Accept fails. It has to wait for the next caller first, or
+	// it fails before that one comes.
+	for l.waits.Load() < 2 && ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
 	l.failing.Store(true)
 	if _, err := Call(ctx, id, o, Message{}); err != nil { // lets the waiting Accept return
 		t.Error(err)

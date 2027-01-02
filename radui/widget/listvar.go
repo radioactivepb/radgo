@@ -307,12 +307,32 @@ func (l *List) ScrollToEnd() {
 // estH returns the height of a row not measured yet.
 func (l *List) estH() float64 { return l.vh.est(l.EstimatedRowHeight, l.rowH()) }
 
-// contentH returns the height of all the rows.
+// contentH returns the height of all the rows, with the room for a
+// horizontal scroll bar under them.
 func (l *List) contentH() float64 {
 	if v := l.vh; v != nil {
-		return v.top(l.count, l.estH())
+		return v.top(l.count, l.estH()) + l.barRoom()
 	}
-	return float64(l.count) * l.rowH()
+	return float64(l.count)*l.rowH() + l.barRoom()
+}
+
+// contentW returns the width of the rows: the list's own but for a Table's
+// that scrolls sideways.
+func (l *List) contentW() float64 {
+	if t := l.table; t != nil {
+		return max(l.rect.W, t.contentW())
+	}
+	return l.rect.W
+}
+
+// barRoom returns the height kept free under the last row for the scroll
+// bar of a Table that scrolls sideways, so that it covers no row at the
+// end; 0 without one.
+func (l *List) barRoom() float64 {
+	if t := l.table; t != nil && t.ScrollSideways && l.s.content.W > l.s.view.W+0.5 {
+		return barWide + barGap
+	}
+	return 0
 }
 
 // rowTop returns row i's top in content coordinates; i == Count() is
@@ -416,6 +436,9 @@ func (l *List) setOffsetQuiet(y float64) {
 
 // scrolled is the onScroll hook: the user (or a reveal) moved the view.
 func (l *List) scrolled() {
+	if l.table != nil {
+		l.table.sideScrolled()
+	}
 	if l.vh != nil {
 		l.takeAnchor(true)
 	}
@@ -641,7 +664,7 @@ func (l *List) scrollToVar(i int) {
 	}
 	for k := 0; k < 4; k++ {
 		est := l.estH()
-		top, h := v.top(i, est), v.height(i, est)
+		top, h := v.top(i, est), v.height(i, est)+l.barRoom()
 		y := l.s.off.Y
 		above := l.pinnedAbove(i) // kept clear for the pinned header
 		switch {

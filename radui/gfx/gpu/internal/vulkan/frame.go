@@ -25,6 +25,7 @@ type frame struct {
 	staging              buffer // what the card reads
 	cb, fence, semaphore uint64
 
+	timed    []*program // that write how long they take
 	textures []*texture // that the frame uses, each once
 	small    int        // uses in a row that needed little of the memory
 	serial   uint64
@@ -213,6 +214,8 @@ func (f *frame) recycle() {
 	f.old = f.old[:0]
 	clear(f.textures)
 	f.textures = f.textures[:0]
+	clear(f.timed)
+	f.timed = f.timed[:0]
 	// After an error a stream may be in ordinary memory.
 	if f.err != nil || have > large && f.small > often {
 		f.shrink()
@@ -253,6 +256,14 @@ func (f *frame) shrink() {
 			f.blocks[i].Free()
 			f.blocks[i] = nil
 		}
+	}
+}
+
+// untimed is for a frame that wasn't drawn.
+func (f *frame) untimed() {
+	for _, p := range f.timed {
+		p.Timed(0)
+		p.timed = 0
 	}
 }
 
@@ -317,6 +328,9 @@ func (d *Device) collect() error {
 		}
 	}
 	d.dying = left
+	if err := d.readTimes(done); err != nil {
+		return d.fail(err)
+	}
 	if err := d.run(b, 0); err != nil {
 		return d.fail(err)
 	}

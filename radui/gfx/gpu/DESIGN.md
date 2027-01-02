@@ -21,6 +21,7 @@ package documentation (README.md).
 | `internal/stale` | What each of a window's pictures lacks. |
 | `internal/wintest`, `internal/showtest` | Programs that test real windows and a compositor on a machine with a card. |
 | `internal/edgetest` | Drags the corner of a real window on Windows and photographs its edge. |
+| `internal/losetest` | Draws windows and logs who draws them, to try a real driver failure, sleep or a locked screen by hand. |
 
 ## Why a helper process on Linux
 
@@ -58,7 +59,8 @@ a system call.
 There Go can call the system's libraries without cgo, but a driver that
 crashes would still take the app along, and one that hangs would hold the UI
 thread for as long as it likes: after a reset that can be a minute. So the
-app starts its own program again (`internal/helper`), and `internal/remote`
+app starts its own program again (`internal/helper`; in Apple's App Sandbox
+another one, see below), and `internal/remote`
 stands for the card in the app. It is a `device.Device` like the others:
 nothing above it knows of the helper.
 
@@ -201,9 +203,12 @@ Only Macs with Apple silicon have it: Intel Macs keep the CPU renderer.
 - **The app makes the pictures and shows them; the helper only draws.** An
   IOSurface goes to the helper once, as a Mach port in a message
   (`internal/mach`), since a pipe can't carry one. So does the memory of a
-  frame's streams. The app finds the helper by a name that it has registered
-  with the system and that can't be guessed; the kernel says which process a
-  message came from.
+  frame's streams. The two find each other without a name: what a process
+  starts gets a copy of its exception ports, so while the app starts the
+  helper it names a port of its own for the one kind of exception that macOS
+  never raises (`EXC_RPC_ALERT`). `mach_ports_register` would be the plain way,
+  but macOS fills those places anew at the start of each program. The kernel
+  says which process a message came from.
 - **Nobody waits for the card.** Once the driver has taken a frame over
   (`waitUntilScheduled`), the system lets the screen wait for it. The app does
   wait for that, a second at most: a picture that no driver has yet would be
@@ -211,8 +216,15 @@ Only Macs with Apple silicon have it: Intel Macs keep the CPU renderer.
 - **The app, the helper and the card share memory**, so a frame's streams are
   Metal buffers over the memory that the app writes to
   (`newBufferWithBytesNoCopy`). Nothing is copied.
-- **In Apple's App Sandbox** an app may not register a name, so no helper can
-  be started, and the driver runs in the app.
+- **In Apple's App Sandbox** (`internal/remote/program_darwin.go`) an app may
+  not register a name, which is why there is none. Its own program can't be the
+  helper there: it is signed with `com.apple.security.app-sandbox`, and macOS
+  ends a program that asks for a sandbox if it is in one already. With
+  `com.apple.security.inherit` as well a program takes over the sandbox it was
+  started in, but then it can't be started outside of one. So the app ships a
+  second program, `gpuhelper`, which is signed so. Its version has to fit, but
+  it is another program, so only the versions of radgo and Go are compared.
+  If it is missing or doesn't start, the driver runs in the app.
 - **Frames in flight** (`frame_darwin.go`, `ticket_darwin.go`): a shared
   event gets the number of each frame that is drawn. A command buffer keeps
   what it uses, so textures are let go at once.
@@ -235,6 +247,12 @@ the numbers of `internal/yuv`, which the CPU uses too, so both look the same.
   16 bits: `Info.Has` says so, and then 8 bits of each sample are uploaded.
 - **A few frames keep their textures** (films), so that a frame that is drawn
   again isn't uploaded again. At rest one stays.
+- **Interlaced frames** show one of their two pictures. The shader makes up
+  the rows between its rows, each from seven rows of the frame: fine detail
+  from the picture's own rows, the rest also from those of the other picture.
+  `vidframe.Rows` says which rows are kept, and `radlib/video/interlace.go`
+  has the same filter for the CPU, with the reasons for it. The other picture
+  of the frame (`Frame.Split`) uses the same textures (`vidframe.Whole`).
 - **Without a copy** (`paint/share.go`): the system's decoders can leave a
   frame on the card (`decode.Options.KeepOnCard`). `internal/vidframe` has what
   other devices and processes need to open it, and a device that can is a
@@ -253,6 +271,33 @@ On Linux and Windows both sides have to use the same card. `Info.Card` says
 which one that is, and the decoder prefers the one that drew last
 (`vidframe.DrawsWith`). A decoder gives a frame out when its card has written
 it, so there is no fence between the two.
+
+## Programs of apps
+
+Package `gfx/effect` has the card draw with programs that come from an app
+(#709). It reaches the renderer through `internal/shade.Stage` and `Shop`, which
+`paint.Canvas` and `paint.Painter` are (`paint/program.go`). Package shade has
+read such a program and written it anew for the driver, so what gets here has an
+end and stays inside its textures.
+
+- `Device.NewProgram` comes back at once, and `Program.Done` says when the
+  driver has made it. Nothing waits for that: an effect is drawn by the
+  processor until then. `device.Run` draws a program over a whole texture.
+- **Vulkan**: the driver is C code in the helper, which makes one call after the
+  other. So a second helper, the maker, has the card open too and makes programs
+  there. It hands them over as the data of a pipeline cache. If it crashes or
+  doesn't get done, only the program is lost. It ends when it has nothing to do.
+- **Direct3D 11**: `D3DCompile` of `d3dcompiler_47.dll`, a part of Windows, on a
+  goroutine of the helper process. **Metal**: the system's compiler process.
+- **Direct3D 12** has no programs; effects are the processor's work there.
+- Programs are timed on the card, so that an effect gets smaller before it
+  makes the desktop stutter. On Metal only a whole command buffer has a time,
+  so a timed program gets its own.
+- **Blame**: when a card is lost, the programs that it may have been drawing or
+  making are noted. One that this has happened to twice within five minutes
+  isn't given to a card again until the app ends. The Renderer gives a card up
+  after four losses, so a bad effect doesn't cost a window its card.
+- Where the helper is renewed (NVIDIA, see above), effects begin anew.
 
 ## Why the CPU still computes coverage
 
@@ -327,3 +372,12 @@ On a Mac set `MTL_DEBUG_LAYER=1` for the first two, and run
 `RADUI_E2E=1 go test -run Cocoa ./radui/window` too. The last one draws
 moving frames at 4K with the card and with the CPU. A 144 Hz screen leaves
 6.9 ms for one.
+
+The tests only pretend that a card is lost. To try the real thing, run
+
+    go run ./radui/gfx/gpu/internal/losetest -out lose.txt
+
+and meanwhile restart the driver (Win+Ctrl+Shift+B on Windows), turn the card
+off and on in the Device Manager, lock the screen or let the computer sleep.
+The windows have to stay, drawn by the CPU within about a second, and by the
+card again after some seconds. The log says when that was, and why.

@@ -25,6 +25,10 @@
 // enough, the Player leaves out what is left up to the next key frame, and the
 // sound goes on without a break.
 //
+// Frames of interlaced video, as of television and DVDs, have two pictures. Frame
+// gives one after the other, so 25 frames a second are shown as 50 pictures; see
+// Options.HalfRate.
+//
 // A few pictures are decoded ahead, and about two seconds of the file are read
 // ahead, so memory doesn't grow with the length of a file.
 //
@@ -50,9 +54,9 @@
 // is what video/decode takes on this computer. A file with a track that can't
 // be played plays without it, and Stats says why.
 //
-// Subtitles that are text, in the file or in one beside it (AddSubtitles), are
-// what Cues gives. Those that are pictures, from Blu-ray discs (PGS) and DVDs
-// (VobSub), are what Pictures gives. A View draws both.
+// Subtitles that are text are what Cues gives. Those that are pictures, from
+// Blu-ray discs (PGS) and DVDs (VobSub), are what Pictures gives. A View draws
+// both. They can be in the file or in one beside it, which AddLoaded adds.
 //
 // A file or stream on a web server is opened by package media/player/remote.
 // What is read from anywhere else goes to Open, or to New as a demuxer.

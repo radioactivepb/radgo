@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	maxWaiting = 4                      // decoded frames that wait for their time
+	maxWaiting = 4                      // decoded frames that wait for their time; twice as many halves of interlaced ones
 	tooLate    = 500 * time.Millisecond // behind the clock, after which to leave out what is left up to a key frame
 	nobody     = 100 * time.Millisecond // after its time a frame is dropped even if none was asked for
 	maxBad     = 200                    // packets in a row that can't be decoded
@@ -47,6 +47,7 @@ type screen struct {
 	reopen  func() (frameDecoder, error)
 	changed func()
 	restart func() // seeks to where the clock is, after the decoder was lost
+	half    bool   // only one picture of each interlaced frame is shown
 
 	work sync.Mutex // held while dec is used; taken before mu
 	dec  frameDecoder
@@ -67,6 +68,8 @@ type screen struct {
 	shown   int64
 	dropped int64
 	skipped int64
+	split   bool          // the last frame was made two
+	before  time.Duration // its time
 
 	wake chan struct{}
 	stop chan struct{}
@@ -201,7 +204,11 @@ func (s *screen) room() time.Duration {
 	if s.eof && len(s.queue) == 0 {
 		return -1
 	}
-	if !s.eof && len(s.queue) < maxWaiting {
+	most := maxWaiting
+	if s.split {
+		most *= 2
+	}
+	if !s.eof && len(s.queue) < most {
 		return 0
 	}
 	if len(s.queue) < 2 || !runs {
@@ -212,7 +219,7 @@ func (s *screen) room() time.Duration {
 		s.queue = s.queue[:copy(s.queue, s.queue[1:])]
 		s.dropped++
 	}
-	if !s.eof && len(s.queue) < maxWaiting {
+	if !s.eof && len(s.queue) < most {
 		return 0
 	}
 	if len(s.queue) < 2 {
@@ -315,11 +322,7 @@ func (s *screen) add(frames []*video.Frame) {
 	s.mu.Lock()
 	first := !s.ready
 	s.bad, s.lost = 0, 0
-	for _, f := range frames {
-		// The container's word counts more than the codec's.
-		if t := &s.track; t.DisplayWidth > 0 && t.DisplayHeight > 0 {
-			f.RenderWidth, f.RenderHeight = t.DisplayWidth, t.DisplayHeight
-		}
+	for _, f := range s.halves(frames) {
 		end := f.Time + s.length(f)
 		s.end = max(s.end, end)
 		if end <= s.target && !s.ready {
@@ -341,6 +344,34 @@ func (s *screen) add(frames []*video.Frame) {
 	if first {
 		s.changed()
 	}
+}
+
+// halves makes two of each interlaced frame. mu is held.
+func (s *screen) halves(frames []*video.Frame) []*video.Frame {
+	out := make([]*video.Frame, 0, 2*len(frames))
+	for _, f := range frames {
+		// The container's word counts more than the codec's.
+		if t := &s.track; t.DisplayWidth > 0 && t.DisplayHeight > 0 {
+			f.RenderWidth, f.RenderHeight = t.DisplayWidth, t.DisplayHeight
+		}
+		out = append(out, f)
+		since := f.Time - s.before
+		s.before, s.split = f.Time, f.Interlaced && !s.half
+		if !s.split {
+			continue
+		}
+		if f.Duration <= 0 {
+			// The rate that a file gives can be that of the halves, so what
+			// has passed since the last frame counts more.
+			if f.Duration = s.length(f); since >= 30*time.Millisecond && since <= 45*time.Millisecond {
+				f.Duration = since
+			}
+		}
+		if g := f.Split(); g != nil {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // catchUp goes on at a later key frame if decoding is too far behind. t is the

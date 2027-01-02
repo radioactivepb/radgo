@@ -10,6 +10,10 @@
 // To test an app's widgets without a display, use package
 // widget/widgettest.
 //
+// Before writing file dialogs, a "Save changes?" question, a search or a
+// settings file by hand, see docs/desktop-tasks.md in radgo: it lists, by
+// task, what a desktop app gets ready-made, here and in radlib.
+//
 // # Quick start
 //
 // A Root binds a widget tree to a window. Feed it the window's events and
@@ -58,7 +62,9 @@
 // in the window title, "Save changes?" before the document is replaced
 // or the window closes (Root.OnClose = doc.MayClose), Open and Save As
 // through the desktop's file dialogs, recent-files lists, and files
-// opened from a second launch.
+// opened from a second launch. Tied to a CodeEditor, TextArea or
+// RichEditor (DocumentController.SetEditor), it follows their edits, and
+// undo back to the saved text.
 //
 // A CommandPalette (Root.ShowCommandPalette) is a searchable list of
 // commands for "run any command"; MenuBar.Commands builds its commands
@@ -338,6 +344,25 @@
 // (Table.ColumnMenu). Status: tested in this package
 // only, not yet in a real app or on a real desktop.
 //
+// Columns wider than the table are cut off, unless Table.ScrollSideways
+// lets it scroll sideways. A plain Table shows rows by their number and
+// leaves their order to the app; a TableOf holds the items, sorts them at a
+// click on a header, filters them, and keeps the selection on them. Status
+// of both: tested offscreen only.
+//
+// # Code editing
+//
+// CodeEditor can have several cursors, and typing, deleting and pasting work
+// at all of them: Primary+D adds the next match of the selection,
+// Primary+Shift+L all of them, Alt+click places one and Shift+Alt+drag
+// selects a column (see ExampleCodeEditor_SelectAllMatches).
+//
+// CodeEditor, TextArea and RichEditor know whether their text is saved:
+// MarkSaved marks it, Modified tells, also after undo and redo, and
+// WatchModified reports each change of the answer (see
+// ExampleCodeEditor_MarkSaved). DocumentController.SetEditor does the saving
+// questions and the window title from this. Status of both: Experimental.
+//
 // # Rich text editing
 //
 // RichEditor edits styled text for a mail or chat composer: bold, italic,
@@ -415,9 +440,13 @@
 // function on its own goroutine with a context that closing the window
 // cancels, delivers its progress reports and its end on the UI
 // goroutine, and a TaskView shows one or more such tasks with a progress
-// bar and a Cancel button. For pictures, AsyncImage loads in the
+// bar and a Cancel button. Where a new request replaces the one before (a
+// search as the user types), a LatestTask cancels the old one and drops its
+// results. For pictures, AsyncImage loads in the
 // background with Root.Go, from an ImageCache (whose methods are also
-// safe from any goroutine) that downsamples and keeps them.
+// safe from any goroutine) that downsamples and keeps them; it loads the
+// newest first, and ImageCacheOptions has it try again after failures
+// that may pass and keep downloads on disk.
 //
 // # Data binding
 //

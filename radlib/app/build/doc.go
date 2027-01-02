@@ -107,15 +107,71 @@
 //
 // An app of more than one program, such as a window program with a
 // command-line tool, names the others in AppSpec.Programs, and they ship
-// in every package beside the main one. AppSpec.Files puts documents
+// in every package beside the main one, or only in those for one operating
+// system (Program.OS). AppSpec.Files puts documents
 // (README, LICENSE) into every package, and AppSpec.Artifacts releases
 // the output of your own steps with it.
 //
 // ExeOptions.SignWindows signs the Windows programs as they are built,
 // and the setup program with them. MacAppOptions.Sign signs the .app
 // before it is zipped; [CodeSign] does that with Apple's codesign and
-// notarytool on a Mac. [Builder.Sign] writes minisign signatures of the
+// notarytool on a Mac; for an app in Apple's App Sandbox it signs the programs
+// that the app starts so that they run there too (CodeSignOptions.Inherit).
+// [Builder.Sign] writes minisign signatures of the
 // released files.
+//
+// # Modules below the project
+//
+// A program of a Go module of its own below the project, such as a
+// helper in helper/ with its own go.mod, is built with ExeOptions.Dir:
+// the go command runs in that folder and the package counts from it.
+// TestOptions, VetOptions, GenerateOptions and, for [Builder.App],
+// Program have a Dir too. The Exe step then packages like any other.
+//
+//	helper := b.Exe("helper", ".", &build.ExeOptions{Dir: "helper"})
+//
+// # Running the program
+//
+// [Builder.Foreground] adds a step that runs an Exe step's program with
+// the terminal, its output shown as it comes, and [Run.Foreground] does
+// the same for any command in a step of your own:
+//
+//	b.Foreground("run", app, nil)
+//	b.Foreground("demo", app, &build.ForegroundOptions{Args: []string{"--demo"}})
+//
+// Ctrl+C reaches the program, which has [DefaultForegroundGrace] to end,
+// and the program's exit code becomes that of build.go (which go run
+// prints, while itself ending with 1).
+//
+// # AppImages of a ready folder
+//
+// [Builder.AppImage] packs programs that need no shared libraries. A
+// program that does, such as one on Qt, can have another tool collect
+// them in an AppDir; [Builder.AppImageFromDir] then makes the image of
+// that folder, with the pinned runtime, update information and .zsync.
+//
+// # Flatpaks
+//
+// [Builder.Flatpak] writes a manifest that copies programs built on this
+// machine, which suits pure Go, and can start from a base app
+// (FlatpakOptions.Base). A program that has to be built inside the SDK,
+// such as a C++ helper against Qt, wants a manifest of your own:
+// [Builder.FlatpakManifest] makes it a step that [Builder.FlatpakBundle]
+// takes.
+//
+//	m := b.FlatpakManifest("manifest", "flatpak/org.example.Player.json", &app, nil)
+//	b.FlatpakBundle("flatpak", m, nil)
+//
+// # Installing
+//
+// [Builder.Install] adds the step that "make install" would be: the
+// programs, desktop entry, metainfo, icons and further files under a
+// prefix, with a DestDir for distribution packages. It is not one of
+// [Builder.App]'s steps; add it like this:
+//
+//	dest := b.String("destdir", "", "put in front of prefix")
+//	prefix := b.String("prefix", build.DefaultInstallPrefix, "where to install")
+//	b.Install("install", st.Build, &app, &build.InstallOptions{Prefix: prefix, DestDir: dest})
 //
 // # Windows resources
 //
@@ -218,7 +274,7 @@
 // Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages"), except what is marked Experimental:
 // ExeOptions.SignWindows and publishing to GitHub, which nobody has run
-// for real.
+// for real, and Program.OS and CodeSignOptions.Inherit, which are new in 1.4.
 //
 // Run by hand, December 2026: the AppImage and the Flatpak of radui's
 // Notes app (the .flatpak made with and without flatpak-builder) on

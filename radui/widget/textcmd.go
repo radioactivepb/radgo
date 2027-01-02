@@ -99,25 +99,39 @@ func (a *TextArea) OutdentLines() { indentLines(a, true) }
 // nothing on a read-only area.
 func (a *TextArea) InsertLink(label, url string) { insertLink(a, label, url) }
 
-// WrapSelection is TextArea.WrapSelection for a code editor.
+// WrapSelection is TextArea.WrapSelection for a code editor, at every cursor.
 func (c *CodeEditor) WrapSelection(before, after, placeholder string) {
-	wrapSelection(c, before, after, placeholder)
+	c.command(func(t textCmdTarget) { wrapSelection(t, before, after, placeholder) })
 }
 
-// ToggleLinePrefix is TextArea.ToggleLinePrefix for a code editor.
-func (c *CodeEditor) ToggleLinePrefix(prefix string) { toggleLinePrefix(c, prefix) }
+// ToggleLinePrefix is TextArea.ToggleLinePrefix for a code editor, for the
+// lines of each cursor by themselves.
+func (c *CodeEditor) ToggleLinePrefix(prefix string) {
+	c.command(func(t textCmdTarget) { toggleLinePrefix(t, prefix) })
+}
 
 // IndentLines adds one indent level (a tab with UseTabs, else TabWidth
 // spaces) to every non-blank line the selection touches, as
 // TextArea.IndentLines does.
-func (c *CodeEditor) IndentLines() { indentLines(c, false) }
+func (c *CodeEditor) IndentLines() { c.indentLines(false) }
 
 // OutdentLines takes one indent level off every line the selection
 // touches, as TextArea.OutdentLines does.
-func (c *CodeEditor) OutdentLines() { indentLines(c, true) }
+func (c *CodeEditor) OutdentLines() { c.indentLines(true) }
 
-// InsertLink is TextArea.InsertLink for a code editor.
-func (c *CodeEditor) InsertLink(label, url string) { insertLink(c, label, url) }
+func (c *CodeEditor) indentLines(out bool) {
+	if len(c.more) == 0 {
+		indentLines(c, out)
+		return
+	}
+	c.indentAtCursors(out)
+	c.sync(true)
+}
+
+// InsertLink is TextArea.InsertLink for a code editor, at every cursor.
+func (c *CodeEditor) InsertLink(label, url string) {
+	c.command(func(t textCmdTarget) { insertLink(t, label, url) })
+}
 
 func wrapSelection(t textCmdTarget, before, after, placeholder string) {
 	if t.ReadOnly() || before == "" && after == "" {

@@ -112,6 +112,7 @@ const (
 
 	formatUnknown = 0
 	formatR32UInt = 42
+	formatRGBA16F = 10
 	formatRG16    = 35
 	formatRG8     = 49
 	formatR16     = 56

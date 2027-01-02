@@ -1,0 +1,149 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radui/text
+const AlignCenter Align
+const AlignEnd Align
+const AlignLeft Align
+const AlignRight Align
+const AlignStart Align
+const Baseline Position
+const HintingNone Hinting
+const HintingSlight Hinting
+const LCDFilterDefault LCDFilter
+const LCDFilterLight LCDFilter
+const ObjectReplacement = "\uFFFC"
+const SubpixelBGR Subpixel
+const SubpixelNone Subpixel
+const SubpixelRGB Subpixel
+const Subscript Position
+const Superscript Position
+func GlyphPath(g Glyph, size, x, y float64) *gfx.Path
+func LayoutRich(spans []Span, o Options) *RichLayout
+func NewFace(size float64, fonts ...*Font) *Face
+func NewRenderer() *Renderer
+func Open(path string, i int) (*Font, error)
+func Parse(b []byte) (*Font, error)
+func ParseCollection(b []byte, i int) (*Font, error)
+func ScanFonts() *Catalog
+func SystemFonts(weight int) ([]*Font, error)
+type Align uint8
+type Catalog struct
+func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error)
+func (c *Catalog) Monospace(weight int) ([]*Font, error)
+func (c *Catalog) UI(weight int) ([]*Font, error)
+func (c *Catalog) UIItalic(weight int) ([]*Font, error)
+type ColorRange struct
+field ColorRange.Color gfx.Color
+field ColorRange.End int
+field ColorRange.Start int
+type Face struct
+func (f *Face) Advance(s string) float64
+field Face.Fonts []*Font
+func (f *Face) Layout(s string, o Options) *Layout
+func (f *Face) Metrics() Metrics
+func (f *Face) Shape(s string, rtl bool) Run
+field Face.Size float64
+field Face.TabWidth float64
+type Font struct
+func (f *Font) ColorGlyphBounds(id sfnt.GlyphID, size float64) (gfx.Rect, bool)
+func (f *Font) DrawColorGlyph(c gfx.Canvas, id sfnt.GlyphID, size, x, y float64, fg gfx.Color) bool
+func (f *Font) Family() string
+func (f *Font) Has(r rune) bool
+func (f *Font) Instance(axes map[string]float64) *Font
+func (f *Font) IsColor() bool
+func (f *Font) IsColorGlyph(id sfnt.GlyphID) bool
+func (f *Font) Sfnt() *sfnt.Font
+func (f *Font) SyntheticSlant() float64
+type Glyph struct
+field Glyph.Advance float64
+field Glyph.Cluster int
+field Glyph.Font *Font
+field Glyph.ID sfnt.GlyphID
+field Glyph.X float64
+field Glyph.Y float64
+type GlyphDrawer interface
+method GlyphDrawer.DrawGlyphs(run Run, src string, x, y float64, paint gfx.Paint) bool
+type Hinting uint8
+type Inline struct
+field Inline.Descent float64
+field Inline.Height float64
+field Inline.Width float64
+type LCDFilter uint8
+type Layout struct
+func (l *Layout) Caret(i int) (x, top, bottom float64)
+func (l *Layout) ClusterAt(x, y float64) (start, end int, ok bool)
+field Layout.Height float64
+func (l *Layout) Index(x, y float64) int
+func (l *Layout) LineCarets(k int) []float64
+func (l *Layout) LineEnd(k int) int
+field Layout.Lines []Line
+field Layout.Text string
+field Layout.Width float64
+type Line struct
+field Line.Ascent float64
+field Line.Descent float64
+field Line.End int
+field Line.LineGap float64
+field Line.RTL bool
+field Line.Runs []Run
+field Line.Start int
+field Line.Width float64
+field Line.X float64
+field Line.Y float64
+type Metrics struct
+field Metrics.Ascent float64
+field Metrics.CapHeight float64
+field Metrics.Descent float64
+field Metrics.LineGap float64
+func (m Metrics) LineHeight() float64
+field Metrics.XHeight float64
+type Options struct
+field Options.Align Align
+field Options.Dir bidi.Direction
+field Options.LineSpacing float64
+field Options.MaxWidth float64
+field Options.Truncate bool
+type Position uint8
+type Renderer struct
+field Renderer.Budget int
+func (r *Renderer) CacheSize() (glyphs, bytes int)
+func (r *Renderer) DrawLayout(c gfx.Canvas, l *Layout, x, y float64, paint gfx.Paint)
+func (r *Renderer) DrawRich(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx.Paint)
+func (r *Renderer) DrawRichColors(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx.Paint, ranges []ColorRange)
+func (r *Renderer) DrawRun(c gfx.Canvas, run Run, x, y float64, paint gfx.Paint)
+func (r *Renderer) DrawString(c gfx.Canvas, f *Face, s string, x, y float64, paint gfx.Paint)
+field Renderer.Hinting Hinting
+field Renderer.LCDFilter LCDFilter
+field Renderer.NoGamma bool
+field Renderer.NoStemDarkening bool
+field Renderer.Subpixel Subpixel
+type RichLayout struct
+func (l *RichLayout) InlineRect(k int) (r gfx.Rect, ok bool)
+embedded RichLayout.Layout *Layout
+func (l *RichLayout) SpanAt(x, y float64) int
+func (l *RichLayout) SpanOf(i int) int
+func (l *RichLayout) SpanStart(k int) int
+field RichLayout.Spans []Span
+type Run struct
+field Run.Advance float64
+field Run.End int
+field Run.Glyphs []Glyph
+field Run.RTL bool
+field Run.Size float64
+field Run.Span int
+field Run.Start int
+field Run.X float64
+type Span struct
+field Span.Style Style
+field Span.Text string
+type Style struct
+field Style.Background gfx.Color
+field Style.Color gfx.Color
+field Style.Data any
+field Style.Face *Face
+field Style.Inline *Inline
+field Style.Position Position
+field Style.Strikethrough bool
+field Style.Underline bool
+type Subpixel uint8

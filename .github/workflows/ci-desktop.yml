@@ -52,8 +52,9 @@
 # them macOS, shared by every branch. So a newer push cancels the branch's
 # older run (`concurrency` below), and a push to a work branch leaves out
 # linux-arm64 and linux-386 (Josh, Dec 21); Forgejo still runs 386 -short
-# there. main, release branches (vN.N), ci/* branches, pull requests, the nightly run and a
-# dispatch run every job.
+# there. main, release branches (vN.N), ci/* branches, pull requests, the
+# nightly run and a dispatch run every job, and the `nocgo` jobs besides
+# (without the Mac one on a ci/* push).
 #
 # Results: scripts/ci-status.sh <commit> collates this run with Forgejo's.
 # Each job writes its failed tests to the run summary and to the job log
@@ -73,6 +74,7 @@ on:
       - LICENSE
       - "LICENSES/**"
       - NOTICE
+      - ".agent/**"
       - "archive/**"
       - "release/**.md"
       - "team/**.md"
@@ -103,6 +105,7 @@ on:
       - LICENSE
       - "LICENSES/**"
       - NOTICE
+      - ".agent/**"
       - "archive/**"
       - "release/**.md"
       - "team/**.md"
@@ -157,6 +160,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
+      nocgo: ${{ steps.m.outputs.nocgo }}
       pkgs: ${{ steps.m.outputs.pkgs }}
       run: ${{ steps.m.outputs.run }}
     steps:
@@ -195,7 +199,7 @@ jobs:
             {"name":"linux-amd64","os":"ubuntu-24.04","goarch":"amd64","race":true,"short":false,"mac":false,"shards":2,"first":3},
             {"name":"linux-arm64","os":"ubuntu-24.04-arm","goarch":"arm64","race":true,"short":false,"mac":false,"shards":2,"first":0},
             {"name":"linux-386","os":"ubuntu-24.04","goarch":"386","race":false,"short":true,"mac":false,"shards":1,"first":0},
-            {"name":"mac-arm64","os":"macos-15","goarch":"arm64","race":true,"short":false,"mac":true,"shards":2,"first":15},
+            {"name":"mac-arm64","os":"macos-15","goarch":"arm64","race":true,"short":false,"mac":true,"shards":2,"first":12},
             {"name":"win-amd64","os":"windows-2025","goarch":"amd64","race":true,"short":false,"mac":false,"shards":3,"first":8},
             {"name":"win-386","os":"windows-2025","goarch":"386","race":false,"short":true,"mac":false,"shards":1,"first":0},
             {"name":"win-arm64","os":"windows-11-arm","goarch":"arm64","race":false,"short":false,"mac":false,"shards":1,"first":0}
@@ -213,6 +217,16 @@ jobs:
           # One job per shard.
           all=$(jq -c '[.[] | . as $j | range(1; .shards + 1) | $j + {shard: .}]' <<<"$all")
           echo "matrix=$(jq -c '{include: .}' <<<"$all")" >> "$GITHUB_OUTPUT"
+          nocgo='[
+            {"name":"linux-amd64","os":"ubuntu-24.04"},
+            {"name":"linux-arm64","os":"ubuntu-24.04-arm"},
+            {"name":"mac-arm64","os":"macos-15"},
+            {"name":"win-amd64","os":"windows-2025"}
+          ]'
+          if [ "$GITHUB_EVENT_NAME" = push ] && { [[ "$GITHUB_REF" == refs/heads/ci/* ]] || [ "$MAC_ON_PUSH" != true ]; }; then
+            nocgo=$(jq -c 'map(select(.name != "mac-arm64"))' <<<"$nocgo")
+          fi
+          echo "nocgo=$(jq -c '{include: .}' <<<"$nocgo")" >> "$GITHUB_OUTPUT"
           pkgs=
           if [ "$RADLIB" = true ]; then pkgs="./radlib/... ./internal/..."; fi
           if [ "$RADUI" = true ]; then pkgs="${pkgs:+$pkgs }./radui/..."; fi
@@ -338,6 +352,43 @@ jobs:
         if: failure()
         run: tail -n 100 "$RUNNER_TEMP/sway.log"
 
+  # The tests without cgo, as programs are built. The `test` jobs run with
+  # cgo where they use -race, and sys/ffi takes another path there. Linux
+  # 386 and Windows 386 and arm64 run without cgo there already. Release
+  # lines, ci/* branches, pull requests, the nightly run and dispatches
+  # only; a push to a ci/* branch leaves out the Mac (five for every run).
+  nocgo:
+    name: ${{ matrix.name }}-nocgo
+    needs: plan
+    if: needs.plan.outputs.run == 'true' && (github.event_name != 'push' || github.ref_name == 'main' || startsWith(github.ref_name, 'ci/') || (startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-')))
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.nocgo) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      PKGS: ${{ needs.plan.outputs.pkgs }}
+      CGO_ENABLED: "0"
+    steps:
+      - name: keep LF line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Go version from go.mod's toolchain line
+        id: gover
+        run: echo "go=$(awk '$1=="toolchain"{sub(/^go/,"",$2); print $2}' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: ${{ steps.gover.outputs.go }}
+          cache-dependency-path: go.mod
+      - name: go test -short (CGO_ENABLED=0)
+        run: |
+          rc=0
+          go test -json -short -timeout 20m $PKGS > "$RUNNER_TEMP/test.json" || rc=$?
+          scripts/gotest-summary.sh "$RUNNER_TEMP/test.json" "${{ matrix.name }}-nocgo" | tee -a "$GITHUB_STEP_SUMMARY"
+          { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
+          exit $rc
+
   test:
     name: ${{ matrix.name }}${{ matrix.shards > 1 && format(' ({0} of {1})', matrix.shard, matrix.shards) || '' }}
     needs: plan
@@ -420,6 +471,23 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
         run: go build $PKGS
+      - name: let tests capture a program's sound
+        # macOS asks the user for that, and nobody is there to answer. The
+        # image has the answer for the microphone; this one is made from it
+        # (radgo #723). Only on GitHub's machines, which are thrown away:
+        # never change what a person's own Mac allows.
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted'
+        run: |
+          for lib in "$HOME/Library" /Library; do
+            sudo sqlite3 "$lib/Application Support/com.apple.TCC/TCC.db" \
+              "create temp table t as select * from access where service='kTCCServiceMicrophone';
+              update t set service='kTCCServiceAudioCapture'; insert or replace into access select * from t;
+              select client, auth_value from access where service='kTCCServiceAudioCapture';"
+          done
+          # Both keep what they have read; macOS starts them again.
+          sudo killall tccd coreaudiod || true
+          sleep 3
+          echo "RADLIB_CAPTURE_LIVE=1" >>"$GITHUB_ENV"
       - name: go test
         id: test
         env:
@@ -451,9 +519,19 @@ jobs:
             fi
           fi
           # This shard's part of the packages ($PKGS names the trees).
-          # Windows has its own times.
-          if [ "$RUNNER_OS" = Windows ]; then export CI_WEIGHTS=scripts/ci-weights-windows.txt; fi
-          list=$(go list $PKGS | scripts/ci-shard.sh ${{ matrix.shard }} ${{ matrix.shards }} ${{ matrix.first }})
+          # macOS and Windows have their own times.
+          case "$RUNNER_OS" in
+          Windows) export CI_WEIGHTS=scripts/ci-weights-windows.txt ;;
+          macOS) export CI_WEIGHTS=scripts/ci-weights-mac.txt ;;
+          esac
+          all=$(go list $PKGS)
+          # On Linux amd64 and arm64 the linux-gpu jobs run gfx/gpu's tests,
+          # the same way (-race, RADUI_GPU_TEST=need), on the same machines.
+          # Not a second time here.
+          if [ "$RUNNER_OS" = Linux ] && [ "${{ matrix.goarch }}" != 386 ]; then
+            all=$(grep -v '/radui/gfx/gpu\(/\|$\)' <<<"$all")
+          fi
+          list=$(scripts/ci-shard.sh ${{ matrix.shard }} ${{ matrix.shards }} ${{ matrix.first }} <<<"$all")
           echo "go test ${args[*]} (CGO_ENABLED=$CGO_ENABLED) $(wc -w <<<"$list") packages of $PKGS:"
           echo "$list"
           go test "${args[@]}" $list > "$RUNNER_TEMP/test.json"

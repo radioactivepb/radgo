@@ -43,6 +43,10 @@ const settleWait = 300 * time.Millisecond
 // model query.
 const queryWait = 200 * time.Millisecond
 
+// answerWait is the longest wait for the terminal's answer to a question for
+// its size while it is resized (Options.LiveResize).
+const answerWait = 200 * time.Millisecond
+
 // pasteWait is how long a paste carried over from the last ReadLine may
 // wait for more input before it is taken as ended.
 const pasteWait = time.Second
@@ -81,6 +85,17 @@ type Options struct {
 	// DefaultMaxLine. Typing or pasting past it is refused with a bell; in
 	// plain mode a longer line is an ErrTooLarge.
 	MaxLine int
+	// LiveResize draws the prompt at every new size while the terminal's
+	// window is dragged, and lets keys work then, where the editor else
+	// waits until the size has not changed for 0.3 seconds. The cursor is
+	// hidden in the meantime. It needs a terminal that answers a question
+	// for its size ("CSI 18 t"), as most do; on others the editor waits as
+	// without it, and also in Apple's Terminal, which would keep copies of
+	// the prompt in its scrollback. Where the window grows very fast a copy
+	// of the prompt's first rows may stay behind above it, in rare cases.
+	//
+	// Experimental: new in 1.4.
+	LiveResize bool
 	// Plain reads plain lines and never edits.
 	Plain bool
 }

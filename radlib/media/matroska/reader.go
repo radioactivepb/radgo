@@ -14,6 +14,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/internal/pktdur"
 	"git.radon.win/radon/radgo/radlib/media/internal/seekat"
+	"git.radon.win/radon/radgo/radlib/media/internal/vfw"
 )
 
 // Default limits on what a Reader loads into memory, used when the
@@ -475,6 +476,17 @@ func (rd *Reader) parseTracks(p []byte) error {
 			t.CodecPrivate = nil
 			ti.err = &TrackError{Track: t.ID, Err: ti.err}
 		}
+		if codecID == "V_MS/VFW/FOURCC" && len(t.CodecPrivate) >= 40 {
+			// A BITMAPINFOHEADER, which has the name of the codec, and what the
+			// codec has of its own. Packets of other codecs than this one may
+			// need changes.
+			if vfw.Codec(string(t.CodecPrivate[16:20])) == media.CodecMPEG4 {
+				t.Codec = media.CodecMPEG4
+				if t.CodecPrivate = t.CodecPrivate[40:]; len(t.CodecPrivate) == 0 {
+					t.CodecPrivate = nil
+				}
+			}
+		}
 		if t.Codec == media.CodecPCM {
 			t.PCM.Float = codecID == "A_PCM/FLOAT/IEEE"
 			t.PCM.BigEndian = codecID == "A_PCM/INT/BIG"
@@ -702,10 +714,14 @@ func codecName(id string) string {
 		return media.CodecPGS
 	case id == "S_VOBSUB":
 		return media.CodecVobSub
+	case id == "S_DVBSUB":
+		return media.CodecDVBSub
 	case id == "V_MPEG1":
 		return media.CodecMPEG1
 	case id == "V_MPEG2":
 		return media.CodecMPEG2
+	case id == "V_MPEG4/ISO/SP", id == "V_MPEG4/ISO/ASP", id == "V_MPEG4/ISO/AP":
+		return media.CodecMPEG4
 	case id == "S_TEXT/UTF8":
 		return media.CodecText
 	case id == "S_TEXT/WEBVTT", id == "D_WEBVTT/SUBTITLES", id == "D_WEBVTT/CAPTIONS", id == "D_WEBVTT/DESCRIPTIONS":
@@ -763,10 +779,14 @@ func codecID(t media.Track) string {
 		return "S_HDMV/PGS"
 	case media.CodecVobSub:
 		return "S_VOBSUB"
+	case media.CodecDVBSub:
+		return "S_DVBSUB"
 	case media.CodecMPEG1:
 		return "V_MPEG1"
 	case media.CodecMPEG2:
 		return "V_MPEG2"
+	case media.CodecMPEG4:
+		return "V_MPEG4/ISO/ASP"
 	case media.CodecText:
 		return "S_TEXT/UTF8"
 	case media.CodecWebVTT:

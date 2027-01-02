@@ -1,0 +1,203 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/unicode/bidi
+const AL Class
+const AN Class
+const Auto Direction
+const B Class
+const BN Class
+const CS Class
+const EN Class
+const ES Class
+const ET Class
+const FSI Class
+const L Class
+const LRE Class
+const LRI Class
+const LRO Class
+const LeftToRight Direction
+const NSM Class
+const ON Class
+const PDF Class
+const PDI Class
+const R Class
+const RLE Class
+const RLI Class
+const RLO Class
+const RightToLeft Direction
+const S Class
+const UnicodeVersion = "18.0.0"
+const WS Class
+func LookupClass(r rune) Class
+func Mirror(r rune) (rune, bool)
+func Resolve[T Text](s T, dir Direction) *Result
+type Class uint8
+func (c Class) String() string
+type Direction int
+type Paragraph struct
+field Paragraph.End int
+field Paragraph.Level uint8
+field Paragraph.Start int
+type Result struct
+func (r *Result) IsMixed() bool
+func (r *Result) Len() int
+func (r *Result) Level(i int) uint8
+func (r *Result) LineLevels(first, end int) (levels []uint8, order []int)
+func (r *Result) Offset(i int) int
+func (r *Result) Paragraphs() []Paragraph
+func (r *Result) VisualRuns(start, end int) []Run
+type Run struct
+field Run.End int
+field Run.Level uint8
+func (r Run) RTL() bool
+field Run.Start int
+type Text = utf8g.Text
+
+== radlib/unicode/emoji
+const CLDRVersion = "48.2"
+const Dark Tone
+const DefaultMaxAnnotationBytes = 8 << 20
+const DefaultMaxAnnotationEntries = 16384
+const Light Tone
+const MaxQueryBytes = 256
+const MaxQueryWords = 8
+const Medium Tone
+const MediumDark Tone
+const MediumLight Tone
+const UnicodeVersion = "18.0.0"
+var ErrFormat = errors.New("emoji: malformed annotations")
+var ErrTooLarge = errors.New("emoji: annotations too large")
+func All() []*Emoji
+func English() *Annotations
+func Groups() []*Group
+func IsComponent(r rune) bool
+func IsEmoji(r rune) bool
+func IsEmojiPresentation(r rune) bool
+func IsExtendedPictographic(r rune) bool
+func IsModifier(r rune) bool
+func IsModifierBase(r rune) bool
+func IsPossible(s string) bool
+func Lookup(s string) *Emoji
+func ReadAnnotations(r io.Reader, opts *ReadOptions) (*Annotations, error)
+func ReplaceShortcodes(s string) string
+func Shortcode(code string) *Emoji
+func ShortcodesWithPrefix(prefix string) iter.Seq2[string, *Emoji]
+func ToneOf(r rune) Tone
+type Annotations struct
+func (a *Annotations) Keywords(e *Emoji) []string
+func (a *Annotations) Locale() string
+func (a *Annotations) Name(e *Emoji) string
+func (a *Annotations) Parent() *Annotations
+func (a *Annotations) Search(query string, max int) []*Emoji
+type Emoji struct
+func (e *Emoji) Base() *Emoji
+func (e *Emoji) Group() *Group
+func (e *Emoji) Index() int
+func (e *Emoji) Name() string
+func (e *Emoji) Shortcodes() []string
+func (e *Emoji) String() string
+func (e *Emoji) Subgroup() *Subgroup
+func (e *Emoji) Tones() []Tone
+func (e *Emoji) Variants() []*Emoji
+func (e *Emoji) Version() string
+func (e *Emoji) WithTone(tones ...Tone) *Emoji
+type Group struct
+func (g *Group) Emoji() []*Emoji
+func (g *Group) Name() string
+func (g *Group) NameIn(tag string) (name string, ok bool)
+func (g *Group) Subgroups() []*Subgroup
+type ReadOptions struct
+field ReadOptions.MaxBytes int64
+field ReadOptions.MaxEntries int
+field ReadOptions.Parent *Annotations
+type Subgroup struct
+func (s *Subgroup) Emoji() []*Emoji
+func (s *Subgroup) Group() *Group
+func (s *Subgroup) Name() string
+type Tone uint8
+func (t Tone) Rune() rune
+func (t Tone) String() string
+
+== radlib/unicode/emoji/annotations
+var ErrNoLocale = errors.New("annotations: no emoji annotations for locale")
+func Load(tag string) (*emoji.Annotations, error)
+func Locales() []string
+
+== radlib/unicode/linebreak
+const UnicodeVersion = "18.0.0"
+func Breaks[T Text](s T) []int
+func BreaksOptions[T Text](s T, o *Options) []int
+func Class(r rune) string
+func NewBreaker[T Text](s T) *Breaker[T]
+func NewBreakerOptions[T Text](s T, o *Options) *Breaker[T]
+func Segments[T Text](s T) iter.Seq[Segment[T]]
+func SegmentsOptions[T Text](s T, o *Options) iter.Seq[Segment[T]]
+type Breaker[T Text] struct
+func (b *Breaker[T]) Next() (pos int, mandatory bool)
+type Dictionary interface
+method Dictionary.WordBreaks(dst []int, run []rune) []int
+type Options struct
+field Options.Dictionary Dictionary
+type Segment[T Text] struct
+field Segment.Mandatory bool
+field Segment.Text T
+type Text = utf8g.Text
+
+== radlib/unicode/linebreak/dict
+func Default() *Dictionary
+func Scripts() []string
+type Dictionary struct
+func (d *Dictionary) Contains(word string) bool
+func (d *Dictionary) WordBreaks(dst []int, run []rune) []int
+
+== radlib/unicode/norm
+const NFC Form
+const NFD Form
+const NFKC Form
+const NFKD Form
+const UnicodeVersion = "18.0.0"
+func CombiningClass(r rune) uint8
+func Compose(a, b rune) (composite rune, ok bool)
+func Decomposition(r rune, compat bool) []rune
+type Form int
+func (f Form) Append(dst, b []byte) []byte
+func (f Form) AppendString(dst []byte, s string) []byte
+func (f Form) Bytes(b []byte) []byte
+func (f Form) IsNormal(b []byte) bool
+func (f Form) IsNormalString(s string) bool
+func (f Form) String(s string) string
+
+== radlib/unicode/segment
+const GraphemePlain = GraphemeState(gOther + 1)
+const UnicodeVersion = "18.0.0"
+func FirstGrapheme[T Text](s T) int
+func FirstSentence[T Text](s T) int
+func FirstWord[T Text](s T) int
+func GraphemeCount[T Text](s T) int
+func Graphemes[T Text](s T) iter.Seq[T]
+func IsExtendedPictographic(r rune) bool
+func IsWordLike[T Text](seg T) bool
+func Sentences[T Text](s T) iter.Seq[T]
+func Words[T Text](s T) iter.Seq[T]
+func WordsOptions[T Text](s T, o *Options) iter.Seq[T]
+type Dictionary interface
+method Dictionary.WordBreaks(dst []int, run []rune) []int
+type GraphemeState uint32
+func (s GraphemeState) Next(r rune) (next GraphemeState, boundary bool)
+type Options struct
+field Options.Dictionary Dictionary
+type Text = utf8g.Text
+
+== radlib/unicode/width
+const EmojiSelector = 0xFE0F
+const TextSelector = 0xFE0E
+const UnicodeVersion = "18.0.0"
+func Cluster[T Text](c T) int
+func EmojiModifier(r rune) bool
+func EmojiPresentation(r rune) bool
+func EmojiVariation(r rune) bool
+func Rune(r rune) int
+func Runes[T Text](s T) int
+func String[T Text](s T) int
+type Text = utf8g.Text

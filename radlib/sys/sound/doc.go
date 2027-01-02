@@ -54,6 +54,30 @@
 // the next track without a gap. For that, give Play one source that goes
 // on with the next track's samples by itself.
 //
+// # One program's sound
+//
+// CaptureProgram takes the sound that one program plays, to send it
+// somewhere else, such as a network speaker. The Capture is an
+// audio.Source:
+//
+//	cmd := exec.Command("firefox")
+//	if err := cmd.Start(); err != nil { ... }
+//	c, err := sound.CaptureProgram(ctx, cmd.Process.Pid, nil)
+//	if err != nil { ... }
+//	defer c.Close()
+//	buf := make([]float32, 4800)
+//	for {
+//		n, err := c.ReadFloat32(buf)
+//		if err != nil { ... }
+//		send(buf[:n])
+//	}
+//
+// On Linux the program is silent on this computer meanwhile, and gets its
+// speakers back when the capturing program ends, however it ends. Windows
+// gives a copy of the sound and the program is still heard (Capture.Heard).
+// On macOS 14.2 and later the program is silent too, and the user is asked for
+// permission first. See CaptureProgram for the details.
+//
 // # Platforms
 //
 //   - Linux and the BSDs: the PulseAudio protocol, spoken directly over
@@ -80,4 +104,8 @@
 // Windows 11 and macOS machines. Played by ear, macOS was clean; on one
 // Windows 11 PC short skips were heard, and Windows' own PlaySound skipped as
 // often there (#183). The BSDs use the Linux backend and are not tested.
+//
+// CaptureProgram and its types are experimental. On Linux they are tested
+// against real PulseAudio 16.1 and 17.0 and PipeWire 1.0.5 servers with
+// virtual devices, on macOS 15 and 26 on GitHub's Macs.
 package sound

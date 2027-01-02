@@ -406,58 +406,126 @@ func TestTerminalStarts(t *testing.T) {
 	step("an arrow key", "~\n|~\n~", keys, false)
 }
 
-// VoiceOver reads all of a terminal that it comes to, until the caret's row
-// is said (radterm #308).
+// VoiceOver reads all that a terminal shows when it comes there, so it shows
+// the caret's row at first (radterm #308, #700).
 func TestTerminalArrives(t *testing.T) {
 	const full = "$ seq 3\n1\n2\n3\n$ |"
-	after := func(name, screen string) (r *speechRun) {
+	after := func(screen string) (r *speechRun) {
 		r = newSpeechRun(true)
 		r.s.arrives = true
-		tr := termTree(textAt(screen))
-		tr.Nodes[2].Name = name
-		r.show(tr)
+		r.show(termTree(textAt(screen)))
 		return r
 	}
-	check := func(what string, r *speechRun, want ...string) {
-		t.Helper()
-		if got := r.take(); !slices.Equal(got, want) {
-			t.Errorf("%s: said %q, want %q", what, got, want)
+	shows := func(r *speechRun) string {
+		n := focusedTerminal(r.old)
+		if n == nil {
+			return "no terminal"
+		}
+		if p := r.s.part(1, n); p != nil {
+			return p.Value[:p.Caret] + "|" + p.Value[p.Caret:]
+		}
+		return "all"
+	}
+	for _, c := range []struct{ name, screen, want string }{
+		{"a full screen", full, "$ |"},
+		{"the caret in a row", "one\nt|wo\nthree", "t|wo"},
+		{"no prompt", "one\ntwo\n\n|\n\n", "two\n\n|"},
+		{"the first row", "o|ne\ntwo", "o|ne"},
+		{"nothing above", "\n|\none\ntwo", "all"},
+		{"one row", "$ |", "all"},
+		{"a blank one", "|", "all"},
+	} {
+		r := after(c.screen)
+		if got := shows(r); got != c.want {
+			t.Errorf("%s: shows %q, want %q", c.name, got, c.want)
+		}
+		r.wait(arriveWait)
+		if got := shows(r); got != "all" {
+			t.Errorf("%s: shows %q in the end", c.name, got)
+		}
+		if got := r.take(); len(got) > 0 {
+			t.Errorf("%s: said %q", c.name, got)
 		}
 	}
-	check("a full screen", after("zsh", full), "$")
-	check("the caret in a row", after("vim", "one\nt|wo\nthree"), "two")
-	check("no prompt", after("make", "one\ntwo\n\n|\n\n"), "two")
-	check("one row", after("zsh", "$ |"))
-	check("a blank one", after("zsh", "|"))
 
-	r := after("zsh", full)
-	r.wait(arriveWait)
-	if len(r.said) > 0 {
-		t.Errorf("said %q over the names", r.said)
-	}
-	r = after(strings.Repeat("long name ", 30), full)
-	r.wait(arriveMost - time.Millisecond)
-	if len(r.said) > 0 {
-		t.Errorf("said %q over a long name", r.said)
-	}
-	check("a long name", r, "$")
-
-	// What comes meanwhile is newer.
-	r = after("zsh", full)
+	// Letters go on in the row that the reader knows. Output ends it.
+	r := after(full)
 	r.show(termTree(textAt("$ seq 3\n1\n2\n3\n$ l|")))
-	check("a letter", r)
-	r = after("zsh", full)
-	r.show(termTree(textAt("$ seq 3\n1\n2\n3\n$ sl\nno sl\n$ |")))
-	check("output", r, "sl/no sl/$")
-	r = after("zsh", full)
+	if got := shows(r); got != "$ l|" {
+		t.Errorf("a letter: shows %q", got)
+	}
+	r.wait(arriveWait - time.Millisecond)
+	if got := shows(r); got != "$ l|" {
+		t.Errorf("while VoiceOver may say the word again: shows %q", got)
+	}
+	r = after(full)
+	r.show(termTree(textAt("$ seq 3\n1\n2\n3\n$ l\nno l\n$ |")))
+	if got := shows(r); got != "all" {
+		t.Errorf("output: shows %q", got)
+	}
+	if got := r.take(); !slices.Equal(got, []string{"no l/$"}) {
+		t.Errorf("output: said %q", got)
+	}
+	var keys TypedKeys
+	r = after("one\n$ cd Doc|")
+	keys.Tab()
+	done := textAt("one\n$ cd Documents/|")
+	done.Typed = keys
+	r.show(termTree(done))
+	r.wait(time.Second)
+	if got := shows(r); got != "$ cd Documents/|" || len(r.said) != 1 {
+		t.Errorf("a completed name: shows %q, said %q", got, r.said)
+	}
+	r = after(full)
 	away := termTree(textAt(full))
 	away.Focus = 3
 	r.show(away)
-	check("the focus went on", r)
+	if p := r.s.part(1, away.Nodes[2]); p != nil {
+		t.Errorf("the focus went on: shows %q", p.Value)
+	}
 	r.show(termTree(textAt(full)))
-	check("and came back", r, "$")
+	if got := shows(r); got != "$ |" {
+		t.Errorf("and came back: shows %q", got)
+	}
 	// Not where the reader is quiet by itself.
 	r = newSpeechRun(true)
 	r.show(termTree(textAt(full)))
-	check("another reader", r)
+	if got := shows(r); got != "all" {
+		t.Errorf("another reader: shows %q", got)
+	}
+}
+
+// A reader that is slow to ask still gets the caret's row, but not for ever.
+func TestTerminalUnasked(t *testing.T) {
+	came := time.Unix(1000, 0)
+	at := func(d time.Duration) time.Time { return came.Add(d) }
+	s := termSpeech{arrives: true}
+	s.update(1, nil, termTree(textAt("one\n$ |")), came)
+	for _, c := range []struct {
+		name            string
+		asked, now, due time.Time
+	}{
+		{"asked at once", at(time.Second / 10), at(arriveWait), at(arriveWait)},
+		{"not asked", time.Time{}, at(arriveWait), at(arriveWait + arriveLook)},
+		{"just asked", at(1400 * time.Millisecond), at(arriveWait), at(1400*time.Millisecond + arriveAsks)},
+		{"never asked", time.Time{}, at(arriveMost), at(arriveWait)},
+		{"too early", time.Time{}, at(time.Second), at(arriveWait)},
+	} {
+		s := s
+		if s.unasked(c.asked, c.now); !s.wholeAt.Equal(c.due) {
+			t.Errorf("%s: shows all after %v, want %v", c.name, s.wholeAt.Sub(came), c.due.Sub(came))
+		}
+	}
+}
+
+// The part has the lines and runs of its rows, at their new places.
+func TestTerminalPart(t *testing.T) {
+	p := partOf(&Text{Value: "one\ntwo", Caret: 5,
+		Lines: []TextLine{{Start: 0, End: 3, X: []float64{1}}, {Start: 4, End: 7, X: []float64{2}, XStart: 5}},
+		Runs:  []TextRun{{Start: 0, End: 2, Attrs: TextBold}, {Start: 2, End: 6, Attrs: TextCode}}})
+	if p.Value != "two" || p.Caret != 1 ||
+		len(p.Lines) != 1 || p.Lines[0].Start != 0 || p.Lines[0].End != 3 || p.Lines[0].XStart != 1 || p.Lines[0].X[0] != 2 ||
+		len(p.Runs) != 1 || p.Runs[0].Start != 0 || p.Runs[0].End != 2 || p.Runs[0].Attrs != TextCode {
+		t.Errorf("got %+v", p)
+	}
 }

@@ -1,0 +1,342 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/math/geom (experimental)
+const Boundary Location
+const Clockwise Orientation = -1
+const Collinear Orientation = 0
+const CounterClockwise Orientation = 1
+const DefaultMaxFlattenSegments = 1 << 14
+const DefaultMaxIntersections = 1 << 20
+const DefaultMaxVertices = 1 << 20
+const DefaultMaxWork = 1 << 28
+const DisconnectedInterior Problem
+const EndButt EndStyle
+const EndJoined EndStyle
+const EndRound EndStyle
+const EndSquare EndStyle
+const EvenOdd FillRule
+const HoleOutside Problem
+const Inside Location
+const JoinBevel JoinStyle
+const JoinMiter JoinStyle
+const JoinRound JoinStyle
+const JoinSquare JoinStyle
+const Negative FillRule
+const NestedHole Problem
+const NoIntersection IntersectionKind
+const NoProblem Problem
+const NonZero FillRule
+const OpDifference BoolOp
+const OpIntersection BoolOp
+const OpUnion BoolOp
+const OpXor BoolOp
+const Outside Location
+const OverlapIntersection IntersectionKind
+const PointIntersection IntersectionKind
+const PolygonsOverlap Problem
+const Positive FillRule
+const RingsCross Problem
+const SegCubic SegKind
+const SegLine SegKind
+const SegQuad SegKind
+const SelfIntersection Problem
+const TooFewPoints Problem
+const WrongOrientation Problem
+var EmptyRect
+var ErrInvalid = errors.New("geom: invalid input")
+var ErrNonFinite = errors.New("geom: value is NaN or infinite")
+var ErrRange = errors.New("geom: coordinate out of range for grid")
+var ErrTooLarge = errors.New("geom: input too large")
+var Identity = Affine{A: 1, D: 1}
+func AffineFromArray(m [6]float64) Affine
+func ArcFromBulge(p0, p1 Point, bulge float64) (a Arc, ok bool)
+func Boolean(op BoolOp, subject, clip RingSet, opt *BoolOptions) (MultiPolygon, error)
+func BoundsOf(pts ...Point) Rect
+func CircleThrough(a, b, c Point) (center Point, r float64, ok bool)
+func Clean(rs RingSet, opt *BoolOptions) (MultiPolygon, error)
+func ConvexHull(pts []Point) Ring
+func Difference(a, b MultiPolygon, opt *BoolOptions) (MultiPolygon, error)
+func InCircle(a, b, c, d Point) float64
+func Intersection(a, b MultiPolygon, opt *BoolOptions) (MultiPolygon, error)
+func LocateRings(p Point, rings []Ring, rule FillRule) Location
+func MinkowskiSum(a, b Polygon, opt *BoolOptions) (MultiPolygon, error)
+func MinkowskiSweep(shape Polygon, path Polyline, opt *BoolOptions) (MultiPolygon, error)
+func NewRTree[T any](entries []RTreeEntry[T]) *RTree[T]
+func OffsetPolygons(mp MultiPolygon, delta float64, opt *OffsetOptions) (MultiPolygon, error)
+func OffsetPolylines(lines []Polyline, delta float64, end EndStyle, opt *OffsetOptions) (MultiPolygon, error)
+func Orient(a, b, c Point) Orientation
+func Orient2D(a, b, c Point) float64
+func PointsFrom[E PointLike](s []E) []Point
+func PointsTo[E PointLike](s []Point) []E
+func Pt(x, y float64) Point
+func RectXYWH(x, y, w, h float64) Rect
+func Rotate(rad float64) Affine
+func RotateAbout(rad float64, c Point) Affine
+func Scale(sx, sy float64) Affine
+func SimplifyDP(pts []Point, tol float64, opt *SimplifyOptions) ([]Point, error)
+func SimplifyVW(pts []Point, minArea float64, opt *SimplifyOptions) ([]Point, error)
+func Skew(ax, ay float64) Affine
+func Translate(x, y float64) Affine
+func Union(a, b MultiPolygon, opt *BoolOptions) (MultiPolygon, error)
+func UnionAll(polys []Polygon, opt *BoolOptions) (MultiPolygon, error)
+func Xor(a, b MultiPolygon, opt *BoolOptions) (MultiPolygon, error)
+type Affine struct
+field Affine.A float64
+func (m Affine) Apply(p Point) Point
+func (m Affine) ApplyVector(v Point) Point
+func (m Affine) Array() [6]float64
+field Affine.B float64
+field Affine.C float64
+field Affine.D float64
+func (m Affine) Det() float64
+field Affine.E float64
+field Affine.F float64
+func (m Affine) Invert() (inv Affine, ok bool)
+func (m Affine) IsFinite() bool
+func (m Affine) IsIdentity() bool
+func (m Affine) MaxScale() float64
+func (m Affine) Then(n Affine) Affine
+type Arc struct
+func (a Arc) Bounds() Rect
+func (a Arc) Bulge() (b float64, ok bool)
+field Arc.Center Point
+func (a Arc) Cubics(tol float64, dst []CubicBez) []CubicBez
+func (a Arc) EndPoint() Point
+func (a Arc) Eval(t float64) Point
+func (a Arc) Flatten(tol float64, dst []Point) []Point
+func (a Arc) Length(tol float64) float64
+func (a Arc) Reverse() Arc
+field Arc.Rotation float64
+field Arc.Rx float64
+field Arc.Ry float64
+func (a Arc) SVG() (s SVGArc, ok bool)
+field Arc.Start float64
+func (a Arc) StartPoint() Point
+field Arc.Sweep float64
+func (a Arc) Transform(m Affine) (b Arc, ok bool)
+type BoolOp uint8
+func (o BoolOp) String() string
+type BoolOptions struct
+field BoolOptions.Grid float64
+embedded BoolOptions.Limits Limits
+type CubicBez struct
+func (c CubicBez) Bounds() Rect
+func (c CubicBez) Deriv() QuadBez
+func (c CubicBez) Eval(t float64) Point
+func (c CubicBez) Flatten(tol float64, dst []Point) []Point
+func (c CubicBez) Inflections() []float64
+func (c CubicBez) IntersectCubic(d CubicBez, overlapTol float64) (hits []CurveHit, overlap bool)
+func (c CubicBez) IntersectLine(l Line) []CurveHit
+func (c CubicBez) IntersectSegment(s Segment) []CurveHit
+func (c CubicBez) Length(tol float64) float64
+func (c CubicBez) Nearest(p Point, tol float64) (t, dist float64)
+field CubicBez.P0 Point
+field CubicBez.P1 Point
+field CubicBez.P2 Point
+field CubicBez.P3 Point
+func (c CubicBez) Reverse() CubicBez
+func (c CubicBez) Split(t float64) (a, b CubicBez)
+func (c CubicBez) Sub(t0, t1 float64) CubicBez
+func (c CubicBez) Tangent(t float64) Point
+func (c CubicBez) Transform(m Affine) CubicBez
+type CurveHit struct
+field CurveHit.P Point
+field CurveHit.T float64
+field CurveHit.U float64
+type EndStyle uint8
+func (e EndStyle) String() string
+type FillRule uint8
+func (f FillRule) String() string
+type InputError struct
+field InputError.At Point
+field InputError.Err error
+func (e *InputError) Error() string
+field InputError.Input int
+field InputError.Op string
+field InputError.Problem Problem
+field InputError.Ring int
+func (e *InputError) Unwrap() error
+field InputError.Vertex int
+type IntersectionKind uint8
+type JoinStyle uint8
+func (j JoinStyle) String() string
+type Limits struct
+field Limits.MaxIntersections int
+field Limits.MaxVertices int
+field Limits.MaxWork int64
+type Line struct
+field Line.A Point
+field Line.B Point
+func (l Line) Dir() Point
+func (l Line) Dist(p Point) float64
+func (l Line) Intersect(o Line) (p Point, ok bool)
+func (l Line) Project(p Point) (q Point, t float64)
+func (l Line) Side(p Point) Orientation
+func (l Line) Transform(m Affine) Line
+type Location int8
+func (l Location) String() string
+type MultiPolygon []Polygon
+func (mp MultiPolygon) Area() float64
+func (mp MultiPolygon) Bounds() Rect
+func (mp MultiPolygon) Locate(q Point) Location
+func (mp MultiPolygon) RingSet() RingSet
+func (mp MultiPolygon) Rings() []Ring
+func (mp MultiPolygon) Transform(m Affine) MultiPolygon
+func (mp MultiPolygon) Validate(lim *Limits) error
+type OffsetOptions struct
+embedded OffsetOptions.BoolOptions BoolOptions
+field OffsetOptions.Join JoinStyle
+field OffsetOptions.MiterLimit float64
+field OffsetOptions.Tolerance float64
+type Orientation int8
+func (o Orientation) String() string
+type Path []Subpath
+func (p Path) ArcTo(a Arc, tol float64) Path
+func (p Path) Bounds() Rect
+func (p Path) Close() Path
+func (p Path) CubicTo(c1, c2, end Point) Path
+func (p Path) Current() Point
+func (p Path) Flatten(tol float64) (rings []Ring, open []Polyline)
+func (p Path) LineTo(pt Point) Path
+func (p Path) MoveTo(pt Point) Path
+func (p Path) QuadTo(ctrl, end Point) Path
+func (p Path) Transform(m Affine) Path
+type PathSeg struct
+func (s PathSeg) End() Point
+field PathSeg.Kind SegKind
+field PathSeg.P1 Point
+field PathSeg.P2 Point
+field PathSeg.P3 Point
+type Point struct
+func (p Point) Add(q Point) Point
+func (p Point) Angle() float64
+func (p Point) Cross(q Point) float64
+func (p Point) Dist(q Point) float64
+func (p Point) Dot(q Point) float64
+func (p Point) IsFinite() bool
+func (p Point) Len() float64
+func (p Point) Lerp(q Point, t float64) Point
+func (p Point) Mul(k float64) Point
+func (p Point) Neg() Point
+func (p Point) Normalize() Point
+func (p Point) Perp() Point
+func (p Point) Sub(q Point) Point
+field Point.X float64
+field Point.Y float64
+type PointLike interface
+embedded PointLike ~struct{ X, Y float64 }
+type Polygon struct
+func (p Polygon) Area() float64
+func (p Polygon) Bounds() Rect
+func (p Polygon) Centroid() (c Point, ok bool)
+field Polygon.Holes []Ring
+func (p Polygon) Locate(q Point) Location
+func (p Polygon) Normalize() Polygon
+field Polygon.Outer Ring
+func (p Polygon) Transform(m Affine) Polygon
+func (p Polygon) Triangulate(lim *Limits) (pts []Point, tris [][3]int, err error)
+func (p Polygon) Validate(lim *Limits) error
+type Polyline []Point
+func (pl Polyline) Bounds() Rect
+func (pl Polyline) Closest(p Point) (q Point, i int, t float64)
+func (pl Polyline) Len() float64
+func (pl Polyline) Reverse() Polyline
+func (pl Polyline) Transform(m Affine) Polyline
+type Problem uint8
+func (p Problem) String() string
+type QuadBez struct
+func (q QuadBez) Bounds() Rect
+func (q QuadBez) Cubic() CubicBez
+func (q QuadBez) Deriv() Segment
+func (q QuadBez) Eval(t float64) Point
+func (q QuadBez) Flatten(tol float64, dst []Point) []Point
+func (q QuadBez) IntersectLine(l Line) []CurveHit
+func (q QuadBez) IntersectSegment(s Segment) []CurveHit
+func (q QuadBez) Length(tol float64) float64
+func (q QuadBez) Nearest(p Point) (t, dist float64)
+field QuadBez.P0 Point
+field QuadBez.P1 Point
+field QuadBez.P2 Point
+func (q QuadBez) Reverse() QuadBez
+func (q QuadBez) Split(t float64) (a, b QuadBez)
+func (q QuadBez) Sub(t0, t1 float64) QuadBez
+func (q QuadBez) Transform(m Affine) QuadBez
+type RTree[T any] struct
+func (t *RTree[T]) All() iter.Seq2[Rect, T]
+func (t *RTree[T]) Bounds() Rect
+func (t *RTree[T]) Delete(box Rect, match func(T) bool) bool
+func (t *RTree[T]) Insert(box Rect, v T) bool
+func (t *RTree[T]) Len() int
+func (t *RTree[T]) Nearest(p Point) iter.Seq2[Rect, T]
+func (t *RTree[T]) Search(r Rect) iter.Seq2[Rect, T]
+type RTreeEntry[T any] struct
+field RTreeEntry.Box Rect
+field RTreeEntry.Value T
+type Rect struct
+func (r Rect) Center() Point
+func (r Rect) Contains(p Point) bool
+func (r Rect) ContainsRect(s Rect) bool
+func (r Rect) Dx() float64
+func (r Rect) Dy() float64
+func (r Rect) Extend(p Point) Rect
+func (r Rect) Inset(d float64) Rect
+func (r Rect) Intersect(s Rect) Rect
+func (r Rect) IsEmpty() bool
+func (r Rect) IsFinite() bool
+field Rect.Max Point
+field Rect.Min Point
+func (r Rect) Overlaps(s Rect) bool
+func (r Rect) Ring() Ring
+func (r Rect) Transform(m Affine) Rect
+func (r Rect) Union(s Rect) Rect
+func (r Rect) XYWH() (x, y, w, h float64)
+type Ring []Point
+func (r Ring) Area() float64
+func (r Ring) Bounds() Rect
+func (r Ring) Centroid() (c Point, ok bool)
+func (r Ring) Locate(p Point) Location
+func (r Ring) Orientation() Orientation
+func (r Ring) Perimeter() float64
+func (r Ring) Reverse() Ring
+func (r Ring) Transform(m Affine) Ring
+func (r Ring) Winding(p Point) (n int, onEdge bool)
+type RingSet struct
+field RingSet.Rings []Ring
+field RingSet.Rule FillRule
+type SVGArc struct
+func (s SVGArc) Center() (a Arc, ok bool)
+field SVGArc.From Point
+field SVGArc.Large bool
+field SVGArc.Rotation float64
+field SVGArc.Rx float64
+field SVGArc.Ry float64
+field SVGArc.Sweep bool
+field SVGArc.To Point
+type SegKind uint8
+type Segment struct
+field Segment.A Point
+field Segment.B Point
+func (s Segment) Bounds() Rect
+func (s Segment) Closest(p Point) (q Point, t float64)
+func (s Segment) Contains(p Point) bool
+func (s Segment) Dist(p Point) float64
+func (s Segment) Eval(t float64) Point
+func (s Segment) Intersect(o Segment) SegmentIntersection
+func (s Segment) Len() float64
+func (s Segment) Line() Line
+func (s Segment) Reverse() Segment
+func (s Segment) Transform(m Affine) Segment
+type SegmentIntersection struct
+field SegmentIntersection.Kind IntersectionKind
+field SegmentIntersection.P Point
+field SegmentIntersection.Q Point
+field SegmentIntersection.T float64
+field SegmentIntersection.U float64
+type SimplifyOptions struct
+field SimplifyOptions.Closed bool
+embedded SimplifyOptions.Limits Limits
+type Subpath struct
+field Subpath.Closed bool
+field Subpath.Segs []PathSeg
+field Subpath.Start Point

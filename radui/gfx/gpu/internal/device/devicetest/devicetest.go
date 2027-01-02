@@ -25,7 +25,7 @@ func Run(t *testing.T, open func(testing.TB) device.Device) {
 		name string
 		run  func(*testing.T, func(testing.TB) device.Device)
 	}{
-		{"Fill", testFill}, {"Order", testOrder}, {"Blends", testBlends}, {"ManyFrames", testManyFrames}, {"Mistakes", testMistakes},
+		{"Fill", testFill}, {"Order", testOrder}, {"Blends", testBlends}, {"ManyFrames", testManyFrames}, {"Mistakes", testMistakes}, {"Programs", Programs},
 	} {
 		t.Run(x.name, func(t *testing.T) { x.run(t, open) })
 	}

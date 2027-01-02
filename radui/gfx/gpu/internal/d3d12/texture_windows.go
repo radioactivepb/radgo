@@ -15,6 +15,7 @@ import (
 
 var formats = [device.NumFormats]uint32{
 	device.R8: formatR8, device.BGRA8: formatBGRA8, device.RG8: formatRG8, device.R16: formatR16, device.RG16: formatRG16,
+	device.RGBA16F: formatRGBA16F,
 }
 
 // texture is a [device.Texture].
@@ -95,6 +96,12 @@ func (m *memory) release(d *Device) {
 		object(m.arena.give(m.place)).release()
 	}
 	*m = memory{}
+}
+
+// NewProgram implements [device.Device]. This renderer has no programs: Info
+// says so, and package paint has the processor draw them.
+func (d *Device) NewProgram([]byte, device.Format) (device.Program, error) {
+	return nil, errors.New("d3d12: programs of apps aren't supported")
 }
 
 // NewTexture makes a texture.

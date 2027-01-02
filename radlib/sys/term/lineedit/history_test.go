@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -206,5 +207,28 @@ func TestHistoryErrorPrefix(t *testing.T) {
 	}
 	if err := h.Add("x"); !errors.Is(err, fs.ErrNotExist) || !strings.HasPrefix(err.Error(), "lineedit: ") {
 		t.Errorf("add without the folder: %v", err)
+	}
+}
+
+// An entry that ends in a carriage return was read back without it (found
+// by FuzzOpenHistory).
+func TestHistoryTrailingCR(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hist")
+	h, err := OpenHistory(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"\r", "a\r\r", `b\r`, "c\\\r"}
+	for _, e := range want {
+		if err := h.Add(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again, err := OpenHistory(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.Entries(); !slices.Equal(got, want) {
+		t.Fatalf("%q, want %q", got, want)
 	}
 }

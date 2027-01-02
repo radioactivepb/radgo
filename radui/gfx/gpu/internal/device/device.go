@@ -30,6 +30,9 @@ const (
 	RG8
 	R16
 	RG16
+	// RGBA16F has red, green, blue and alpha as floats of 16 bits. Every
+	// device that has programs has it, also as a target.
+	RGBA16F
 	NumFormats
 )
 
@@ -40,6 +43,8 @@ func (f Format) Size() int {
 		return 1
 	case RG8, R16:
 		return 2
+	case RGBA16F:
+		return 8
 	}
 	return 4
 }
@@ -64,6 +69,8 @@ type Info struct {
 	DualSource bool
 	// Missing has the bit 1<<f for each format f that textures can't have.
 	Missing uint32
+	// Programs is what NewProgram takes, or NoPrograms.
+	Programs Language
 	// Card is which card it is, as in vidframe.Shared. It is zero on macOS.
 	Card [32]byte
 	// NoHelper is why the driver runs in the app and not in a helper
@@ -72,7 +79,7 @@ type Info struct {
 }
 
 // Has reports whether textures can have the format. All cards have R8, BGRA8
-// and RG8. Only R8 and BGRA8 can be drawn on everywhere.
+// and RG8. Of those that aren't missing R8, BGRA8 and RGBA16F can be drawn on.
 func (i Info) Has(f Format) bool { return f < NumFormats && i.Missing&(1<<f) == 0 }
 
 // Device is an open graphics card. Its methods can be called from any
@@ -83,6 +90,10 @@ type Device interface {
 	Info() Info
 	// NewTexture makes a texture. Only a target can be drawn on.
 	NewTexture(f Format, w, h int, target bool) (Texture, error)
+	// NewProgram has the driver make a program from code in the language
+	// Info.Programs, for targets of the format. It returns at once, and
+	// meanwhile frames can be drawn: a driver can take seconds.
+	NewProgram(code []byte, f Format) (Program, error)
 	// NewFrame returns an empty frame for this device. It waits if the
 	// card is several frames behind, and returns [ErrBusy] when that takes
 	// seconds.

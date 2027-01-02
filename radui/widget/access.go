@@ -543,8 +543,9 @@ func formName(n *a11y.Node, label string) {
 func (r *Root) HandleAccess(req a11y.Request) {
 	w := r.accessWidgets[uint32(req.Node>>32)]
 	key := int(uint32(req.Node)) - 1
-	if tb := r.accCellTables[uint32(req.Node>>32)]; tb != nil {
-		w, key = tb.cellRow(uint32(req.Node))
+	tb, col := r.accCellTables[uint32(req.Node>>32)], -1
+	if tb != nil {
+		w, key, col = tb.cellRow(uint32(req.Node))
 	}
 	if w == nil || w.WidgetBase().root != r || !accessLive(w) || !r.inScope(w) || len(r.dialogRoots) > 0 {
 		return
@@ -580,6 +581,9 @@ func (r *Root) HandleAccess(req a11y.Request) {
 			st.accessTo(st.physX()+req.X, st.off.Y+req.Y)
 		}
 	case req.Kind == a11y.ScrollIntoView:
+		if tb != nil {
+			tb.ScrollToColumn(col)
+		}
 		r.accessReveal(w, key)
 	}
 }
@@ -1516,8 +1520,12 @@ func (t *Table) Access(c *AccessContext) {
 			continue
 		}
 		col := t.Columns[i]
-		n := c.Virtual(i, t.colRect(i, h))
+		box, off := t.accessSide(t.colRect(i, h))
+		n := c.Virtual(i, box)
 		n.Role = a11y.RoleColumnHeader
+		if off {
+			n.States |= a11y.Offscreen
+		}
 		n.Name = col.Title
 		n.Cell = &a11y.Cell{Row: -1, Col: pos}
 		if t.OnSort != nil {

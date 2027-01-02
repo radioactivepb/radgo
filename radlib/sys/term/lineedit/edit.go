@@ -5,6 +5,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -56,6 +59,12 @@ type carry struct {
 	queue    []keys.Input // keys decoded but not yet used
 	kill     string       // Ctrl+Y inserts it
 	search   string       // the last search text that found a line
+
+	// For Options.LiveResize: the terminal answers questions for its size,
+	// how many answers are due, and since when.
+	live  bool
+	due   int
+	asked time.Time
 }
 
 const maxUndo = 100
@@ -120,6 +129,12 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 	emit := func(in keys.Input) {
 		if in.Pasted && !flushing {
 			stalePaste, stalled = false, false
+		}
+		if cols, rows, ok := sizeReply(in.Reply); ok {
+			e.mu.Lock()
+			e.sizeAnswer(cols, rows)
+			e.mu.Unlock()
+			return
 		}
 		queue = append(queue, in)
 	}
@@ -204,15 +219,19 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 
 	for {
 		// Keys wait while the terminal is being resized (settled is
-		// set): what they change could not be drawn well.
-		for len(queue) > 0 && settled == nil {
+		// set): what they change could not be drawn well. With
+		// LiveResize they wait until the cursor is parked.
+		for len(queue) > 0 && (settled == nil || e.drawsLive()) {
 			in := queue[0]
 			queue = queue[1:]
 			e.mu.Lock()
 			e.edit.more = len(queue) > 0
 			line, done, err := e.key(in)
 			// The draw for this key may have found a new size.
-			resizing := e.region.Resizing()
+			resizing := e.region.Resizing() && !e.region.Parked()
+			if resizing {
+				e.region.Probe()
+			}
 			e.mu.Unlock()
 			if done {
 				return line, err
@@ -228,8 +247,13 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			e.mu.Lock()
 			if e.region.Resizing() {
 				settled = time.After(settleWait)
+				e.region.Probe()
 			}
 			e.mu.Unlock()
+		}
+		var unanswered <-chan time.Time
+		if e.carry.live && e.carry.due > 0 {
+			unanswered = time.After(time.Until(e.carry.asked.Add(answerWait)))
 		}
 		var timer <-chan time.Time
 		if dec.Pending() {
@@ -278,6 +302,10 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			changed := e.region.Resize(int(ws.Col), int(ws.Row))
 			if changed {
 				e.region.Park()
+				e.region.Probe()
+				if e.region.Live && e.region.Parked() {
+					e.render()
+				}
 			}
 			e.mu.Unlock()
 			if changed {
@@ -291,6 +319,14 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			} else {
 				settled = time.After(settleWait)
 			}
+			e.mu.Unlock()
+		case <-unanswered:
+			// Not a terminal to rely on: wait for the size to settle
+			// from here on. Answers that come yet are replies, which no
+			// key handles.
+			e.mu.Lock()
+			e.carry.live = false
+			e.region.StopLive()
 			e.mu.Unlock()
 		case <-timer:
 			dec.Flush(emit)
@@ -339,10 +375,14 @@ func (e *Editor) endWith(ctx context.Context, err error) (string, error) {
 // returns the width model to use.
 func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(keys.Input)) ansi.Model {
 	e.mu.Lock()
-	io.WriteString(e.out, "\x1b[?2027$p\x1b[c")
+	ask := "\x1b[?2027$p\x1b[c"
+	if e.opt.LiveResize {
+		ask = "\x1b[18t\x1b[>c" + ask
+	}
+	io.WriteString(e.out, ask)
 	e.mu.Unlock()
 	deadline := time.Now().Add(queryWait)
-	gotDA := false
+	gotDA, apple := false, appleTerminal()
 	buf := make([]byte, 256)
 	for !gotDA {
 		qctx, cancel := context.WithDeadline(ctx, deadline)
@@ -352,6 +392,10 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 			switch r := string(in.Reply); {
 			case in.Reply == nil:
 				emit(in)
+			case isSizeReply(in.Reply):
+				e.carry.live = e.opt.LiveResize
+			case strings.HasPrefix(r, "\x1b[>1;95;"):
+				apple = true
 			case strings.HasPrefix(r, "\x1b[?2027;") && strings.HasSuffix(r, "$y"):
 				e.carry.state = int(r[len("\x1b[?2027;")] - '0')
 			case strings.HasPrefix(r, "\x1b[?") && strings.HasSuffix(r, "c"):
@@ -367,6 +411,7 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 	// replies, which no key handles. A 2027 answer is kept in carry: the
 	// DA1 that ends the next query may be this one's, come late.
 	e.carry.queried = gotDA || ctx.Err() == nil
+	e.carry.live = e.carry.live && !apple
 	switch e.carry.state {
 	case 1, 3:
 		return ansi.Clusters
@@ -377,6 +422,16 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 	return ansi.Runes
 }
 
+// appleTerminal reports whether the program runs in Apple's Terminal and not in a
+// multiplexer there, by what Terminal sets. Through ssh that does not come along, but
+// Terminal alone answers "CSI > c" with "CSI > 1 ; 95 ; 0 c".
+//
+// LiveResize waits there: with macOS 27.3 each of many draws in a drag left a copy of
+// the prompt and a screen of blank rows in the scrollback. It is not known why.
+func appleTerminal() bool {
+	return os.Getenv("TERM_PROGRAM") == "Apple_Terminal" && os.Getenv("TMUX") == "" && os.Getenv("STY") == "" && os.Getenv("ZELLIJ") == ""
+}
+
 // newRegion returns a live region for a terminal of cols by rows cells.
 func (e *Editor) newRegion(cols, rows int) *live.Region {
 	r := live.New(e.out, cols, rows, e.model)
@@ -384,14 +439,65 @@ func (e *Editor) newRegion(cols, rows int) *live.Region {
 		ws, err := term.Size(e.out)
 		return int(ws.Col), int(ws.Row), err == nil
 	}
+	r.Live = e.carry.live
+	r.Asked = func() {
+		e.carry.due++
+		e.carry.asked = time.Now()
+	}
 	return r
+}
+
+// sizeReply reads a terminal's answer to "CSI 18 t":
+// "CSI 8 ; rows ; columns t". A number that is no terminal's size is refused: the
+// region tries each width up to the greatest it has heard of.
+func sizeReply(reply []byte) (cols, rows int, ok bool) {
+	s, ok := strings.CutPrefix(string(reply), "\x1b[8;")
+	if !ok {
+		return 0, 0, false
+	}
+	if s, ok = strings.CutSuffix(s, "t"); !ok {
+		return 0, 0, false
+	}
+	h, w, _ := strings.Cut(s, ";")
+	rows, err1 := strconv.Atoi(h)
+	cols, err2 := strconv.Atoi(w)
+	return cols, rows, err1 == nil && err2 == nil && cols > 0 && rows > 0 && cols <= math.MaxUint16 && rows <= math.MaxUint16
+}
+
+func isSizeReply(reply []byte) bool {
+	_, _, ok := sizeReply(reply)
+	return ok
+}
+
+// sizeAnswer hands the region the answer to its question, if it is the last
+// one's: answers come in the order of the questions. Called with e.mu held.
+func (e *Editor) sizeAnswer(cols, rows int) {
+	if e.carry.due == 0 {
+		return
+	}
+	e.carry.due--
+	if e.carry.due > 0 || e.region == nil || !e.region.Live {
+		return
+	}
+	e.region.Answer(cols, rows)
+	if e.region.Resizing() && e.region.Parked() {
+		e.render()
+	}
+}
+
+// drawsLive reports whether a draw may come while the size changes.
+func (e *Editor) drawsLive() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.region != nil && e.region.Live && e.region.Parked()
 }
 
 // render draws the prompt and text. Called with e.mu held. While the
 // terminal is being resized it draws nothing: ReadLine calls it again
-// when the size has settled.
+// when the size has settled. With LiveResize it draws then too, once the
+// cursor is parked.
 func (e *Editor) render() {
-	if e.region == nil || e.region.Resizing() {
+	if e.region == nil || e.region.Resizing() && !(e.region.Live && e.region.Parked()) {
 		return
 	}
 	m := e.model

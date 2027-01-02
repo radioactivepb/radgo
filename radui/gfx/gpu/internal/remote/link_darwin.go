@@ -3,7 +3,6 @@
 package remote
 
 import (
-	"os"
 	"os/exec"
 	"sync"
 	"time"
@@ -12,16 +11,9 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/mach"
 )
 
-// doorVariable is the environment variable with the name under which the
-// helper finds the app.
-const doorVariable = "RADGO_GPU_DOOR"
-
 // takeLimit is how long a message with a handle may take that the app sent
 // before the order that needs it.
 const takeLimit = 5 * time.Second
-
-// unavailable has nothing to say here: in a sandbox prepare fails.
-func unavailable() error { return nil }
 
 // handle is a right to a Mach port. Its owner drops it.
 type handle = mach.Right
@@ -36,13 +28,16 @@ type link struct {
 	closed bool
 }
 
-func prepare(c *exec.Cmd) (*link, error) {
+func prepare(*exec.Cmd) (*link, error) {
 	door, err := mach.Open()
 	if err != nil {
 		return nil, err
 	}
-	c.Env = append(c.Env, doorVariable+"="+door.Name())
 	return &link{door: door}, nil
+}
+
+func (l *link) start(c *exec.Cmd) error {
+	return l.door.Start(c.Start)
 }
 
 func (l *link) connect(pid int, limit time.Duration) error {
@@ -64,14 +59,12 @@ func (l *link) look(pid int, limit time.Duration) (done bool, err error) {
 	if l.port, err = l.door.Accept(pid, limit); err != nil {
 		return false, err
 	}
-	l.door.Close() // the name isn't needed any more
+	l.door.Close()
 	return true, nil
 }
 
 func accept() (*link, error) {
-	name := os.Getenv(doorVariable)
-	os.Unsetenv(doorVariable)
-	inbox, err := mach.Knock(name)
+	inbox, err := mach.Knock()
 	if err != nil {
 		return nil, err
 	}

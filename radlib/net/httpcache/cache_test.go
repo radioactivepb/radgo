@@ -342,7 +342,7 @@ func TestDiskStore(t *testing.T) {
 	}
 	ds := e.tr.Store.(*DiskStore)
 	ds.mu.Lock()
-	size := ds.size
+	size := ds.files.Size
 	ds.mu.Unlock()
 	if size > 8<<10 {
 		t.Fatalf("disk store at %d bytes", size)
@@ -570,8 +570,8 @@ func fillDiskStore(t *testing.T, s *DiskStore, dir string) {
 	pre := &DiskStore{Dir: s.Dir, MaxBytes: 8 << 10}
 	pre.mu.Lock()
 	pre.scanLocked()
-	if pre.size != 1024 {
-		t.Errorf("scan before filling counted %d bytes, want 1024", pre.size)
+	if pre.files.Size != 1024 {
+		t.Errorf("scan before filling counted %d bytes, want 1024", pre.files.Size)
 	}
 	pre.mu.Unlock()
 	body := strings.Repeat("x", 512)
@@ -592,8 +592,8 @@ func fillDiskStore(t *testing.T, s *DiskStore, dir string) {
 	}
 	var own int64
 	s.mu.Lock()
-	s.walkLocked(func(_ string, fi os.FileInfo) { own += fi.Size() })
-	size := s.size
+	s.files.Walk(func(_ string, fi os.FileInfo) { own += fi.Size() })
+	size := s.files.Size
 	s.mu.Unlock()
 	if own > 8<<10 || own == 0 || size != own {
 		t.Fatalf("store files %d bytes, counted %d", own, size)
@@ -607,8 +607,8 @@ func fillDiskStore(t *testing.T, s *DiskStore, dir string) {
 	s2 := &DiskStore{Dir: s.Dir, MaxBytes: 8 << 10}
 	s2.mu.Lock()
 	s2.scanLocked()
-	if s2.size != own {
-		t.Errorf("rescan counted %d bytes, want %d", s2.size, own)
+	if s2.files.Size != own {
+		t.Errorf("rescan counted %d bytes, want %d", s2.files.Size, own)
 	}
 	s2.mu.Unlock()
 }

@@ -8,6 +8,7 @@ import (
 	"go/format"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -81,6 +82,27 @@ func goEnv(t *Target, extra []string) []string {
 	return append(env, extra...)
 }
 
+// goCommand returns the go command with args, run in dir (relative to
+// the project root; empty means the root) for the target t (nil means
+// the host), with env added to its environment.
+func (b *Builder) goCommand(ctx context.Context, r *Run, dir string, t *Target, env []string, args ...string) *exec.Cmd {
+	name := b.goCmd
+	// A relative path of a go command counts from the project root,
+	// whatever dir is.
+	if filepath.Base(name) != name && !filepath.IsAbs(name) {
+		name = filepath.Join(b.dir, name)
+	}
+	cmd := r.Command(ctx, name, args...)
+	if d := b.abs(dir, "."); d != b.dir {
+		cmd.Dir = d
+		// exec sets PWD only without an environment of its own, and the
+		// go command takes a linked folder's name from it.
+		env = append([]string{"PWD=" + d}, env...)
+	}
+	cmd.Env = goEnv(t, env)
+	return cmd
+}
+
 // forTargets runs fn for each target at once and joins the errors.
 func forTargets(targets []Target, fn func(t Target) error) error {
 	errs := make([]error, len(targets))
@@ -128,6 +150,17 @@ type ExeOptions struct {
 	// Env adds environment variables ("NAME=value") for the go command.
 	// CGO_ENABLED is 0 unless Env sets it.
 	Env []string
+	// Dir is the folder the go command runs in, relative to the project
+	// root (or absolute), for a program of a Go module below the project,
+	// such as "helper" with its own go.mod. The package given to Exe, and
+	// relative paths in Flags and Env, count from there. The resources
+	// of Windows are written beside that package, and [Builder.Licenses]
+	// asks the go command there for the program's modules. Other paths,
+	// such as the binary's and Windows.Icons, do not change. Empty means
+	// the project root.
+	//
+	// Experimental: new in 1.4.
+	Dir string
 	// Windows, when not nil, embeds an icon, version information and
 	// a manifest in the programs built for Windows. For each Windows
 	// target, before go build, the step writes them as
@@ -165,9 +198,10 @@ type exeInfo struct {
 	winAuto bool
 	// What go build was given that decides which packages are linked,
 	// for [Builder.Licenses].
-	pkg              string
+	pkg, dir         string
 	tags, flags, env []string
-	signed           bool // its Windows programs are signed
+	signed           bool   // its Windows programs are signed
+	os               string // Program.OS
 }
 
 // Exe adds a step named name that builds the main package pkg (an
@@ -213,7 +247,7 @@ func (b *Builder) exeStep(name, base, pkg string, opt *ExeOptions, flat bool) *S
 			}
 			args = append(append(args, o.Flags...), pkg)
 			if t.OS == "windows" && o.Windows != nil {
-				if err := b.writeWinRes(ctx, r, t, pkg, o.Env, o.Windows, s.exe.name, s.exe.winAuto); err != nil {
+				if err := b.writeWinRes(ctx, r, t, o.Dir, pkg, o.Env, o.Windows, s.exe.name, s.exe.winAuto); err != nil {
 					return err
 				}
 			}
@@ -225,9 +259,7 @@ func (b *Builder) exeStep(name, base, pkg string, opt *ExeOptions, flat bool) *S
 					return err
 				}
 			}
-			cmd := r.Command(ctx, b.goCmd, args...)
-			cmd.Env = goEnv(&t, o.Env)
-			if err := r.run(cmd); err != nil || !sign {
+			if err := r.run(b.goCommand(ctx, r, o.Dir, &t, o.Env, args...)); err != nil || !sign {
 				return err
 			}
 			if err := o.SignWindows(ctx, r, s.Binary(t)); err != nil {
@@ -237,7 +269,7 @@ func (b *Builder) exeStep(name, base, pkg string, opt *ExeOptions, flat bool) *S
 		})
 	})
 	s.exe = &exeInfo{name: base, targets: orHost(o.Targets), flat: flat, signed: o.SignWindows != nil,
-		pkg: pkg, tags: slices.Clone(o.Tags), flags: slices.Clone(o.Flags), env: slices.Clone(o.Env)}
+		pkg: pkg, dir: o.Dir, tags: slices.Clone(o.Tags), flags: slices.Clone(o.Flags), env: slices.Clone(o.Env)}
 	if flat {
 		s.exe.targets = []Target{Host()}
 	}
@@ -297,6 +329,12 @@ type TestOptions struct {
 	Flags []string
 	// Env adds environment variables for the go command.
 	Env []string
+	// Dir is the folder the go command runs in, and that Packages count
+	// from, relative to the project root, as ExeOptions.Dir. Empty means
+	// the project root.
+	//
+	// Experimental: new in 1.4.
+	Dir string
 }
 
 // Test adds a step that runs go test with CGO_ENABLED=0 (so -race,
@@ -328,13 +366,11 @@ func (b *Builder) Test(name string, opt *TestOptions) *Step {
 				args = append(args, "-tags", strings.Join(o.Tags, ","))
 			}
 			args = append(append(args, o.Flags...), pkgs...)
-			cmd := r.Command(ctx, b.goCmd, args...)
-			if explicit {
-				cmd.Env = goEnv(&t, o.Env)
-			} else {
-				cmd.Env = goEnv(nil, o.Env)
+			target := &t
+			if !explicit {
+				target = nil
 			}
-			return r.run(cmd)
+			return r.run(b.goCommand(ctx, r, o.Dir, target, o.Env, args...))
 		})
 	})
 }
@@ -352,6 +388,12 @@ type VetOptions struct {
 	Flags []string
 	// Env adds environment variables for the go command.
 	Env []string
+	// Dir is the folder the go command runs in, and that Packages count
+	// from, relative to the project root, as ExeOptions.Dir. Empty means
+	// the project root.
+	//
+	// Experimental: new in 1.4.
+	Dir string
 }
 
 // Vet adds a step that runs go vet for each target, all at once. It
@@ -370,9 +412,7 @@ func (b *Builder) Vet(name string, opt *VetOptions) *Step {
 				args = append(args, "-tags", strings.Join(o.Tags, ","))
 			}
 			args = append(append(args, o.Flags...), pkgs...)
-			cmd := r.Command(ctx, b.goCmd, args...)
-			cmd.Env = goEnv(&t, o.Env)
-			return r.run(cmd)
+			return r.run(b.goCommand(ctx, r, o.Dir, &t, o.Env, args...))
 		})
 	})
 }
@@ -386,6 +426,12 @@ type GenerateOptions struct {
 	Run string
 	// Env adds environment variables for the go command.
 	Env []string
+	// Dir is the folder go generate runs in, and that Packages count
+	// from, relative to the project root, as ExeOptions.Dir. Empty means
+	// the project root.
+	//
+	// Experimental: new in 1.4.
+	Dir string
 }
 
 // Generate adds a step that runs go generate. go generate has no cache
@@ -403,11 +449,12 @@ func (b *Builder) Generate(name string, opt *GenerateOptions) *Step {
 		if o.Run != "" {
 			args = append(args, "-run", o.Run)
 		}
-		cmd := r.Command(ctx, b.goCmd, append(args, pkgs...)...)
-		cmd.Env = goEnv(nil, o.Env)
-		return r.run(cmd)
+		return r.run(b.goCommand(ctx, r, o.Dir, nil, o.Env, append(args, pkgs...)...))
 	})
 	s.autoKey = append([]string{o.Run}, pkgs...)
+	if o.Dir != "" {
+		s.autoKey = append(s.autoKey, "dir="+o.Dir)
+	}
 	return s
 }
 

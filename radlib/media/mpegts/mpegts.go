@@ -8,7 +8,12 @@
 // hvcC record in the track; AAC frames without their ADTS headers, with an
 // AudioSpecificConfig; and one packet for each frame of MPEG audio, AC-3 and
 // E-AC-3. Subtitles of transport streams are pictures or teletext pages:
-// their tracks are listed, and their packets are as the file has them.
+// their packets are as the file has them, except that those of DVB subtitles
+// are the segments alone, as Matroska has them.
+//
+// A DVB subtitle stream can carry several services, such as two languages.
+// Each is a track with its own setup; the first has the PID as its ID, the
+// others IDs above 65535, and all of them get the stream's packets.
 //
 // A transport stream has no index. Seek searches the file for the time,
 // which takes a few reads, and goes back to a picture that decoding can
@@ -34,6 +39,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/internal/annexb"
 	"git.radon.win/radon/radgo/radlib/media/internal/frames"
 	"git.radon.win/radon/radgo/radlib/media/internal/mpegvideo"
+	"git.radon.win/radon/radgo/radlib/media/internal/vfw"
 )
 
 // Errors the reader returns, possibly wrapped.
@@ -86,12 +92,14 @@ const (
 	kindADTS
 	kindMPEGAudio
 	kindAC3
+	kindDVBSub
 )
 
 // stream puts one elementary stream together.
 type stream struct {
 	pid   int
-	idx   int // in tracks
+	idx   int   // in tracks
+	also  []int // the IDs of further tracks that get the same packets
 	kind  streamKind
 	ready bool // the track has its setup
 
@@ -200,8 +208,8 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 	return rd, nil
 }
 
-// Tracks returns the program's streams; their IDs are the PIDs. Do not
-// change the slice.
+// Tracks returns the program's streams; their IDs are the PIDs, but for the
+// further services of a DVB subtitle stream. Do not change the slice.
 func (rd *Reader) Tracks() []media.Track { return rd.tracks }
 
 // Start returns the stream's own time, in ticks of 90 kHz, that the
@@ -517,8 +525,25 @@ func (rd *Reader) flush(s *stream) {
 	case kindAC3:
 		rd.sounds(s, frames.AC3, data, pts, timed)
 		return
+	case kindDVBSub:
+		// As Matroska has them: without the two bytes before the
+		// segments and the marker after them.
+		if len(data) >= 2 && data[0] == 0x20 && data[1] == 0 {
+			data = data[2:]
+			if len(data) > 0 && data[len(data)-1] == 0xff {
+				data = data[:len(data)-1]
+			}
+		}
+		if len(data) == 0 {
+			return
+		}
 	}
-	rd.queue = append(rd.queue, media.Packet{Track: id, PTS: pts, DTS: dts, Key: true, Pos: s.pesPos, Data: bytes.Clone(data)})
+	key := rd.tracks[s.idx].Codec != media.CodecMPEG4 || vfw.KeyMPEG4(data)
+	data = bytes.Clone(data)
+	rd.queue = append(rd.queue, media.Packet{Track: id, PTS: pts, DTS: dts, Key: key, Pos: s.pesPos, Data: data})
+	for _, id := range s.also {
+		rd.queue = append(rd.queue, media.Packet{Track: id, PTS: pts, DTS: dts, Key: key, Pos: s.pesPos, Data: data})
+	}
 }
 
 // mpegPictures takes a PES packet of MPEG-1 or MPEG-2 video. Its times are

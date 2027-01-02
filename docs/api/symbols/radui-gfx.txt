@@ -1,0 +1,186 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radui/gfx
+const BevelJoin = gfx.BevelJoin
+const ButtCap = gfx.ButtCap
+const ColorBurn = gfx.ColorBurn
+const ColorDodge = gfx.ColorDodge
+const ColorMode = gfx.ColorMode
+const Darken = gfx.Darken
+const DefaultTolerance = gfx.DefaultTolerance
+const Difference = gfx.Difference
+const DstAtop = gfx.DstAtop
+const DstIn = gfx.DstIn
+const DstOut = gfx.DstOut
+const DstOver = gfx.DstOver
+const EvenOdd = gfx.EvenOdd
+const Exclusion = gfx.Exclusion
+const HardLight = gfx.HardLight
+const Hue = gfx.Hue
+const Lighten = gfx.Lighten
+const Luminosity = gfx.Luminosity
+const MaxBlurSigma = gfx.MaxBlurSigma
+const MaxFilterReach = gfx.MaxFilterReach
+const MiterJoin = gfx.MiterJoin
+const Multiply = gfx.Multiply
+const NonZero = gfx.NonZero
+const Overlay = gfx.Overlay
+const Pad = gfx.Pad
+const PathClose = gfx.PathClose
+const PathCubicTo = gfx.PathCubicTo
+const PathLineTo = gfx.PathLineTo
+const PathMoveTo = gfx.PathMoveTo
+const PathQuadTo = gfx.PathQuadTo
+const Plus = gfx.Plus
+const Reflect = gfx.Reflect
+const Repeat = gfx.Repeat
+const ResampleArea = gfx.ResampleArea
+const ResampleBilinear = gfx.ResampleBilinear
+const ResampleCatmullRom = gfx.ResampleCatmullRom
+const RoundCap = gfx.RoundCap
+const RoundJoin = gfx.RoundJoin
+const Saturation = gfx.Saturation
+const Screen = gfx.Screen
+const SoftLight = gfx.SoftLight
+const SquareCap = gfx.SquareCap
+const Src = gfx.Src
+const SrcAtop = gfx.SrcAtop
+const SrcIn = gfx.SrcIn
+const SrcOut = gfx.SrcOut
+const SrcOver = gfx.SrcOver
+const Xor = gfx.Xor
+var ErrColorSyntax = gfx.ErrColorSyntax
+var Identity = gfx.Identity
+var Transparent = gfx.Transparent
+func Blur(sigma float64) FilterFunc
+func BlurMask(m *Mask, sigma float64) *Mask
+func Brightness(a float64) FilterFunc
+func ColorMatrix(m [20]float64) FilterFunc
+func Contrast(a float64) FilterFunc
+func DropShadow(offset Point, blur float64, c Color) FilterFunc
+func FromImage(img image.Image) *Surface
+func Grayscale(a float64) FilterFunc
+func HueRotate(rad float64) FilterFunc
+func Invert(a float64) FilterFunc
+func NewGradientTable(stops []Stop, opt *GradientTableOptions) *GradientTable  (experimental)
+func NewPath() *Path
+func NewSurface(w, h int) *Surface
+func NewSurfaceFrom(pix []byte, w, h, stride int) *Surface
+func Opacity(a float64) FilterFunc
+func ParseColor(s string) (Color, error)
+func Pt(x, y float64) Point
+func RGB(r, g, b uint8) Color
+func RGBA(r, g, b, a uint8) Color
+func Radial(c Point, r float64, stops ...Stop) RadialGradient
+func RasterizeMask(p *Path, m Affine, tol float64) *Mask
+func RasterizeMaskClip(p *Path, m Affine, tol float64, clip image.Rectangle) *Mask
+func RectFrom(r image.Rectangle) Rect
+func Resize(src *Surface, w, h int, r Resample) *Surface
+func Rotate(rad float64) Affine
+func Saturate(s float64) FilterFunc
+func Scale(sx, sy float64) Affine
+func Sepia(a float64) FilterFunc
+func Translate(x, y float64) Affine
+type Affine = gfx.Affine
+type BlendMode = gfx.BlendMode
+type Canvas = gfx.Canvas
+type Cap = gfx.Cap
+type Color = gfx.Color
+type ConicGradient = gfx.ConicGradient
+type FillRule = gfx.FillRule
+type Filter = gfx.Filter
+type FilterFunc = gfx.FilterFunc
+type FilterStep = gfx.FilterStep  (experimental)
+type GradientTable = gfx.GradientTable  (experimental)
+type GradientTableOptions = gfx.GradientTableOptions  (experimental)
+type Join = gfx.Join
+type LinearGradient = gfx.LinearGradient
+type Mask = gfx.Mask
+type Paint = gfx.Paint
+type Path = gfx.Path
+type PathOp = gfx.PathOp
+type Pattern = gfx.Pattern
+type Point = gfx.Point
+type RadialGradient = gfx.RadialGradient
+type Rasterizer = gfx.Rasterizer
+type Rect = gfx.Rect
+type Resample = gfx.Resample
+type Spread = gfx.Spread
+type Stop = gfx.Stop
+type StrokeStyle = gfx.StrokeStyle
+type Surface = gfx.Surface
+
+== radui/gfx/effect (experimental)
+func New(layers ...Layer) (*Effect, error)
+type Effect struct
+func (e *Effect) Draw(c gfx.Canvas, dst gfx.Rect)
+func (e *Effect) Release()
+func (e *Effect) Render(w, h int) *gfx.Surface
+func (e *Effect) Reset()
+func (e *Effect) Set(name string, v ...float64) error
+func (e *Effect) SetData(name string, data []float32) error
+func (e *Effect) SetImage(name string, s *gfx.Surface) error
+func (e *Effect) SetMouse(x, y float64, down bool)
+func (e *Effect) SetRepeat(name string, on bool) error
+func (e *Effect) Step(d time.Duration)
+type Error struct
+field Error.Col int
+func (e *Error) Error() string
+field Error.Layer string
+field Error.Line int
+field Error.Msg string
+type Layer struct
+field Layer.Float bool
+field Layer.Name string
+field Layer.Repeat bool
+field Layer.Scale float64
+field Layer.Size image.Point
+field Layer.Source string
+
+== radui/gfx/gpu
+func New(opt *Options) *Renderer
+type Options struct
+field Options.CacheBytes int
+type Renderer struct
+func (r *Renderer) WindowRenderer() *render.Renderer  (experimental)
+
+== radui/gfx/pdfcanvas
+func NewDocument(w *pdf.Writer) *Document
+type Canvas struct
+func (c *Canvas) BackdropFilter(*gfx.Path, gfx.Filter)
+func (c *Canvas) Clear(col gfx.Color)
+func (c *Canvas) ClipPath(p *gfx.Path)
+func (c *Canvas) ClipRect(r gfx.Rect)
+func (c *Canvas) Concat(m gfx.Affine)
+func (c *Canvas) DrawGlyphs(run text.Run, src string, x, y float64, paint gfx.Paint) bool
+func (c *Canvas) DrawImage(src *gfx.Surface, dst gfx.Rect)
+func (c *Canvas) DrawMask(m *gfx.Mask, x, y int, paint gfx.Paint)
+func (c *Canvas) DrawShadow(p *gfx.Path, offset gfx.Point, blur float64, col gfx.Color)
+func (c *Canvas) Fill(p *gfx.Path, paint gfx.Paint)
+func (c *Canvas) FillRect(r gfx.Rect, paint gfx.Paint)
+func (c *Canvas) Page() *pdf.Canvas
+func (c *Canvas) ResetClip()
+func (c *Canvas) Resolution() float64
+func (c *Canvas) Restore()
+func (c *Canvas) Rotate(rad float64)
+func (c *Canvas) Save()
+func (c *Canvas) SaveFilterLayer(alpha float64, mode gfx.BlendMode, f gfx.Filter)
+func (c *Canvas) SaveLayer(alpha float64, mode gfx.BlendMode)
+func (c *Canvas) Scale(sx, sy float64)
+func (c *Canvas) SetAlpha(a float64)
+func (c *Canvas) SetBlendMode(gfx.BlendMode)
+func (c *Canvas) SetTransform(m gfx.Affine)
+func (c *Canvas) Size() (w, h int)
+func (c *Canvas) Stroke(p *gfx.Path, st gfx.StrokeStyle, paint gfx.Paint)
+func (c *Canvas) ToPage(p gfx.Point) gfx.Point
+func (c *Canvas) Transform() gfx.Affine
+func (c *Canvas) Translate(x, y float64)
+type Document struct
+func (d *Document) NewCanvas(page *pdf.Canvas, opt *Options) *Canvas
+func (d *Document) Writer() *pdf.Writer
+type Options struct
+field Options.Height float64
+field Options.Origin gfx.Point
+field Options.Resolution float64
+field Options.Width float64

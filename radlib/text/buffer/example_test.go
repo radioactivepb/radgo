@@ -103,6 +103,18 @@ func ExampleSnapshot_PosUnits() {
 	// {0 9} {0 7}
 }
 
+func ExampleSnapshot_PosUnits_graphemes() {
+	// A status bar counts what the reader sees as characters, from one.
+	s := buffer.NewString("first\ncafe\u0301 👩‍🚀 ok").Snapshot()
+	off := s.Index([]byte("ok"), 0)
+	p := s.PosUnits(off, buffer.Graphemes)
+	fmt.Printf("Ln %d, Col %d\n", p.Line+1, p.Col+1)
+	fmt.Println(s.Pos(off).Col, "bytes;", s.OffsetUnits(p, buffer.Graphemes) == off)
+	// Output:
+	// Ln 2, Col 8
+	// 19 bytes; true
+}
+
 func ExampleSnapshot_NextWord() {
 	s := buffer.NewString("go to the next word").Snapshot()
 	off := 0

@@ -86,10 +86,17 @@ func begin(t testing.TB, c *Canvas) {
 	}
 }
 
+// end sends a frame off and waits for it, as windows do: a slow card would
+// fall ever further behind otherwise, and End would fail with
+// device.ErrBusy.
 func end(t testing.TB, c *Canvas) {
 	t.Helper()
-	if _, err := c.End(nil); err != nil {
+	f, err := c.End(nil)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !f.Wait(time.Minute) {
+		t.Fatal("the card doesn't get done")
 	}
 }
 
@@ -108,17 +115,17 @@ func difference(got, want *gfx.Surface, limit int) (n int, worst string) {
 	most := 0
 	for y := range want.H {
 		for x := range want.W {
-			i := y*want.Stride + x*4
+			g, w := got.Pix[y*got.Stride+x*4:][:4], want.Pix[y*want.Stride+x*4:][:4]
 			off := 0
-			for k := range 4 {
-				off = max(off, int(got.Pix[i+k])-int(want.Pix[i+k]), int(want.Pix[i+k])-int(got.Pix[i+k]))
+			for k := range g {
+				off = max(off, int(g[k])-int(w[k]), int(w[k])-int(g[k]))
 			}
 			if off > limit {
 				n++
 			}
 			if off > most {
 				most = off
-				worst = fmt.Sprintf("off by %d at (%d,%d): %v, want %v", off, x, y, got.Pix[i:i+4], want.Pix[i:i+4])
+				worst = fmt.Sprintf("off by %d at (%d,%d): %v, want %v", off, x, y, g, w)
 			}
 		}
 	}

@@ -30,6 +30,7 @@ type pipelineKey struct {
 
 var formats = [device.NumFormats]uint32{
 	device.R8: formatR8, device.BGRA8: formatBGRA8, device.RG8: formatRG8, device.R16: formatR16, device.RG16: formatRG16,
+	device.RGBA16F: formatRGBA16F,
 }
 
 var factors = [device.NumFactors]uint32{
@@ -77,10 +78,28 @@ func (d *Device) pipeline(b *chelper.Batch, k pipelineKey) (uint64, error) {
 	if k.shader >= device.NumShaders || k.blend.Src >= device.NumFactors || k.blend.Dst >= device.NumFactors || int(k.format) >= len(formats) {
 		return 0, errors.New("vulkan: no such pipeline")
 	}
+	h, err := d.makePipeline(b, pipelineParts{modules: d.modules[k.shader], layout: d.layout, blend: k.blend, format: k.format})
+	if err == nil {
+		d.pipelines[k] = h
+	}
+	return h, err
+}
+
+// pipelineParts is what one pipeline has and another hasn't.
+type pipelineParts struct {
+	modules [2]uint64 // of the vertex and the fragment shader
+	layout  uint64
+	cache   uint64 // or 0
+	blend   device.Blend
+	format  device.Format
+}
+
+// makePipeline has the driver make a pipeline.
+func (d *Device) makePipeline(b *chelper.Batch, k pipelineParts) (uint64, error) {
 	entry := b.String("main")
 	stp, stages := chelper.Slice[pipelineShaderStageCreateInfo](b, 2)
-	stages[0] = pipelineShaderStageCreateInfo{SType: 18, Stage: shaderVertex, Module: d.modules[k.shader][0], PName: entry}
-	stages[1] = pipelineShaderStageCreateInfo{SType: 18, Stage: shaderFragment, Module: d.modules[k.shader][1], PName: entry}
+	stages[0] = pipelineShaderStageCreateInfo{SType: 18, Stage: shaderVertex, Module: k.modules[0], PName: entry}
+	stages[1] = pipelineShaderStageCreateInfo{SType: 18, Stage: shaderFragment, Module: k.modules[1], PName: entry}
 	vip, vi := chelper.New[pipelineVertexInputStateCreateInfo](b)
 	vi.SType = 19
 	iap, ia := chelper.New[pipelineInputAssemblyStateCreateInfo](b)
@@ -113,14 +132,13 @@ func (d *Device) pipeline(b *chelper.Batch, k pipelineKey) (uint64, error) {
 	*info = graphicsPipelineCreateInfo{
 		SType: 28, PNext: rip, StageCount: 2, PStages: stp, PVertexInputState: vip, PInputAssemblyState: iap,
 		PViewportState: vpp, PRasterizationState: rsp, PMultisampleState: msp, PColorBlendState: cbp, PDynamicState: dyp,
-		Layout: d.layout, BasePipelineIndex: -1,
+		Layout: k.layout, BasePipelineIndex: -1,
 	}
 	hp, h := chelper.New[uint64](b)
-	b.Call(d.dv.CreateGraphicsPipelines, d.dev, 0, 1, uint64(ip), 0, uint64(hp)).Check()
+	b.Call(d.dv.CreateGraphicsPipelines, d.dev, k.cache, 1, uint64(ip), 0, uint64(hp)).Check()
 	b.Timeout = d.lim.pipeline
 	if err := b.Run(); err != nil {
 		return 0, err
 	}
-	d.pipelines[k] = *h
 	return *h, nil
 }

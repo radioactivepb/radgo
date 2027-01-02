@@ -53,6 +53,8 @@ type Device struct {
 	raster   object
 	blends   map[device.Blend]object
 	sizes    object // the constant buffer
+	parts    programParts
+	programs []*program // that can be used
 	streams  [2]streamBuffer
 	args     arguments
 	lim      limits
@@ -80,6 +82,8 @@ type arguments struct {
 	from     box
 	color    [4]float32
 	resource [resources]object
+	sampler  [device.MaxTextures]object
+	answer   [2]uint64
 	target   object
 	buffer   object
 	stride   uint32
@@ -87,9 +91,9 @@ type arguments struct {
 	mapped   mapped
 }
 
-// resources is how many of the pixel shader's slots are used: the textures
-// and the words.
-const resources = device.Slots + 1
+// resources is how many of the pixel shader's slots are used: by our own shaders
+// the first for the textures and the words, by programs of apps up to all.
+const resources = max(device.Slots+1, device.MaxTextures)
 
 var pixelShaders = [device.NumShaders]string{
 	device.Paint: "paint.frag", device.Composite: "composite.frag", device.PaintLCD: "paint_lcd.frag", device.Effects: "effects.frag",
@@ -248,6 +252,9 @@ func (d *Device) create(adapter object, driver uintptr, debug bool) error {
 
 func (d *Device) setup() error {
 	d.info.MaxTexture, d.info.DualSource = 16384, true // as every card of level 11
+	if d3dCompile.Find() == nil {
+		d.info.Programs = device.HLSL
+	}
 	vs, err := shaders.Compiled("paint.vert")
 	if err != nil {
 		return err
@@ -400,6 +407,11 @@ func (d *Device) Close() {
 	for i := range d.streams {
 		d.streams[i].release()
 	}
+	for _, p := range d.programs {
+		p.release()
+	}
+	d.programs = nil
+	d.parts.release()
 	for _, x := range []object{d.vertex, d.layout, d.raster, d.sizes, d.queue, d.dxgi, d.ctx, d.dev} {
 		x.release()
 	}

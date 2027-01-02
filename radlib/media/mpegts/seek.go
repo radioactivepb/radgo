@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"slices"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
@@ -134,7 +135,7 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 				break
 			}
 		}
-	} else if s = rd.streams[track]; s == nil {
+	} else if s = rd.streams[track&0xffff]; s == nil || track != s.pid && !slices.Contains(s.also, track) {
 		return errors.New("mpegts: no such track")
 	}
 	target := media.FromDuration(seekat.Before(t, 0), clock) // from start
@@ -156,6 +157,9 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	// Read on from before it to the last place to begin at; while there is
 	// none, begin further back.
 	id := rd.tracks[s.idx].ID
+	if track != 0 {
+		id = track // one of a stream's tracks
+	}
 	for back := int64(1 << 20); ; back *= 4 {
 		from := max(rd.begin, align(lo-back))
 		if err := rd.reset(from); err != nil {

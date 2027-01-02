@@ -19,6 +19,10 @@ type simTerm struct {
 	pend bool
 	awm  bool
 	esc  []byte // an unfinished escape sequence
+	// The cursor saved by ESC 7, y from the screen's top, and the answers
+	// to questions for the size.
+	sx, sy  int
+	answers [][2]int
 	// edge: the last reflow left the cursor just after text that
 	// fills its row, where terminals differ (simOpt.nextRow).
 	edge bool
@@ -132,6 +136,16 @@ func (t *simTerm) Write(p []byte) (int, error) {
 		switch {
 		case c == 0x1b:
 			j := i + 1
+			if j < len(s) && s[j] == '7' {
+				t.sx, t.sy = t.x, t.y-t.top
+				i = j + 1
+				continue
+			}
+			if j < len(s) && s[j] == '8' {
+				t.x, t.y, t.pend = t.sx, t.top+t.sy, false
+				i = j + 1
+				continue
+			}
 			if j < len(s) && s[j] != '[' {
 				panic("simTerm: unknown escape " + s[i:])
 			}
@@ -178,6 +192,8 @@ func (t *simTerm) csi(params string, final byte) {
 		t.awm = true
 	case params == "?7" && final == 'l':
 		t.awm, t.pend = false, false
+	case params == "18" && final == 't':
+		t.answers = append(t.answers, [2]int{t.w, t.h})
 	case strings.HasPrefix(params, "?"), final == 'm':
 	case final == 'A':
 		t.y, t.pend = max(t.top, t.y-one), false

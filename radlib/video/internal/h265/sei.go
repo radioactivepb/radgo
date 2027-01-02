@@ -3,6 +3,7 @@ package h265
 // sei is what the package takes from the SEI messages of a picture (annex D).
 type sei struct {
 	picStruct   int // -1 when not told
+	source      int // source_scan_type: 0 is interlaced, 1 progressive
 	recovery    bool
 	recoveryPOC int32 // recovery_poc_cnt
 }
@@ -39,7 +40,7 @@ func (s *sei) read(nal []byte, frameField bool) {
 		case 1: // pic_timing
 			if frameField {
 				if v := int(p.u(4)); p.err == nil {
-					s.picStruct = v
+					s.picStruct, s.source = v, int(p.u(2))
 				}
 			}
 		case 6: // recovery_point
@@ -48,4 +49,17 @@ func (s *sei) read(nal []byte, frameField bool) {
 			}
 		}
 	}
+}
+
+// interlaced reports whether a picture of s is a frame that holds two fields
+// from different times (table D.2).
+func (s *sei) interlaced(of *SPS) bool {
+	if s.picStruct < 0 || of.VUI != nil && of.VUI.FieldSeqFlag {
+		return false
+	}
+	if s.source == 0 || s.source == 1 {
+		return s.source == 0
+	}
+	p := &of.ProfileTierLevel
+	return (s.picStruct == 3 || s.picStruct == 4) && p.GeneralInterlacedSourceFlag && !p.GeneralProgressiveSourceFlag
 }

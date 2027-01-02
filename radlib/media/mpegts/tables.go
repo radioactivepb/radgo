@@ -212,7 +212,7 @@ func describe(e entry) (streamKind, media.Track) {
 	case 0x02:
 		return video(kindMPEGVideo, media.CodecMPEG2)
 	case 0x10:
-		return video(kindOther, "mpeg4")
+		return video(kindOther, media.CodecMPEG4)
 	case 0x1b:
 		return video(kindAVC, media.CodecH264)
 	case 0x24:
@@ -248,11 +248,43 @@ func describe(e entry) (streamKind, media.Track) {
 	case registration == "Opus":
 		return audio(kindOther, media.CodecOpus)
 	case has[0x59]:
-		return other(media.KindSubtitle, "dvb_subtitle")
+		if s := services(e.descriptors); len(s) > 0 {
+			t.Language, t.CodecPrivate = s[0].language, s[0].setup
+		}
+		t.Kind, t.Codec = media.KindSubtitle, media.CodecDVBSub
+		return kindDVBSub, t
 	case has[0x56]:
 		return other(media.KindSubtitle, "dvb_teletext")
 	}
 	return other(media.KindData, fmt.Sprintf("mpegts:0x%02x", e.streamType))
+}
+
+// service is one subtitle service of a DVB subtitle stream, as its
+// descriptor has it.
+type service struct {
+	language string
+	setup    []byte // media.Track's CodecPrivate
+}
+
+// maxServices bounds the services that one stream makes tracks of.
+const maxServices = 16
+
+// services reads the subtitling descriptors of a stream: for each service
+// its language, type, composition page and ancillary page.
+func services(descriptors []byte) (out []service) {
+	for d := descriptors; len(d) >= 2 && 2+int(d[1]) <= len(d); d = d[2+int(d[1]):] {
+		if d[0] != 0x59 {
+			continue
+		}
+		for b := d[2 : 2+int(d[1])]; len(b) >= 8 && len(out) < maxServices; b = b[8:] {
+			s := service{setup: []byte{b[4], b[5], b[6], b[7], b[3]}}
+			if isLanguage(b[:3]) {
+				s.language = string(b[:3])
+			}
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func isLanguage(b []byte) bool {
@@ -279,6 +311,8 @@ func (rd *Reader) addStreams(pr *program) {
 		}
 		s := &stream{pid: e.pid, idx: len(rd.tracks), kind: kind, cc: -1}
 		switch kind {
+		case kindDVBSub:
+			s.ready = true
 		case kindAVC, kindHEVC:
 			s.annex = &annexb.Stream{HEVC: kind == kindHEVC}
 		case kindMPEGVideo:
@@ -289,5 +323,17 @@ func (rd *Reader) addStreams(pr *program) {
 		rd.streams[e.pid] = s
 		rd.order = append(rd.order, s)
 		rd.tracks = append(rd.tracks, t)
+		// One stream can carry several services: each further one is a
+		// track of its own, and gets the stream's packets too.
+		if kind == kindDVBSub {
+			for i, other := range services(e.descriptors) {
+				if i == 0 {
+					continue
+				}
+				t.ID, t.Language, t.CodecPrivate = e.pid|i<<16, other.language, other.setup
+				s.also = append(s.also, t.ID)
+				rd.tracks = append(rd.tracks, t)
+			}
+		}
 	}
 }

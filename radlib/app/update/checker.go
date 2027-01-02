@@ -139,8 +139,6 @@ func NewChecker(u *Updater, st State, save func(State) error) *Checker {
 // ErrNoAsset, Start and Healthy do nothing, Rollback returns
 // ErrNoPrevious, a Trial in st is ignored, and Updater returns nil.
 // What f finds is not signed (see Forge).
-//
-// Experimental: new in 1.0, with Forge.
 func NewForgeChecker(f *Forge, st State, save func(State) error) *Checker {
 	return &Checker{f: f, st: st, save: save, now: time.Now}
 }

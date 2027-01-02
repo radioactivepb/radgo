@@ -150,6 +150,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`media/tags`](../media/tags) | reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art. |
 | [`media/vorbis`](../media/vorbis) | decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files. |
 | [`media/wav`](../media/wav) | reads and writes WAVE audio files (.wav), and plays the uncompressed sound of Matroska, MP4, MOV and CAF files. |
+| [`net/airplay`](../net/airplay) | plays sound on AirPlay 2 speakers: HomePods, Apple TVs, Macs and other makers' speakers, one or several at once and in step. |
 | [`net/altsvc`](../net/altsvc) | parses the Alt-Svc header field (RFC 7838) and keeps the alternative services a client has learned, such as an HTTP/3 endpoint for an origin first reached over HTTP/1.1 or HTTP/2. |
 | [`net/bloburl`](../net/bloburl) | is a blob URL store (W3C File API 8): it mints "blob:<origin>/<uuid>" URLs for in-memory or file-backed data, resolves them, and revokes them. |
 | [`net/cookiejar`](../net/cookiejar) | is a cookie store following RFC 6265bis (the current revision of HTTP State Management): Set-Cookie parsing, the storage model with Secure/__Secure-/__Host- rules, SameSite enforcement, partitioned cookies (CHIPS), eviction limits, and saving to disk. |
@@ -277,6 +278,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`video/av1`](../video/av1) | is a pure-Go AV1 video decoder. |
 | [`video/decode`](../video/decode) | decodes video with the decoder that comes with the system: VideoToolbox on macOS, Media Foundation on Windows, Vulkan Video on Linux. |
 | [`video/mpeg2`](../video/mpeg2) | decodes MPEG-2 and MPEG-1 video, as on DVDs, in recordings of television and in older files. |
+| [`video/mpeg4`](../video/mpeg4) | decodes MPEG-4 Part 2 video, which DivX and Xvid write. |
 | [`video/vp8`](../video/vp8) | decodes VP8 video, as in older WebM files and video calls. |
 | [`video/vp9`](../video/vp9) | decodes VP9 video: all four profiles, with 8, 10 and 12 bits and every kind of chroma subsampling. |
 | [`web/css`](../web/css) | parses CSS following CSS Syntax Module Level 3 (Editor's Draft, December 2026), including CSS Nesting: blocks mix declarations and nested rules, and declarations that follow a nested rule are kept in order as NestedDeclarations rules. |

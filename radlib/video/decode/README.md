@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/video/decode"
 ```
 
-Package decode decodes video with the decoder that comes with the system: VideoToolbox on macOS, Media Foundation on Windows, Vulkan Video on Linux. They use the graphics card's video unit where there is one, so a film costs next to no processor time. Where the system has none, AV1, VP9, VP8, MPEG\-2 and MPEG\-1 fall back to this module's own decoders (radlib/video/av1, vp9, vp8 and mpeg2), which need nothing from it.
+Package decode decodes video with the decoder that comes with the system: VideoToolbox on macOS, Media Foundation on Windows, Vulkan Video on Linux. They use the graphics card's video unit where there is one, so a film costs next to no processor time. Where the system has none, AV1, VP9, VP8, MPEG\-2, MPEG\-1 and MPEG\-4 Part 2 (DivX, Xvid) fall back to this module's own decoders (radlib/video/av1, vp9, vp8, mpeg2 and mpeg4), which need nothing from it.
 
 ### Quick start
 
@@ -27,6 +27,10 @@ for {
 	}
 }
 ```
+
+### Interlaced video
+
+H.265 can send interlaced video with one field, every second row of a frame, in each picture, and the system's decoders then give out pictures of half the height. The Decoder puts two of them together, so that such video comes out as frames like other interlaced video; see \[video.Frame\].Interlaced. These frames are in the processor's memory also with \[Options\].KeepOnCard.
 
 ### Components
 

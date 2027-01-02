@@ -105,10 +105,13 @@ func (s *Screen) scrollWork(n int) int64 {
 // never answer: a path in a network mount whose server is gone holds
 // whoever looks at it, also in calls that take no time limit (#495).
 const (
-	maxLateReads = 2                      // reads without an answer yet; more are refused at once
-	freeWait     = 100 * time.Millisecond // of waiting for a file that is not counted as work
-	waitWork     = 4 * workPerSec         // for a second of it past that: at most a quarter of the time is spent waiting
+	maxLateReads = 2              // reads without an answer yet; more are refused at once
+	waitWork     = 4 * workPerSec // for a second of waiting past freeWait: at most a quarter of the time is spent waiting
 )
+
+// freeWait is how long a file is waited for before that counts as work. A
+// variable for tests.
+var freeWait = 100 * time.Millisecond
 
 // fileWait is how long a file is waited for. A variable for tests.
 var fileWait = time.Second

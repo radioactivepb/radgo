@@ -2,6 +2,7 @@ package shade
 
 import (
 	"math"
+	"time"
 	"unsafe"
 )
 
@@ -613,7 +614,14 @@ type Run struct {
 	set  []uint32
 	tex  []*Texture
 	w, h int
+
+	// Until, if not zero, is when Rows gives up.
+	Until time.Time
 }
+
+// costly is the cost of a pixel from which on Rows looks at the clock all
+// along a row, and not only where that begins.
+const costly = 1 << 10
 
 var black = &Texture{W: 1, H: 1, Bytes: make([]byte, 4)}
 
@@ -662,8 +670,9 @@ func (r *Run) Worker(old *Worker) *Worker {
 }
 
 // Rows draws the rows y and y+1, y being even, and gives the colours of each
-// to put: red, green, blue and alpha of n pixels from x on.
-func (w *Worker) Rows(y int, put func(x, y, n int, c *[4][]float32)) {
+// to put: red, green, blue and alpha of n pixels from x on. It returns how many
+// pixels of each are done, which are fewer than all if Until came.
+func (w *Worker) Rows(y int, put func(x, y, n int, c *[4][]float32)) int {
 	r := w.run
 	m := w.m
 	px, py := m.regs[posX].floats(), m.regs[posY].floats()
@@ -671,6 +680,9 @@ func (w *Worker) Rows(y int, put func(x, y, n int, c *[4][]float32)) {
 		py[i] = float32(r.h-y-i/rowLanes) - 0.5
 	}
 	for x := 0; x < r.w; x += rowLanes {
+		if (x == 0 || r.code.Cost > costly) && !r.Until.IsZero() && time.Now().After(r.Until) {
+			return x
+		}
 		for i := range px {
 			px[i] = float32(x+i%rowLanes) + 0.5
 		}
@@ -687,6 +699,7 @@ func (w *Worker) Rows(y int, put func(x, y, n int, c *[4][]float32)) {
 			put(x, y+row, n, c)
 		}
 	}
+	return r.w
 }
 
 func (t *Texture) texel(x, y int, c *[4]float32) {

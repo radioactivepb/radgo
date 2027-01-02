@@ -33,13 +33,13 @@ var ErrEnded = errors.New("the process with the graphics driver has ended")
 
 var errChanged = errors.New("the program was changed since it was started")
 
-// program is the file that the app was started from.
-var program os.FileInfo
+// origin is the file that the app was started from.
+var origin os.FileInfo
 
 // Remember notes which file that is. It is for the start of the app.
 func Remember() {
 	if exe, err := os.Executable(); err == nil {
-		program = identify(exe)
+		origin = identify(exe)
 	}
 }
 
@@ -60,46 +60,83 @@ func sameProgram(was, now os.FileInfo) bool {
 	return os.SameFile(was, now) && was.Size() == now.Size() && was.ModTime().Equal(now.ModTime())
 }
 
-// version is what the app and the helper have to have in common. The
-// program's file may be another one than the app was started from.
-func version() string {
-	v := fmt.Sprintf("radgo gpu helper %d %s %s/%s\n", protocol, runtime.Version(), runtime.GOOS, runtime.GOARCH)
-	if i, ok := debug.ReadBuildInfo(); ok {
-		v += i.String()
+// ownProgram is program for an app that is its own helper.
+func ownProgram() (path string, separate bool, err error) {
+	if path, err = os.Executable(); err != nil {
+		return "", false, err
 	}
-	return v
+	// Another version of the program may not know of helpers, and would come
+	// up as a second app.
+	if now, err := os.Stat(path); err != nil {
+		return "", false, err
+	} else if origin != nil && !sameProgram(origin, now) {
+		return "", false, errChanged
+	}
+	return path, false, nil
+}
+
+// version is what the app and the helper have to have in common. The
+// program's file may be another one than the app was started from. Of a
+// separate program only the first line has to be the same.
+func version() string {
+	i, _ := debug.ReadBuildInfo()
+	return fmt.Sprintf("radgo gpu helper %d %s %s/%s %s\n%v", protocol, runtime.Version(), runtime.GOOS, runtime.GOARCH, radgo(i), i)
+}
+
+// radgo returns which version of this module a program was built with, as far
+// as Go knows. In this module's own checkout, whether there are changes that
+// aren't committed doesn't count: building the first program can be what
+// makes one.
+func radgo(i *debug.BuildInfo) string {
+	if i == nil {
+		return ""
+	}
+	for _, m := range append(i.Deps, &i.Main) {
+		if m.Path != "git.radon.win/radon/radgo" {
+			continue
+		}
+		if m.Replace != nil {
+			m = m.Replace
+		}
+		return strings.TrimSuffix(m.Version, "+dirty")
+	}
+	return ""
+}
+
+// sameVersion reports whether the helper is one for this app.
+func sameVersion(helper string, separate bool) bool {
+	app := version()
+	if separate {
+		app, _, _ = strings.Cut(app, "\n")
+		helper, _, _ = strings.Cut(helper, "\n")
+	}
+	return helper == app
 }
 
 // process is a running helper, as the app sees it.
 type process struct {
-	cmd   *exec.Cmd
-	in    *os.File // for orders
-	out   *os.File // for what the helper says
-	link  *link    // for memory and other things that aren't bytes
-	text  *errorText
-	ended chan struct{}
-	inEnd sync.Once
+	cmd      *exec.Cmd
+	separate bool     // the helper isn't the app's own program
+	in       *os.File // for orders
+	out      *os.File // for what the helper says
+	link     *link    // for memory and other things that aren't bytes
+	text     *errorText
+	ended    chan struct{}
+	inEnd    sync.Once
 
 	dismissed atomic.Bool // the app has ended it to start itself anew
 }
 
+// programToStart is program, which tests replace.
+var programToStart = program
+
 // start starts a helper and waits until it says that it is there.
 func start(limit time.Duration) (*process, error) {
-	if err := unavailable(); err != nil {
-		return nil, err
-	}
-	exe, err := os.Executable()
+	exe, separate, err := programToStart()
 	if err != nil {
 		return nil, err
 	}
-	// Another version of the program may not know of helpers, and would come
-	// up as a second app.
-	if now, err := os.Stat(exe); err != nil {
-		return nil, err
-	} else if program != nil && !sameProgram(program, now) {
-		return nil, errChanged
-	}
-	p := &process{text: &errorText{}, ended: make(chan struct{})}
+	p := &process{separate: separate, text: &errorText{}, ended: make(chan struct{})}
 	p.cmd = &exec.Cmd{
 		Path: exe, Args: []string{exe, "gpu-helper"}, // for lists of processes
 		Dir: filepath.Dir(exe), Stderr: p.text,
@@ -121,7 +158,7 @@ func start(limit time.Duration) (*process, error) {
 	p.in, p.out = in, out
 	if p.link, err = prepare(p.cmd); err == nil {
 		p.cmd.Env = append(p.cmd.Env, variable+"="+inherit(p.cmd, theirs, theirs2))
-		if err = restart.Start(p.cmd.Start, p.dismiss, p.ended); err != nil {
+		if err = restart.Start(func() error { return p.link.start(p.cmd) }, p.dismiss, p.ended); err != nil {
 			p.link.close()
 		}
 	}
@@ -153,8 +190,11 @@ func (p *process) hello(limit time.Duration) error {
 		r := &Reader{b: body}
 		if err != nil {
 			err = fmt.Errorf("it ended at once: %s", p.how(err))
-		} else if op != sayHello || r.Text() != version() {
+		} else if op != sayHello || !sameVersion(r.Text(), p.separate) {
 			err = errChanged
+			if p.separate {
+				err = fmt.Errorf("%s was built with another version of radgo or of Go than the app", p.cmd.Path)
+			}
 		}
 		said <- err
 	}()
@@ -168,7 +208,10 @@ func (p *process) hello(limit time.Duration) error {
 	case <-t.C:
 		return fmt.Errorf("it said nothing for %v", limit)
 	}
-	return p.link.connect(p.cmd.Process.Pid, time.Until(until))
+	if err := p.link.connect(p.cmd.Process.Pid, time.Until(until)); err != nil {
+		return fmt.Errorf("it didn't connect to the app: %s", p.how(err))
+	}
+	return nil
 }
 
 // stop tells the helper to end.

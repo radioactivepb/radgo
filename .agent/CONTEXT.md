@@ -1,11 +1,13 @@
 # Current state
 
-At setup on 2026-12-31 UTC, Forgejo main was at c1450eb and the latest
-published release was v1.3.3. [PR #825](https://git.radon.win/radon/radgo/pulls/825) merged the
-NVIDIA AV1, RADV VP9 and cross-device rendering fixes. See the
-[changelog](../CHANGELOG.md) for release details.
+2027-01-01 (CT). Latest release: v1.3.4 (main). Goal from Josh: finish and
+close every issue, pull request and branch, next release first, then move on.
 
-The root project documents removed on 2026-12-30 were folded into these
-records. No follow-up product work is assigned here. Check the live tracker for
-owners and branch status. [PR #809](https://git.radon.win/radon/radgo/pulls/809) was still open,
-so its handoff changes are proposals.
+- `main`: 1.3.4, notes, and the GitHub copy's quick end when nothing is new.
+- `v1.4`: 1.4.0, waiting for its full CI runs.
+- `v1.5`: Theora, Motion JPEG, MPEG-DASH, captions and teletext, video
+  without a graphics card at a fifth of the cost, mDNS on Windows, icons and
+  small widgets. Listed in the [changelog](../CHANGELOG.md) there.
+- In work for 1.5, one branch each: faster VP9 and AV1, WavPack, Speex and
+  ADPCM, hung Mac drivers, runaway effects, faster start, the gaps against
+  Fyne, screen readers, file and desktop faults, long fuzzing.

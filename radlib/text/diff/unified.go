@@ -206,6 +206,11 @@ func Unified(oldName, newName string, a, b []byte, opt *UnifiedOptions) (*FilePa
 // sectionText cuts a section line to limit bytes, without splitting a
 // UTF-8 sequence, and drops trailing white space, as diff and git do.
 func sectionText(s string, limit int) string {
+	// A hunk line has no room for a line break, and a lone carriage
+	// return is one to what reads the patch.
+	if i := strings.IndexByte(s, '\r'); i >= 0 {
+		s = s[:i]
+	}
 	if len(s) > limit {
 		s = s[:limit]
 		for len(s) > 0 && !utf8.ValidString(s) {

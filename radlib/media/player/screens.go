@@ -181,12 +181,53 @@ func (s *screens) showing(now time.Duration) int {
 	return -1
 }
 
+// listed has pictures of the program, which can be read in any order.
+type listed struct {
+	list subtitle.PictureList
+	last int              // the one that was read last, or -1
+	s    *subtitle.Screen // it, or nil if it is damaged
+}
+
+// at is as that of screens.
+func (l *listed) at(now time.Duration) (show *subtitle.Screen, next time.Duration) {
+	count := l.list.Len()
+	n := sort.Search(count, func(i int) bool { return l.list.Start(i) > now })
+	if n < count {
+		next = l.list.Start(n)
+	}
+	if n == 0 {
+		return nil, next
+	}
+	if l.last != n-1 {
+		l.last, l.s = n-1, nil
+		if s, err := l.list.Screen(n - 1); err == nil {
+			l.s = &s
+		}
+	}
+	if l.s == nil || len(l.s.Pictures) == 0 {
+		return nil, next
+	}
+	if end := l.s.End; end > 0 {
+		if end <= now {
+			return nil, next
+		}
+		if next == 0 || end < next {
+			next = end
+		}
+	}
+	return l.s, next
+}
+
 // screen returns what a track of pictures shows at a moment. ok is false if
 // the track isn't one.
 func (x *texts) screen(id int, now time.Duration) (show *subtitle.Screen, next time.Duration, ok bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	t := x.tracks[id]
+	if t != nil && t.list != nil {
+		show, next = t.list.at(now)
+		return show, next, true
+	}
 	if t == nil || t.screens == nil {
 		return nil, 0, false
 	}

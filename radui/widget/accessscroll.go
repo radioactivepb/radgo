@@ -264,14 +264,18 @@ func (t *Table) accessCells(c *AccessContext) func(i, rowKey int, row *a11y.Node
 			}
 			ids.keys[at], ids.at[key] = key, at
 			var b gfx.Rect
+			states := row.States & a11y.Offscreen
 			if t.shown(col) {
-				cr := t.colRect(col, box.H)
+				cr, off := t.accessSide(t.colRect(col, box.H))
 				b = gfx.Rect{X: cr.X, Y: box.Y, W: cr.W, H: box.H}
+				if off {
+					states |= a11y.Offscreen
+				}
 			}
 			n := &a11y.Node{
 				ID:      uint64(ids.aid)<<32 | uint64(key),
 				Role:    a11y.RoleTableCell,
-				States:  row.States & a11y.Offscreen,
+				States:  states,
 				Bounds:  moved(b, c.origin.X, c.origin.Y),
 				Cell:    &a11y.Cell{Row: i, Col: pos},
 				Actions: []a11y.Action{a11y.Click},
@@ -285,11 +289,15 @@ func (t *Table) accessCells(c *AccessContext) func(i, rowKey int, row *a11y.Node
 }
 
 // cellRow returns the list and the key of the row that a request for the
-// cell key is carried out on, or nil for a cell that is gone.
-func (t *Table) cellRow(key uint32) (Widget, int) {
+// cell key is carried out on, or nil for a cell that is gone, and the
+// cell's column.
+func (t *Table) cellRow(key uint32) (w Widget, row, col int) {
 	at, ok := t.cellIDs.at[key]
 	if !ok || t.list.self == nil {
-		return nil, 0
+		return nil, 0, -1
 	}
-	return t.list.self, at[0]
+	return t.list.self, at[0], at[1]
 }
+
+// accReveal shows the column of the header key.
+func (t *Table) accReveal(key int) { t.ScrollToColumn(key) }

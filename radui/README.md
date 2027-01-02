@@ -37,8 +37,9 @@ under Known gaps. Intel Macs are compiled and vetted only.
 Windows is **supported**: it is tested on GitHub's Windows
 machines and on Windows 11 PCs; [Windows](#windows) lists the parts
 that are not.
-[PLAN.md](../PLAN.md) has the design, the roadmap and the place to pick up;
-[DECISIONS.md](../DECISIONS.md) records the decisions made and why.
+Looking for how to do something? The [cookbook](../docs/cookbook.md) maps
+tasks to packages and examples; [docs/apps.md](../docs/apps.md) says how to
+lay out an app.
 
 ```
 go get git.radon.win/radon/radgo
@@ -70,14 +71,18 @@ the rest.
 
 | Area | Packages | Start here when |
 |---|---|---|
-| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/lspedit`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/terminal`, `widget/terminal/keymap`, `widget/chart`, `widget/updateprompt`, `widget/emojipicker`, `widget/inspect`, `widget/dock`, `widget/videoview`, `widget/playerview`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
+| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/lspedit`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/terminal`, `widget/terminal/keymap`, `widget/chart`, `widget/updateprompt`, `widget/emojipicker`, `widget/inspect`, `widget/dock`, `widget/videoview`, `widget/playerview`, `widget/effectview`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
 | Windows and input | `window` | you draw everything yourself (a canvas, a game, a terminal) and want a native window, input events and a framebuffer. |
 | Drawing | `gfx`, `gfx/pdfcanvas` | you need 2D graphics without a screen: images, PDFs, tests. |
-| Moving pictures | `gfx/effect` | small programs give each pixel its colour: music visualizers, animated backgrounds. |
+| Moving pictures | `gfx/effect` | small programs give each pixel its colour: music visualizers, animated backgrounds. `widget/effectview` shows them in a window; try `go run ./examples/visualizer`. |
 | Graphics card | `gfx/gpu` | your windows animate large areas, pictures or blurs: one option has the graphics card draw them (Linux with Wayland, Windows, and Macs with Apple silicon). |
 | Text | `text` | you measure and draw text yourself, on a `gfx` surface or in a custom widget. |
 | Accessibility | `a11y` | you draw your own interface with `window` and must describe it to screen readers; `widget` users get it for free. |
 | Platform | `platform/wayland`, `platform/wayland/staging`, `platform/wayland/xkb`, `platform/wayland/xkb/compose`, `platform/darwin` | you are working on a `window` backend. Apps never import these. |
+
+[docs/desktop-tasks.md](../docs/desktop-tasks.md) lists by task what a
+desktop app gets ready-made, such as `DocumentController` for opening,
+saving and "Save changes?".
 
 Every package's doc says what it is for, when not to use it, and has a
 short quick start; `go doc` on it is the reference.
@@ -104,7 +109,7 @@ short quick start; `go doc` on it is the reference.
 
 ## Packages
 
-**Stable and experimental.** The Experimental packages are `platform/darwin`, `platform/wayland/staging`, `gfx/effect`, `widget/videoview` and `widget/playerview` (new in 1.3) and, all new in 0.3, `widget/chart`, `widget/dock`, `widget/emojipicker`, `widget/inspect`, `widget/lspedit`, `widget/print`, `widget/terminal`, `widget/terminal/keymap` (new in 0.7), `widget/tray` and `widget/updateprompt`: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 1.0.0 it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
+**Stable and experimental.** The Experimental packages are `platform/darwin`, `platform/wayland/staging`, `gfx/effect`, `widget/videoview` and `widget/playerview` (new in 1.3), `widget/effectview` and `gfx/gpu/gpuhelper` (new in 1.4) and, all new in 0.3, `widget/chart`, `widget/dock`, `widget/emojipicker`, `widget/inspect`, `widget/lspedit`, `widget/print`, `widget/terminal`, `widget/terminal/keymap` (new in 0.7), `widget/tray` and `widget/updateprompt`: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 1.0.0 it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
 
 | Package | Status | What it is |
 |---|---|---|
@@ -112,9 +117,9 @@ short quick start; `go doc` on it is the reference.
 | `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, OpenType shaping through `radlib/font/shape` (ligatures, Arabic joining, mark positioning, kerning), line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
 | `window` | Working on Wayland, macOS and Windows; X11 fallback on Linux (input methods through IBus, drag and drop; untested on real machines) | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
 | `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes made from design tokens that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), a code editor on `radlib/text/buffer` (line numbers, highlighting, indentation, large files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
-| `gfx/effect` | Experimental | Pictures that small programs draw anew for each frame, in the language of WebGL and Shadertoy (a part of GLSL ES 3.00), with layers that read their own last picture for trails and tunnels, uniforms, rows of data such as a spectrum, and pictures. radgo compiles the programs itself. For now the processor draws them on all its cores, in fewer pixels when a frame would take too long. |
+| `gfx/effect` | Experimental | Pictures that small programs draw anew for each frame, in the language of WebGL and Shadertoy (a part of GLSL ES 3.00), with layers that read their own last picture for trails and tunnels, uniforms, rows of data such as a spectrum, and pictures. radgo compiles the programs itself. The graphics card draws them in a window with a gpu renderer (Vulkan, Direct3D 11, Metal), and the processor on all its cores elsewhere, both in fewer pixels when a frame would take too long. |
 | `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
-| `gfx/gpu` | New in 0.5: Linux with Wayland; 0.6: Windows, and macOS on Apple silicon; 0.7: the driver in a helper process there too | Draws windows with the graphics card without cgo: with Direct3D 11 on Windows, Metal on macOS and Vulkan 1.3 on Linux. The driver runs in a helper process, so the app survives when it crashes or hangs. Turned on by the app with `window.Options.Renderer`; on Linux popups use it too. The CPU renderer takes over where there is no fitting card or the driver fails. |
+| `gfx/gpu` | New in 0.5: Linux with Wayland; 0.6: Windows, and macOS on Apple silicon; 0.7: the driver in a helper process there too; 1.4: also in Apple's App Sandbox | Draws windows with the graphics card without cgo: with Direct3D 11 on Windows, Metal on macOS and Vulkan 1.3 on Linux. The driver runs in a helper process, so the app survives when it crashes or hangs. Turned on by the app with `window.Options.Renderer`; on Linux popups use it too. The CPU renderer takes over where there is no fitting card or the driver fails. |
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
 | `widget/spellcheck` | Working | Spell checking for `TextArea` and `RichEditor` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib/text/highlight` (16 bundled languages). |
@@ -124,6 +129,7 @@ short quick start; `go doc` on it is the reference.
 | `widget/terminal/keymap` | Experimental | New in 0.7: `window`'s key events as the keys and modifiers of `radlib/text/vt/keys`, for terminals that take their keys from a window themselves |
 | `widget/videoview` | Experimental | New in 1.3: `View` shows the picture of a `radlib/media/player` Player, or pictures that the app makes, at the pace of the display, with the player's subtitles over it. |
 | `widget/playerview` | Experimental | New in 1.3: `PlayerView` is a whole video player, `widget/videoview` with controls over the picture: seek bar with chapters, play, volume, subtitles, speed, sound track, full screen, and keys for all of it. They fade away while a video plays. Checked with headless tests and an X11 window; no real machine yet. |
+| `widget/effectview` | Experimental | New in 1.4: `View` shows an effect of `gfx/effect` at the pace of the display. It rests while it can't be seen, and stands still when the user wants less motion. |
 | `widget/chart` | Experimental | Charts for dashboards and monitors, drawn with the Painter: `LineChart` (lines or areas over a numeric or time axis, crosshair tooltip, keyboard stepping, live scrolling with `Axis.Span`, "Copy data"), `BarChart` (grouped or stacked, vertical or horizontal, thinned category labels), `Sparkline`, `Gauge` (dial or ring with threshold levels and words, read as a progress bar) and `Donut` (up to 8 slices, the rest folded into "Other"), over `Series`, a bounded buffer of points that several charts can show at once. Ticks fall on round numbers or calendar steps, labelled in the Root's locale (`intl/number`, `intl/datetime`); light and dark `Palette`. Checked with headless and golden tests only. |
 | `widget/print` | Experimental | Prints a widget tree or a PDF through the system print dialog: the XDG Print portal on Linux (works in Flatpak), the chosen paper becoming the page size. On Windows `Widget` shows the common print dialog and draws the pages through GDI as images (not yet run on Windows), and `PDF` returns `ErrUnavailable`, as Windows cannot print a finished PDF. On macOS both show the system's print panel, with a preview of the pages, as a sheet on the window, and PDFKit prints; they need an open `window.App`. |
 | `widget/updateprompt` | Experimental | The update prompt for `radlib/app/update`: a release offered as dialogs or as a `Banner`, with release notes, Skip, Later and Install, download progress with Cancel, Retry on failure and "Restart now"; a release with no download (`update.Forge`) gets "Open release page" instead of Install. Skipping and scheduling are left to the app. |
@@ -568,8 +574,11 @@ indentation, undo, selection, the clipboard and input methods. A
 up to the lines in view, catching up between frames; it keeps its own
 copy of the text. `Find` and `ReplaceAll` search the buffer with a
 regexp without copying it, for a find bar over a large file (mark the
-hits with a `MatchStyler`). Folding, a minimap, language-server features
-and multiple cursors are not part of it.
+hits with a `MatchStyler`). It folds lines (`SetFoldRanges`) and has
+multiple cursors: Ctrl+D adds the next match of the selection,
+Ctrl+Shift+L all of them, Ctrl+Alt+Up and Ctrl+Alt+Down one on the next
+line, Alt+click one anywhere, and dragging with Shift+Alt selects columns.
+Language-server features come from `widget/lspedit`. It has no minimap.
 
 ```go
 code := widget.NewCodeEditor()
@@ -835,6 +844,7 @@ watching, settings, a tray icon and a macOS bundle. See its README.
 go run ./examples/widgets              # widget gallery
 go run ./examples/composer             # rich text chat composer
 go run ./examples/player film.mkv      # video player
+go run ./examples/visualizer song.flac # moving pictures for music
 go run ./examples/demo                 # window, events and drawing
 go run ./examples/gfxdemo -o demo.png  # headless drawing sample
 go run ./examples/wlinfo               # list Wayland globals, outputs and seats
@@ -842,6 +852,7 @@ go run ./examples/wlsolid              # bare Wayland window without the window 
 go run ./examples/desktop-smoke        # desktop hand-test app; steps in docs/desktop-testing.md
 go run ./examples/lists                # long lists of text and of widgets, to try with a screen reader
 go run ./examples/mvvm                 # model, view-model and view on Values and Actions; see docs/mvvm.md
+go run ./examples/miniedit notes.txt   # a small text editor of ready-made parts: open, save, find, "Save changes?"
 go run ./examples/lspedit file.go      # a code editor with language servers from a table (widget/lspedit)
 go run ./examples/terminal             # a shell in a terminal View, and an Output pane (widget/terminal)
 go run ./examples/charts               # a live dashboard of line, bar, gauge and donut charts (widget/chart)
@@ -914,7 +925,7 @@ that is untried may work, and nobody has seen it work.
   lock, custom cursors and dragging by a custom title bar; a screen
   connected or taken away while the graphics card draws; a page from a printer;
   updating an installed app and restarting it; Intel Macs.
-- **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (DECISIONS.md 2026-12-12). Keys come from the server's XKB map, or from the core mapping where it has none; only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
+- **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (decided 2026-12-12). Keys come from the server's XKB map, or from the core mapping where it has none; only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
 - **Windows.** [Windows](#windows) says what is supported. Windows,
   keyboard and text, mouse and wheel, per-monitor DPI, cursors, the
   clipboard, window states, dark mode and accent colour, and file
@@ -941,8 +952,7 @@ that is untried may work, and nobody has seen it work.
   checked against a fake UI Automation and on GitHub's Windows machines,
   not with a screen reader. Content is redrawn during a live resize or
   move (the windows run on their own UI thread); this was checked by
-  hand on Windows 11 on Arm with 1.0. PLAN.md "Windows
-  backend" has the plan.
+  hand on Windows 11 on Arm with 1.0.
 - **Shaping.** Text is shaped with `radlib/font/shape`, a HarfBuzz
   port that covers the complex scripts too (Arabic, Indic, Khmer,
   Myanmar, the Universal Shaping Engine scripts). Wrapping costs about
@@ -1144,7 +1154,7 @@ libxkbcommon. Neither is needed to build or test.
   `go test ./...` from the radgo root before pushing. `-race` needs cgo and
   is not used.
 - Work goes on a short-lived branch off `main`; see
-  [HANDOFF.md](../HANDOFF.md) section 3.
+  [.agent/PROJECT.md](../.agent/PROJECT.md).
 - New general-purpose code goes in `radlib/` in the same module. There is
   no go.mod bump or re-pin.
 - An exported API change that breaks code built against the last tag is
@@ -1152,8 +1162,6 @@ libxkbcommon. Neither is needed to build or test.
   with `go run ./radlib/internal/apicompat -only-breaks` (CI runs the same).
   A new name of a Stable package also fails it unless its doc comment says
   `Experimental:` or [api-new.txt](../api-new.txt) lists it.
-- Update [PLAN.md](../PLAN.md) when a phase ends. Its "Round 2 status" and "Next"
-  sections are the current state.
 
 ## Support and security
 

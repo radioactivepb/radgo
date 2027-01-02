@@ -80,20 +80,24 @@ const (
 )
 
 // entries reads a DIDL-Lite document, which a server puts as text inside its
-// answer.
-func (s *Server) entries(base *url.URL, didl string) ([]Entry, error) {
+// answer. read is how many folders and items of it were gone through, the ones
+// that are left out too.
+func (s *Server) entries(base *url.URL, didl string) (out []Entry, read int, err error) {
 	if strings.TrimSpace(didl) == "" {
-		return nil, nil
+		return nil, 0, nil
 	}
 	doc, err := parseXML([]byte(didl))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	var out []Entry
 	for _, n := range doc.kids {
-		if n.name != "container" && n.name != "item" || len(out) == maxEntries {
+		if n.name != "container" && n.name != "item" {
 			continue
 		}
+		if len(out) == maxEntries {
+			break // the rest is for the next part
+		}
+		read++
 		// An ID goes back to the server as it is, so it isn't cleaned.
 		id := n.at("id")
 		if id == "" || len(id) > maxAddress {
@@ -101,7 +105,7 @@ func (s *Server) entries(base *url.URL, didl string) ([]Entry, error) {
 		}
 		out = append(out, s.entry(base, n, id))
 	}
-	return out, nil
+	return out, read, nil
 }
 
 func (s *Server) entry(base *url.URL, n *node, id string) Entry {

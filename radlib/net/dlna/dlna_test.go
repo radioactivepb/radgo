@@ -420,6 +420,33 @@ func TestAll(t *testing.T) {
 	}
 }
 
+// An entry with no usable ID is left out, and All goes on behind it all the
+// same, also behind a whole part of such entries.
+func TestAllPastEntriesWithoutID(t *testing.T) {
+	f := newFake(t)
+	items := []string{`<item id="a"/>`, `<item/>`, `<item id="b"/>`, `<item/>`, `<item id=""/>`, `<item id="c"/>`}
+	f.result = func(action, body string) string {
+		_, after, _ := strings.Cut(body, "<StartingIndex>")
+		start, _ := strconv.Atoi(after[:strings.Index(after, "<")])
+		start = min(start, len(items))
+		return didl(len(items), items[start:min(start+2, len(items))]...)
+	}
+	s := openServer(t, f, nil)
+	var ids string
+	for e, err := range s.All(context.Background(), "") {
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids += e.ID
+	}
+	if ids != "abc" {
+		t.Errorf("All gives %q", ids)
+	}
+	if p, err := s.Browse(context.Background(), "", 2, 0); err != nil || p.Next != 4 || p.Total != 6 {
+		t.Errorf("Browse from 2: next %d of %d, %v", p.Next, p.Total, err)
+	}
+}
+
 func TestStaysOnTheDevice(t *testing.T) {
 	var reached bool
 	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = true }))
@@ -651,7 +678,7 @@ func FuzzEntries(f *testing.F) {
 	base, _ := url.Parse("http://10.0.0.1/c")
 	s := &Server{Device: Device{guard: &guard{hosts: map[string]bool{"10.0.0.1": true}}}}
 	f.Fuzz(func(t *testing.T, doc string) {
-		list, err := s.entries(base, doc)
+		list, _, err := s.entries(base, doc)
 		if err != nil {
 			return
 		}

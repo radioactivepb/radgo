@@ -12,6 +12,10 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/subtitle"
 )
 
+// maxTexts is how many segments subtitles can have: a day's, of two seconds.
+// Each is a request of its own, also when there is nothing in it.
+const maxTexts = 50000
+
 // Subtitles reads all of the subtitles of Renditions()[i], which are WebVTT
 // in segments, with their times as the Reader's packets have them. A live
 // stream gives what its playlist lists now. It may be called while another
@@ -26,6 +30,9 @@ func (r *Reader) Subtitles(ctx context.Context, i int) (*subtitle.Script, error)
 	list, err := r.load(ctx, r.renditions[i].URL)
 	if err != nil {
 		return nil, err
+	}
+	if len(list.segments) > maxTexts {
+		return nil, fmt.Errorf("%w: segments of subtitles", ErrTooLarge)
 	}
 	out := &subtitle.Script{Format: subtitle.WebVTT}
 	seen := map[string]bool{}

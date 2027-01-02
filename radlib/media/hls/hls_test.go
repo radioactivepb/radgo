@@ -446,3 +446,24 @@ func TestHeaderFetchedOnce(t *testing.T) {
 		t.Errorf("the header was fetched %d times", n.Load())
 	}
 }
+
+// A short playlist can name a great many segments with nothing in them, and
+// each would be a request.
+func TestManySubtitleSegments(t *testing.T) {
+	var asked atomic.Int32
+	files := http.FileServer(http.Dir("testdata"))
+	r := open(t, serve(t, http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		switch q.URL.Path {
+		case "/split/subs.m3u8":
+			io.WriteString(w, "#EXTM3U\n#EXT-X-TARGETDURATION:2\n"+strings.Repeat("#EXTINF:2,\na\n", 50001)+"#EXT-X-ENDLIST\n")
+		case "/split/a":
+			asked.Add(1)
+			io.WriteString(w, "WEBVTT\n")
+		default:
+			files.ServeHTTP(w, q)
+		}
+	}))+"/split/master.m3u8", &hls.Options{MaxHeight: 100})
+	if _, err := r.Subtitles(t.Context(), 2); !errors.Is(err, hls.ErrTooLarge) || asked.Load() != 0 {
+		t.Errorf("%v after %d segments", err, asked.Load())
+	}
+}

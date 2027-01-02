@@ -215,3 +215,33 @@ func TestManyRuns(t *testing.T) {
 		t.Errorf("%d packets of a million runs were kept", n)
 	}
 }
+
+// The same for every format, and for the names of fonts.
+func TestKeptBytes(t *testing.T) {
+	blanks := strings.Repeat(" ", 1<<18)
+	for name, c := range map[string]struct{ codec, data string }{
+		"ASS":         {media.CodecASS, "0,0,Default,,0,0,0,,x" + blanks},
+		"ASS font":    {media.CodecASS, `0,0,Default,,0,0,0,,{\fnA}x` + blanks},
+		"text":        {media.CodecText, blanks + "x"},
+		"text font":   {media.CodecText, "<font face=A>x</font>" + blanks},
+		"WebVTT":      {media.CodecWebVTT, blanks + "<b>x</b>"},
+		"many styles": {media.CodecText, strings.Repeat("<b>x</b>y", 1<<15)},
+		"many fonts":  {media.CodecASS, "0,0,Default,,0,0,0,," + strings.Repeat(`{\fn`+strings.Repeat("a", 200)+`}x{\fnb}y`, 1<<10)},
+	} {
+		x := newTexts([]media.Track{{ID: 1, Kind: media.KindSubtitle, Codec: c.codec, Timescale: 1000, CodecPrivate: []byte("[Script Info]\n")}})
+		var a, b runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&a)
+		for i := range 20 {
+			if !x.put(media.Packet{Track: 1, Pos: int64(i), PTS: int64(i), Duration: 10, Data: []byte(c.data)}) {
+				t.Errorf("%s: no cue", name)
+			}
+		}
+		runtime.GC()
+		runtime.ReadMemStats(&b)
+		if kept := int(b.HeapAlloc) - int(a.HeapAlloc); kept > 2*x.bytes+1<<20 {
+			t.Errorf("%s: %d bytes are kept, counted as %d", name, kept, x.bytes)
+		}
+		runtime.KeepAlive(x)
+	}
+}

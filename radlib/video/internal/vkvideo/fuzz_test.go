@@ -7,6 +7,7 @@ import (
 
 	"git.radon.win/radon/radgo/internal/chelper"
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic/hwtest"
 )
 
 // FuzzCodec writes what the driver would get for any stream, and checks what
@@ -25,7 +26,7 @@ func FuzzCodec(f *testing.F) {
 		"../vp9/testdata/svc.ivf", "../vp9/testdata/roi.ivf", "../vp9/testdata/resize.ivf",
 		"../av1hdr/testdata/grain.ivf", "../av1hdr/testdata/tiles.ivf", "../av1hdr/testdata/svc.ivf", "../av1hdr/testdata/superres.ivf",
 	} {
-		k, packets := readFile(f, path)
+		k, packets := hwtest.ReadFile(f, path)
 		for i := range codecs {
 			if codecs[i] == k.Codec {
 				f.Add(byte(i), k.CodecPrivate, packets[0].Data, packets[1].Data, packets[2].Data)
@@ -42,7 +43,7 @@ func FuzzCodec(f *testing.F) {
 		shown := map[uint64]int{}
 		do := func(steps []step) {
 			for _, s := range steps {
-				if v := s.pic; v != nil {
+				if v := s.Pic; v != nil {
 					b.Reset()
 					if v.slot < 0 || v.slot >= maxSlots || v.coded.X <= 0 || v.coded.Y <= 0 || len(v.data) == 0 {
 						t.Fatalf("slot %d, %v, %d pieces", v.slot, v.coded, len(v.data))
@@ -50,7 +51,7 @@ func FuzzCodec(f *testing.F) {
 					if v.coded.X > v.stream.size.X || v.coded.Y > v.stream.size.Y {
 						t.Fatalf("%v is larger than the stream's %v", v.coded, v.stream.size)
 					}
-					if c := v.look.crop; c.Empty() || c.Min.X < 0 || c.Min.Y < 0 || c.Max.X > v.coded.X || c.Max.Y > v.coded.Y {
+					if c := v.look.Crop; c.Empty() || c.Min.X < 0 || c.Min.Y < 0 || c.Max.X > v.coded.X || c.Max.Y > v.coded.Y {
 						t.Fatalf("crop %v of %v", c, v.coded)
 					}
 					seen := map[int]bool{}
@@ -67,9 +68,9 @@ func FuzzCodec(f *testing.F) {
 					v.info(b, make([]uint32, len(v.data)), func(s int) bool { return seen[s] })
 					v.setup(b)
 				}
-				for _, e := range s.events {
-					if e.show {
-						if shown[e.frame]++; shown[e.frame] > 64 {
+				for _, e := range s.Events {
+					if e.Show {
+						if shown[e.Frame]++; shown[e.Frame] > 64 {
 							t.Fatal("a frame is shown again and again")
 						}
 					}

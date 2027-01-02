@@ -1431,6 +1431,7 @@ Package map
   radui/platform/wayland/staging  plasma-wayland-protocols blur.xml LGPL-2.1-or-later
   radui/platform/wayland/staging  wlr-protocols layer-shell, see U4b HPND style
   radui/gfx/gpu/internal/vulkan   names, values and struct layouts of the Vulkan headers, see U7  Apache-2.0 or MIT
+  radlib/video/internal/vaapi     names, values and struct layouts of libva's headers, see U7b  MIT
   radui/platform/wayland/xkb      keysym names and values of the X.Org headers, see U8  MIT and older X licences
   radui/text (hint.go, darken.go, subpixel.go)  FreeType 2.13.2 auto-hinter,
                                   darkening curve and LCD filter weights  FreeType License, see U6
@@ -1637,6 +1638,15 @@ the headers is copied. They carry this notice:
     SPDX-License-Identifier: Apache-2.0
 
 and are also offered under the MIT license.
+
+U7b. libva headers (radlib/video/internal/vaapi)
+------------------------------------------------
+The names, values and struct layouts in radlib/video/internal/vaapi are those
+of VA-API, checked against the headers of libva 2.20
+(https://github.com/intel/libva). No text of the headers is copied. They carry
+the MIT license with this notice:
+
+    Copyright (c) 2007-2019 Intel Corporation. All Rights Reserved.
 
 U8. X.Org keysym headers (radui/platform/wayland/xkb)
 -----------------------------------------------------

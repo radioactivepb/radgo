@@ -132,6 +132,7 @@ type machine struct {
 	programFiles string
 	dir, target  string
 	shortcut     string
+	wait         patience // for files that others have open
 }
 
 func newMachine(id, name string) (*machine, error) {
@@ -183,7 +184,11 @@ func (m *machine) read() (*machineRecord, error) {
 	if !fi.IsDir() {
 		return nil, &errOccupied{m.dir, "is there and is no folder"}
 	}
-	b, err := readLimit(m.path(allUsersRecord), maxAllUsersFile)
+	var b []byte
+	err = m.wait.again(func() (err error) {
+		b, err = readLimit(m.path(allUsersRecord), maxAllUsersFile)
+		return err
+	})
 	if errors.Is(err, fs.ErrNotExist) {
 		ents, err := os.ReadDir(m.dir)
 		if err != nil {
@@ -273,7 +278,7 @@ func (m *machine) replace(name string, b []byte) error {
 	}
 	err = errors.Join(err, f.Close())
 	if err == nil {
-		err = os.Rename(tmp, name)
+		err = m.wait.rename(tmp, name)
 	}
 	if err != nil {
 		os.Remove(tmp)
@@ -363,7 +368,7 @@ func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Mkdir(m.dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := m.wait.mkdir(m.dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, err
 	}
 	recorded := false
@@ -453,7 +458,7 @@ func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err
 	}
 	recorded = true
 	for _, d := range dirs { // sorted, so parents come first
-		if err := os.Mkdir(m.path(d), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		if err := m.wait.mkdir(m.path(d), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 			return nil, err
 		}
 	}
@@ -673,18 +678,21 @@ func (m *machine) fileAccess() ([]byte, error) {
 func (m *machine) place(src, dst string, list []byte) error {
 	away := ""
 	if _, err := os.Lstat(dst); err == nil {
-		if away, err = m.moveAway(dst); err != nil {
+		if err := m.wait.again(func() (err error) {
+			away, err = m.moveAway(dst)
+			return err
+		}); err != nil {
 			return err
 		}
 	}
 	err := allUsersSys.setAccessList(src, list)
 	if err == nil {
-		err = os.Rename(src, dst)
+		err = m.wait.rename(src, dst)
 	}
 	switch {
 	case away == "":
 	case err != nil:
-		err = errors.Join(err, os.Rename(away, dst))
+		err = errors.Join(err, m.wait.rename(away, dst))
 	default:
 		allUsersSys.removeLater(away)
 	}
@@ -708,18 +716,25 @@ func (m *machine) removeFiles(names []string) (left []string) {
 	defer root.Close()
 	for _, n := range names {
 		p := filepath.FromSlash(n)
-		err := root.Remove(p)
-		if err == nil || errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		name := filepath.Join(m.dir, p)
-		if fi, serr := root.Lstat(p); serr == nil && fi.Mode().IsRegular() {
-			if away, err := m.moveAway(name); err == nil {
-				allUsersSys.removeLater(away)
-				continue
+		err := m.wait.again(func() error {
+			err := root.Remove(p)
+			if err == nil || errors.Is(err, fs.ErrNotExist) {
+				return nil
 			}
+			// A program that runs can be moved, not removed.
+			if fi, serr := root.Lstat(p); serr == nil && fi.Mode().IsRegular() {
+				away, merr := m.moveAway(filepath.Join(m.dir, p))
+				if merr == nil {
+					allUsersSys.removeLater(away)
+					return nil
+				}
+				return merr
+			}
+			return err
+		})
+		if err != nil {
+			left = append(left, n)
 		}
-		left = append(left, n)
 	}
 	return left
 }
@@ -734,7 +749,8 @@ func (m *machine) removeDirs(names []string) (left []string) {
 	defer root.Close()
 	names = slices.Sorted(slices.Values(names))
 	for _, d := range slices.Backward(names) {
-		if err := root.Remove(filepath.FromSlash(d)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		err := m.wait.again(func() error { return root.Remove(filepath.FromSlash(d)) })
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			left = append(left, d)
 		}
 	}
@@ -787,16 +803,19 @@ func sweepNames(dir string, ours *regexp.Regexp, remove func(string) error) {
 func (m *machine) removeLast(uninstaller string) (left []string) {
 	away, name := "", m.path(uninstaller)
 	if uninstaller != "" {
-		var err error
-		if away, err = m.moveAway(name); errors.Is(err, fs.ErrNotExist) {
+		err := m.wait.again(func() (err error) {
+			away, err = m.moveAway(name)
+			return err
+		})
+		if errors.Is(err, fs.ErrNotExist) {
 			away = ""
 		} else if err != nil {
 			return []string{name}
 		}
 	}
-	if err := os.Remove(m.path(allUsersRecord)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := m.wait.remove(m.path(allUsersRecord)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		if away != "" {
-			os.Rename(away, name)
+			m.wait.rename(away, name)
 		}
 		return []string{m.path(allUsersRecord)}
 	}
@@ -896,7 +915,7 @@ func UninstallAllUsers(ctx context.Context, id, name string, opt *UninstallOptio
 		left = append(left, m.path(p))
 	}
 	if r.Shortcut {
-		if err := os.Remove(m.shortcut); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := m.wait.remove(m.shortcut); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			left = append(left, m.shortcut)
 		}
 	}
@@ -919,7 +938,7 @@ func UninstallAllUsers(ctx context.Context, id, name string, opt *UninstallOptio
 	allUsersSys.changed()
 	unlock()
 	os.Remove(allUsersSys.lockName(m.target))
-	if os.Remove(m.dir) != nil {
+	if m.wait.remove(m.dir) != nil {
 		ents, _ := os.ReadDir(m.dir)
 		for _, e := range ents {
 			if p := filepath.Join(m.dir, e.Name()); !slices.Contains(left, p) {

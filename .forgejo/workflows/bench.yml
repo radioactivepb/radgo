@@ -6,7 +6,7 @@
 # Base: on a push, the commit the branch was at before it. On the weekly and
 # manual runs, the last release tag (or the dispatch input), which catches
 # slow drift and a regression that an earlier failed push left in. Nothing is
-# stored between runs: the old stored baselines (branch bench-data) measured
+# stored between runs: the stored baselines it once had measured
 # another day's machine and failed on code that had not changed.
 #
 # The job FAILS on more allocations per operation, or on time/op more than

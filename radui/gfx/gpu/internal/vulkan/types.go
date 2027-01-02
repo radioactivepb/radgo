@@ -599,6 +599,18 @@ type (
 		DrmFormatModifierCount uint32
 		PDrmFormatModifiers    ptr
 	}
+	imageDrmFormatModifierExplicitCreateInfoEXT struct {
+		SType                       uint32
+		PNext                       ptr
+		DrmFormatModifier           uint64
+		DrmFormatModifierPlaneCount uint32
+		PPlaneLayouts               ptr
+	}
+	memoryFdPropertiesKHR struct {
+		SType          uint32
+		PNext          ptr
+		MemoryTypeBits uint32
+	}
 	drmFormatModifierPropertiesListEXT struct {
 		SType                        uint32
 		PNext                        ptr

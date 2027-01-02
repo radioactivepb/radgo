@@ -61,6 +61,9 @@ func init() {
 	replaceFile = replaceAside
 	moveRunning = moveToTemp
 	inUse = func(err error) bool { return errors.Is(err, syscall.Errno(32)) } // ERROR_SHARING_VIOLATION
+	held = func(err error) bool {
+		return inUse(err) || errors.Is(err, syscall.Errno(5)) // ERROR_ACCESS_DENIED
+	}
 	ansiText = fromANSI
 	remoteDrive = func(p string) bool {
 		root, err := syscall.UTF16PtrFromString(p[:3])

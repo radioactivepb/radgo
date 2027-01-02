@@ -286,25 +286,26 @@ func TestDamaged(t *testing.T) {
 	}
 }
 
+// bomb has square tiles of one level, whose precincts are 1<<prec wide,
+// and data in each.
+func bomb(side, tile, comps, levels, prec, changes, tiles int, data ...byte) []byte {
+	b := slices.Concat(u16(mSOC),
+		mark(mSIZ, u16(0), u32(side), u32(side), u32(0), u32(0), u32(tile), u32(tile), u32(0), u32(0), u16(comps), bytes.Repeat([]byte{7, 1, 1}, comps)),
+		mark(mCOD, []byte{1, 0, 0xFF, 0xFF, 0, byte(levels), 0, 0, 0, 1}, bytes.Repeat([]byte{byte(prec | prec<<4)}, levels+1)),
+		mark(mQCD, bytes.Repeat([]byte{8 << 3}, 1+1+3*levels)))
+	for ; changes > 0; changes -= 9000 {
+		b = append(b, mark(mPOC, bytes.Repeat([]byte{0, 0, 0, 1, 33, 0, 2}, min(changes, 9000)))...)
+	}
+	for i := range tiles {
+		b = append(b, slices.Concat(u16(mSOT), u16(10), u16(i), u32(14+len(data)), []byte{0, 1}, u16(mSOD), data)...)
+	}
+	return b
+}
+
 // Headers of some hundred bytes can ask for a million precincts, for the same
 // packets in thousands of orders, for many tiles that each keep a list of
 // these, and for coding passes without data. All of it is counted.
 func TestBombs(t *testing.T) {
-	// file has square tiles of one level, whose precincts are 1<<prec wide,
-	// and one byte of data in each.
-	file := func(side, tile, comps, levels, prec, changes, tiles int, data ...byte) []byte {
-		b := slices.Concat(u16(mSOC),
-			mark(mSIZ, u16(0), u32(side), u32(side), u32(0), u32(0), u32(tile), u32(tile), u32(0), u32(0), u16(comps), bytes.Repeat([]byte{7, 1, 1}, comps)),
-			mark(mCOD, []byte{1, 0, 0xFF, 0xFF, 0, byte(levels), 0, 0, 0, 1}, bytes.Repeat([]byte{byte(prec | prec<<4)}, levels+1)),
-			mark(mQCD, bytes.Repeat([]byte{8 << 3}, 1+1+3*levels)))
-		for ; changes > 0; changes -= 9000 {
-			b = append(b, mark(mPOC, bytes.Repeat([]byte{0, 0, 0, 1, 33, 0, 2}, min(changes, 9000)))...)
-		}
-		for i := range tiles {
-			b = slices.Concat(b, u16(mSOT), u16(10), u16(i), u32(14+len(data)), []byte{0, 1}, u16(mSOD), data)
-		}
-		return b
-	}
 	// All 164 passes that a packet can have for each block, and no data.
 	w, cols := &headerWriter{}, 64
 	none := testTree{cols: cols, values: make([]int, cols*cols), nodes: map[[3]int]*testNode{}}
@@ -316,19 +317,19 @@ func TestBombs(t *testing.T) {
 		w.passes(164)
 		w.bits(0, 1+3+7)
 	}
-	passes := file(4*cols, 4*cols, 1, 0, 15, 0, 1, w.end()...)
+	passes := bomb(4*cols, 4*cols, 1, 0, 15, 0, 1, w.end()...)
 	for name, c := range map[string]struct {
 		b    []byte
 		want error
 	}{
-		"small":               {file(256, 128, 3, 0, 15, 2, 4, 0), nil},
-		"precincts":           {file(8000, 8000, 1, 0, 0, 0, 1, 0), ErrTooLarge},
-		"tiles":               {file(1000, 1, 1, 0, 15, 0, 1, 0), ErrFormat},
-		"components":          {file(255, 1, 64, 0, 15, 0, 1, 0), ErrTooLarge},
-		"levels":              {file(200, 1, 13, 32, 15, 0, 40000, 0), ErrTooLarge},
-		"changes":             {file(256, 256, 1, 0, 0, 90000, 1, make([]byte, 1<<16)...), ErrTooLarge},
-		"changes of tiles":    {file(255, 1, 1, 0, 15, 9000, 2000, 0), nil},
-		"layers of nothing":   {file(1024, 1024, 1, 0, 15, 0, 1, bytes.Repeat([]byte{0x80, 0}, 30000)...), ErrTooLarge},
+		"small":               {bomb(256, 128, 3, 0, 15, 2, 4, 0), nil},
+		"precincts":           {bomb(8000, 8000, 1, 0, 0, 0, 1, 0), ErrTooLarge},
+		"tiles":               {bomb(1000, 1, 1, 0, 15, 0, 1, 0), ErrFormat},
+		"components":          {bomb(255, 1, 64, 0, 15, 0, 1, 0), ErrTooLarge},
+		"levels":              {bomb(200, 1, 13, 32, 15, 0, 40000, 0), ErrTooLarge},
+		"changes":             {bomb(256, 256, 1, 0, 0, 90000, 1, make([]byte, 1<<16)...), ErrTooLarge},
+		"changes of tiles":    {bomb(255, 1, 1, 0, 15, 9000, 2000, 0), nil},
+		"layers of nothing":   {bomb(1024, 1024, 1, 0, 15, 0, 1, bytes.Repeat([]byte{0x80, 0}, 30000)...), ErrTooLarge},
 		"passes without data": {passes, nil},
 	} {
 		start := time.Now()
@@ -348,6 +349,42 @@ func TestBombs(t *testing.T) {
 		t.Logf("%s: %d bytes, %v, %d MB, %d steps, %v", name, len(c.b), took, mb, steps, err)
 		if took > 20*time.Second || mb > 2500 {
 			t.Errorf("%s, %d bytes: %v, %d MB", name, len(c.b), took, mb)
+		}
+	}
+}
+
+// What a file with many tiles costs is known from its headers, and a file that
+// may go on doesn't take memory for each tile anew.
+func TestManyTiles(t *testing.T) {
+	b := bomb(200, 1, 13, 32, 15, 0, 10000, 0)
+	for name, c := range map[string]struct {
+		work int64
+		most uint64 // MB in all
+		want error
+	}{
+		"refused": {0, 40, ErrTooLarge},
+		"decoded": {-1, 200, ErrFormat}, // the other tiles are missing
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		p, err := Decode(background, b, &Options{MaxWork: c.work})
+		runtime.ReadMemStats(&after)
+		if !errors.Is(err, c.want) || (p != nil) != (c.work < 0) {
+			t.Errorf("%s: %v, %v", name, p != nil, err)
+		}
+		if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > c.most {
+			t.Errorf("%s: %d MB", name, mb)
+		}
+	}
+	// What is foreseen is never more than what it takes.
+	for _, c := range []struct{ side, tile, comps, levels, prec int }{{64, 16, 3, 2, 4}, {50, 7, 1, 0, 15}, {20, 5, 2, 32, 1}, {20, 5, 2, 3, 0}} {
+		b := bomb(c.side, c.tile, c.comps, c.levels, c.prec, 0, 9, 0)
+		p, err := Decode(background, b, &Options{MaxWork: -1})
+		if p == nil {
+			t.Fatal(c, err)
+		}
+		if p, err = Decode(background, b, &Options{MaxWork: p.Work}); p == nil {
+			t.Error(c, err)
 		}
 	}
 }

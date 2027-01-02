@@ -110,3 +110,57 @@ func TestManySlices(t *testing.T) {
 		t.Errorf("a packet of %d MiB had %d MiB allocated", len(p)>>20, got)
 	}
 }
+
+// A slice whose quantizer, with that of its parameter set, is out of range, or
+// with nothing after its header, doesn't go to a driver.
+func TestSliceRefused(t *testing.T) {
+	n := 0
+	for _, clip := range seeds(t) {
+		sets := &Sets{}
+		for _, nal := range clip {
+			switch typ, _, _, _ := nalHeader(nal); {
+			case typ == SPSNUT:
+				if p, err := ParseSPS(nal); err == nil {
+					sets.SPS[p.SPSSeqParameterSetID] = p
+				}
+			case typ == PPSNUT:
+				if p, err := ParsePPS(nal); err == nil {
+					sets.PPS[p.PPSPicParameterSetID] = p
+				}
+			case typ.slice():
+				h, err := ParseSliceHeader(nal, sets, nil)
+				if err != nil || h.DependentSliceSegmentFlag {
+					continue
+				}
+				n++
+				plain := append(nal[:2:2], unescape(nil, nal[2:])...)
+				for _, end := range []string{"", "\x80", "\x80\x00\x00"} {
+					short := append(plain[:h.HeaderSize:h.HeaderSize], end...)
+					if len(unescape(nil, short[2:])) != len(short)-2 {
+						continue // it would need escapes
+					}
+					if _, err := ParseSliceHeader(short, sets, nil); !errors.Is(err, ErrData) {
+						t.Errorf("header and %q: %v", end, err)
+					}
+				}
+				pps := sets.PPS[h.SlicePicParameterSetID]
+				low := -26 - 6*int(sets.SPS[pps.PPSSeqParameterSetID].BitDepthLumaMinus8)
+				for _, c := range []struct {
+					qp   int
+					good bool
+				}{{25, true}, {26, false}, {low, true}, {low - 1, false}} {
+					changed := *pps
+					changed.InitQpMinus26 = int8(c.qp - int(h.SliceQpDelta))
+					with := *sets
+					with.PPS[h.SlicePicParameterSetID] = &changed
+					if _, err := ParseSliceHeader(nal, &with, nil); c.good && err != nil || !c.good && !errors.Is(err, ErrData) {
+						t.Errorf("a quantizer of 26%+d: %v", c.qp, err)
+					}
+				}
+			}
+		}
+	}
+	if n == 0 {
+		t.Error("no slices")
+	}
+}

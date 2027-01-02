@@ -49,6 +49,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/decode: on Linux, H.264, H.265, VP9 and AV1 are decoded through VA-API where Vulkan Video isn't there, as on Intel and older AMD graphics. With KeepOnCard the pictures stay on the card.
 - video/decode: H.264 and H.265 slices without data or with a quantizer out of range are refused before they reach the graphics driver.
 - media/subtitle, media/hls: subtitles and HLS playlists made to fill the memory no longer do.
+- media/hls: subtitles in more than 50,000 segments are refused before any is asked for.
+- image/jpx: a JPEG 2000 file with too many tiles is refused before memory is taken for them.
+- app/install: on Windows an install or uninstall no longer fails when a file or the install record is open for a moment.
 - video/av1: decodes 1.5 to 2.1 times as fast on four cores. Push reads the symbols of several frames at once, so it may report damage some calls later than before.
 - video/vp9: decodes 1.2 to 1.7 times as fast on four cores.
 - video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), HDR a quarter or less, and as few cores as it needs (#736).

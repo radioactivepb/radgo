@@ -8,12 +8,14 @@
 // A View asks the player (radlib/media/player) for the picture that belongs to
 // the moment, at the pace of the display, and draws it where the graphics card
 // can turn it into colours and scale it, if the window has a renderer of
-// gfx/gpu (window.Options.Renderer). Without one the processor does that, which
-// at 60 large pictures a second can keep a whole core busy.
+// gfx/gpu (window.Options.Renderer). Without one the processor does that:
+// for 60 pictures of 1080p a second it takes about a quarter of a core, and for
+// HDR video up to a whole core.
 // Nothing runs while the player is paused or the View can't be seen. While it
 // plays the screen stays on.
 //
-// Subtitles of the player show over the picture, in the theme's font.
+// Subtitles of the player show over the picture, in the theme's font. Those of
+// ASS scripts look as the script says: package media/subtitle/ass draws them.
 //
 // The View has no controls. Put them over it or below it, and have OnPointer
 // tell when to show them.
@@ -34,6 +36,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/sys/power"
 	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
 )
@@ -54,7 +57,8 @@ type Source interface {
 // View shows the pictures of a Source. Its natural size is that of the picture
 // in logical pixels, shrunk to the space it is given.
 //
-// Its accessible name is Base.Label. Set it to say what the video is.
+// Its accessible name is Base.Label. Set it to say what the video is, and
+// screen readers find a picture with that name.
 type View struct {
 	widget.Base
 
@@ -70,7 +74,7 @@ type View struct {
 	AllowSleep bool
 
 	// TextScale makes subtitles larger or smaller; 0 is the same as 1. Those
-	// that are pictures keep their size.
+	// that are pictures keep their size, and so do the signs of an ASS script.
 	TextScale float64
 	// TextBottom is how much of the View's lower edge subtitles keep free,
 	// for controls that lie there.
@@ -97,8 +101,11 @@ type View struct {
 
 	cache    *gfx.Surface // frame in the size it has on the screen, for the CPU
 	cacheOf  *video.Frame
+	drawn    int  // how often the CPU has drawn frame
+	again    bool // it drew the last one more than once
 	inFlight latest
 	texts    texts
+	styled   *styled
 	screen   screen
 }
 
@@ -120,6 +127,7 @@ func (v *View) SetSource(src Source) {
 	v.src = src
 	v.show(nil, nil)
 	v.setCues(nil)
+	v.styled = newStyled(src)
 	v.setScreen(nil)
 	if v.Root() != nil {
 		v.Attached()
@@ -230,6 +238,9 @@ func (v *View) show(f *video.Frame, s *gfx.Surface) {
 	if v.cacheOf != f {
 		v.cacheOf = nil
 	}
+	if v.frame != f {
+		v.again, v.drawn = v.drawn > 1, 0
+	}
 	v.frame, v.image, v.turn = f, s, turn
 	v.painted = false
 	if size != v.size {
@@ -261,7 +272,11 @@ func (v *View) look() {
 	d, ok := v.src.NextFrame()
 	if t, has := v.src.(Subtitler); has {
 		cues, stays := t.Cues()
-		v.setCues(cues)
+		plain, styled := splitStyled(cues)
+		v.setCues(plain)
+		if change := v.setStyled(styled); change > 0 && stays > 0 {
+			stays = min(stays, change)
+		}
 		if stays > 0 && (!ok || stays < d) {
 			d, ok = stays, true
 		}
@@ -306,6 +321,14 @@ func (v *View) tick() {
 		return
 	}
 	v.look()
+}
+
+// Access implements widget.Accessible.
+func (v *View) Access(c *widget.AccessContext) {
+	if v.Label != "" {
+		// A group with nothing in it is passed over by Narrator.
+		c.Node.Role = a11y.RoleImage
+	}
 }
 
 // Measure implements widget.Widget.
@@ -403,6 +426,7 @@ func (v *View) Paint(p *widget.Painter) {
 	}
 	v.paintScreen(p, to)
 	v.paintTexts(p, to)
+	v.paintStyled(p, to)
 	p.Restore()
 	hidden := !v.painted
 	v.painted = true
@@ -432,8 +456,14 @@ func (v *View) draw(c gfx.Canvas, to gfx.Rect) {
 		v.frame.Draw(c, to)
 		return
 	}
-	// The CPU draws. What lies over the picture, such as controls, can have
-	// it painted several times for each frame: convert it once.
+	// The CPU draws, straight to where the picture is shown. What lies over
+	// it, such as controls, can have it painted several times for each frame:
+	// then it is converted once and kept.
+	v.drawn = min(v.drawn+1, 2)
+	if v.drawn == 1 && !v.again {
+		v.frame.Draw(c, to)
+		return
+	}
 	if v.cache == nil || v.cache.W != w || v.cache.H != h {
 		v.cache, v.cacheOf = gfx.NewSurface(w, h), nil
 	}

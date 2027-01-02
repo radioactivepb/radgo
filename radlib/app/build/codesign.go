@@ -39,6 +39,9 @@ type CodeSignOptions struct {
 	// An .app that is up to date isn't signed again: after a change here or
 	// in Entitlements, run the build with -f once.
 	//
+	// It is one string, not a list, so that two CodeSignOptions can still be
+	// compared with ==, which a program built with 1.0 may do.
+	//
 	// Experimental: new in 1.4.
 	Inherit string
 	// Keychain is the keychain holding the certificate. Empty means the

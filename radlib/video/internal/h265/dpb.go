@@ -3,6 +3,7 @@ package h265
 import (
 	"bytes"
 	"fmt"
+	"slices"
 
 	"git.radon.win/radon/radgo/radlib/media"
 )
@@ -871,4 +872,35 @@ func (d *Decoder) Reset() {
 	d.active = nil
 	d.started, d.skipRASL, d.recovering = false, false, false
 	d.prevPocMsb, d.prevPocLsb = 0, 0
+}
+
+// Lists returns RefPicList0 and RefPicList1 of a slice of p, 8.3.4. They have as
+// many entries as the slice's header says.
+func (p *Picture) Lists(h *SliceHeader) (lists [2][]Ref) {
+	if h.SliceType == SliceI || p.PPS.PPSCurrPicRefEnabledFlag {
+		return lists // the current picture can't be given as a Ref
+	}
+	for l := range lists {
+		count, mod, entry := int(h.NumRefIdxL0ActiveMinus1)+1, h.RefPicListModificationFlagL0, &h.ListEntryL0
+		first, second := p.StCurrBefore, p.StCurrAfter
+		if l == 1 {
+			if h.SliceType != SliceB {
+				break
+			}
+			count, mod, entry = int(h.NumRefIdxL1ActiveMinus1)+1, h.RefPicListModificationFlagL1, &h.ListEntryL1
+			first, second = second, first
+		}
+		all := slices.Concat(first, second, p.LtCurr)
+		if len(all) == 0 {
+			continue
+		}
+		for i := range min(count, MaxRefs) {
+			k := i % len(all)
+			if mod {
+				k = int(entry[i]) % len(all)
+			}
+			lists[l] = append(lists[l], all[k])
+		}
+	}
+	return lists
 }

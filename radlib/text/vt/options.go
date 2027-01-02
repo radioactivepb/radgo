@@ -65,8 +65,6 @@ type Options struct {
 	// False, the default, shows such text at the normal size, in cells
 	// like any other, and programs that ask are told that sizes are not
 	// supported.
-	//
-	// Experimental: new in 0.6.
 	TextSizing bool
 
 	// NoPictures says that the front end draws no pictures. Programs that

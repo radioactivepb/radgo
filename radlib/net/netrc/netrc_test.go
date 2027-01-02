@@ -47,8 +47,8 @@ func TestFind(t *testing.T) {
 		{"", "a", Entry{}, false},
 	}
 	for _, c := range cases {
-		got, ok := Find([]byte(c.data), c.host)
-		if got != c.want || ok != c.ok {
+		got, ok, err := Find([]byte(c.data), c.host)
+		if err != nil && (c.ok || !errors.Is(err, ErrSyntax)) || got != c.want || ok != c.ok {
 			t.Errorf("Find(%q, %q) = %+v %v, want %+v %v", c.data, c.host, got, ok, c.want, c.ok)
 		}
 	}
@@ -56,15 +56,15 @@ func TestFind(t *testing.T) {
 
 func TestMacdef(t *testing.T) {
 	data := "machine a login x\nmacdef init\nlogin evil\npassword evil\nmachine b login evil\n\nmachine b login y password z\n"
-	if got, ok := Find([]byte(data), "a"); !ok || got != (Entry{Login: "x"}) {
+	if got, ok, err := Find([]byte(data), "a"); err != nil || !ok || got != (Entry{Login: "x"}) {
 		t.Errorf("a = %+v %v", got, ok)
 	}
-	if got, ok := Find([]byte(data), "b"); !ok || got != (Entry{Login: "y", Password: "z"}) {
+	if got, ok, err := Find([]byte(data), "b"); err != nil || !ok || got != (Entry{Login: "y", Password: "z"}) {
 		t.Errorf("b = %+v %v", got, ok)
 	}
 	// CRLF line ends and a macro that runs to the end of the file
 	data = "macdef m\r\ncd /\r\n\r\nmachine c login w\r\nmacdef n\r\nmachine c login evil"
-	if got, ok := Find([]byte(data), "c"); !ok || got.Login != "w" {
+	if got, ok, err := Find([]byte(data), "c"); err != nil || !ok || got.Login != "w" {
 		t.Errorf("c = %+v %v", got, ok)
 	}
 }
@@ -79,8 +79,13 @@ func TestLookupFile(t *testing.T) {
 	if err != nil || !ok || e.Login != "first" {
 		t.Fatalf("Lookup = %+v %v %v", e, ok, err)
 	}
-	if _, ok, err := Lookup("x", &Options{Path: filepath.Join(dir, "missing")}); ok || err != nil {
-		t.Fatalf("missing file: ok=%v err=%v", ok, err)
+	missing := filepath.Join(dir, "missing")
+	if _, ok, err := Lookup("x", &Options{Path: missing}); ok || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing named file: ok=%v err=%v", ok, err)
+	}
+	t.Setenv("NETRC", missing)
+	if _, ok, err := Lookup("x", nil); ok || err != nil {
+		t.Fatalf("missing default file: ok=%v err=%v", ok, err)
 	}
 	big := filepath.Join(dir, "big")
 	if err := os.WriteFile(big, make([]byte, 100), 0o600); err != nil {
@@ -138,10 +143,10 @@ func TestLookupDefaultPath(t *testing.T) {
 
 func TestFindEmptyHost(t *testing.T) {
 	data := []byte("machine \"\" login empty\nmachine a login a\ndefault login def\n")
-	if e, ok := Find(data, ""); !ok || e.Login != "def" {
+	if e, ok, err := Find(data, ""); err != nil || !ok || e.Login != "def" {
 		t.Errorf("empty host = %+v, %v; want the default entry", e, ok)
 	}
-	if _, ok := Find([]byte("machine"), ""); ok {
+	if _, ok, err := Find([]byte("machine"), ""); err != nil || ok {
 		t.Error("bare machine matched an empty host")
 	}
 }
@@ -179,10 +184,10 @@ func TestFindKeepsEntriesApart(t *testing.T) {
 		{"machine a login alice password\nmacdef init\nlogin carol\n\n" + b, Entry{"alice", "", ""}},
 		{"machine\n" + b + "machine a login alice\n", Entry{"alice", "", ""}},
 	} {
-		if got, ok := Find([]byte(c.data), "a"); !ok || got != c.want {
+		if got, ok, err := Find([]byte(c.data), "a"); err != nil || !ok || got != c.want {
 			t.Errorf("Find(%q, a) = %+v %v, want %+v", c.data, got, ok, c.want)
 		}
-		if got, ok := Find([]byte(c.data), "b"); strings.Contains(c.data, b) && (!ok || got != Entry{"bob", "hunter2", "dept"}) {
+		if got, ok, err := Find([]byte(c.data), "b"); strings.Contains(c.data, b) && (err != nil || !ok || got != Entry{"bob", "hunter2", "dept"}) {
 			t.Errorf("Find(%q, b) = %+v %v", c.data, got, ok)
 		}
 	}
@@ -201,8 +206,8 @@ func TestFindRefusesMissingEndQuote(t *testing.T) {
 		"machine \"a\n" + b,
 	} {
 		for _, host := range []string{"a", "b"} {
-			if got, ok := Find([]byte(data), host); ok || got != (Entry{}) {
-				t.Errorf("Find(%q, %s) = %+v %v, want nothing", data, host, got, ok)
+			if got, ok, err := Find([]byte(data), host); ok || got != (Entry{}) || !errors.Is(err, ErrSyntax) {
+				t.Errorf("Find(%q, %s) = %+v %v %v, want nothing and ErrSyntax", data, host, got, ok, err)
 			}
 		}
 		path := filepath.Join(t.TempDir(), "netrc")

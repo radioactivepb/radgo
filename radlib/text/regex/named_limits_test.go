@@ -6,9 +6,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf16"
 	"unsafe"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // dupNamed returns n groups named g, each in its own alternative, then m
@@ -78,25 +79,17 @@ func TestNamedBackrefsShareGroups(t *testing.T) {
 	}
 }
 
-// measure returns the fastest of three compiles of pat and the bytes the
-// last allocated.
-func measure(t *testing.T, pat string, onig bool) (time.Duration, uint64) {
+// allocated returns the bytes that a compile of pat allocates.
+func allocated(t *testing.T, pat string, onig bool) uint64 {
 	t.Helper()
-	best := time.Duration(1<<63 - 1)
-	var alloc uint64
-	for range 3 {
-		var m0, m1 runtime.MemStats
-		runtime.GC()
-		runtime.ReadMemStats(&m0)
-		start := time.Now()
-		if _, err := compileEither(pat, onig); err != nil {
-			t.Fatal(err)
-		}
-		best = min(best, time.Since(start))
-		runtime.ReadMemStats(&m1)
-		alloc = m1.TotalAlloc - m0.TotalAlloc
+	var m0, m1 runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m0)
+	if _, err := compileEither(pat, onig); err != nil {
+		t.Fatal(err)
 	}
-	return best, alloc
+	runtime.ReadMemStats(&m1)
+	return m1.TotalAlloc - m0.TotalAlloc
 }
 
 // Compiling n named groups (and n references to a shared name) is linear:
@@ -119,19 +112,21 @@ func TestNamedGroupsCompileScales(t *testing.T) {
 		{"duplicate onig", func(n int) string { return dupNamed(n, n) }, true},
 	}
 	for _, c := range cases {
-		ts, as := measure(t, c.pat(small), c.onig)
-		tl, al := measure(t, c.pat(large), c.onig)
-		tr, ar := float64(tl)/float64(max(ts, time.Microsecond)), float64(al)/float64(as)
-		t.Logf("%s: %d groups %v %d KiB, %d groups %v %d KiB (x%.1f time, x%.1f memory)",
-			c.name, small, ts, as>>10, large, tl, al>>10, tr, ar)
-		// Linear is x8, quadratic x64. Time gets slack for noise, memory
-		// little.
-		if tr > 24 {
-			t.Errorf("%s: time grew x%.1f for x8 groups: not linear", c.name, tr)
-		}
-		if ar > 12 {
-			t.Errorf("%s: memory grew x%.1f for x8 groups: not linear", c.name, ar)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			// Linear is x8, quadratic x64.
+			testutil.CheckGrowth(t, small, large, 1.6, func(n int) func() {
+				pat := c.pat(n)
+				return func() {
+					if _, err := compileEither(pat, c.onig); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+			as, al := allocated(t, c.pat(small), c.onig), allocated(t, c.pat(large), c.onig)
+			if r := float64(al) / float64(as); r > 12 {
+				t.Errorf("memory grew x%.1f for x8 groups: not linear", r)
+			}
+		})
 	}
 }
 

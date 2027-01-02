@@ -13,7 +13,7 @@
 // type as they appear and leave, and ResolveService returns one
 // instance's host, port, TXT strings and addresses:
 //
-//	r, _ := mdns.NewResponder()
+//	r, _ := mdns.NewResponder(nil)
 //	defer r.Close()
 //	svc, _ := r.RegisterService(ctx, mdns.Service{Instance: "My Notes", Service: "_notes._tcp", Port: 8080})
 //
@@ -28,9 +28,18 @@
 // Options picks the interfaces and address families, or a custom
 // net.PacketConn (for tests). The Responder, Browse and ResolveService
 // share UDP port 5353 with other mDNS software on the host
-// (SO_REUSEADDR/SO_REUSEPORT). Network input is treated as hostile:
+// (SO_REUSEADDR/SO_REUSEPORT) and send on every interface. Network input is treated as hostile:
 // messages, records, TXT strings, addresses and browsed instances are
 // counted and bounded.
+//
+// Windows: Browse and ResolveService ask through the system's own mDNS
+// service (Windows 10 1809 and later), which the firewall lets through
+// without a rule or a question to the user. They use sockets when that
+// service doesn't work, when Options.Network or Options.PacketConn is set,
+// and for an instance with a dot in its name that the service finds no
+// address for. The Responder and Resolve always use sockets. Until there is
+// a firewall rule for the program, other computers can't ask a Responder;
+// Windows offers to make one when a program first listens.
 //
 // Unicast replies (RFC 6762 11): a query that asks for one (the QU bit)
 // or comes from a port other than 5353 (a legacy one-shot querier) gets
@@ -47,21 +56,19 @@
 // sockets send with TTL (hop limit) 255. Answers received are not
 // checked for an on-link source.
 //
-// Not supported yet: service subtypes, conflict detection after a
-// service or host name is announced, and sending multicast on each of
-// several selected interfaces (with more than one, it leaves through the
-// interface the operating system picks).
+// Not supported yet: service subtypes, and conflict detection after a
+// service or host name is announced.
 //
 // # Status
 //
-// Experimental: one of the WebRTC building blocks, parked before the
-// stack was finished (there is no SCTP or peer connection yet), so the
-// API may change when it is. DNS-SD is new in 0.3 and tested only against
-// itself on an in-memory link, not yet against another mDNS
-// implementation (Avahi, Bonjour) or on a real network. Multicast sockets
-// work on Linux, the BSDs and macOS (on macOS a round trip has passed on
-// a real Mac; GitHub's Macs block multicast); on Windows, joining the
-// group is not implemented, so only Options.PacketConn works there.
+// Experimental: NewResponder and Resolve have new signatures in 1.5, and
+// finding services on Windows is new, so neither has been used for long.
+//
+// RadMusic finds AirPlay speakers with Browse. net/ice uses Resolve and the
+// Responder, which fewer programs have tried. Multicast sockets work on
+// Linux, the BSDs, macOS (on a real Mac; GitHub's Macs block multicast) and
+// Windows. On Windows, Browse and ResolveService have been tested with a
+// service on another (virtual) computer, with the firewall on.
 package mdns
 
 import (
@@ -104,17 +111,10 @@ type Responder struct {
 	closed     sync.Once
 }
 
-// NewResponder starts a responder on the IPv4 and (when available) IPv6
-// groups. It fails only when neither family works. It is
-// NewResponderWith(nil).
-func NewResponder() (*Responder, error) {
-	return NewResponderWith(nil)
-}
-
-// NewResponderWith starts a responder with the interfaces, address
+// NewResponder starts a responder with the interfaces, address
 // families or transport that opt names; nil opt means every interface,
 // IPv4 and IPv6. It fails only when no socket works.
-func NewResponderWith(opt *Options) (*Responder, error) {
+func NewResponder(opt *Options) (*Responder, error) {
 	conns, err := openConns(opt)
 	if err != nil {
 		return nil, err
@@ -402,24 +402,23 @@ func (r *Responder) Close() error {
 // returns ErrNotFound; if ctx is cancelled, it returns ctx.Err(). The name
 // is compared case-insensitively and a trailing dot is ignored. The package
 // does not check that the name ends in ".local".
-func Resolve(ctx context.Context, name string) (netip.Addr, error) {
+//
+// opt limits the query to some interfaces or to one address family, or
+// sends it over its PacketConn, which Resolve closes when it returns; nil
+// means all defaults.
+func Resolve(ctx context.Context, name string, opt *Options) (netip.Addr, error) {
+	conns, err := askConns(opt)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	defer closeConns(conns)
 	name = canonical(name)
 	found := make(chan netip.Addr, 1)
-	var conns []*net.UDPConn
-	for _, v6 := range []bool{false, true} {
-		network := "udp4"
-		if v6 {
-			network = "udp6"
-		}
-		c, err := net.ListenUDP(network, nil)
-		if err != nil {
-			continue
-		}
-		conns = append(conns, c)
-		go func(c *net.UDPConn) {
+	for _, cn := range conns {
+		go func(c conn) {
 			buf := make([]byte, 9000)
 			for {
-				n, _, err := c.ReadFromUDPAddrPort(buf)
+				n, _, err := c.read(buf)
 				if err != nil {
 					return
 				}
@@ -447,15 +446,7 @@ func Resolve(ctx context.Context, name string) (netip.Addr, error) {
 					return
 				}
 			}
-		}(c)
-	}
-	defer func() {
-		for _, c := range conns {
-			c.Close()
-		}
-	}()
-	if len(conns) == 0 {
-		return netip.Addr{}, errors.New("mdns: no usable socket")
+		}(cn)
 	}
 	q := make([]byte, 12, 64)
 	q = appendName(q, name)
@@ -466,8 +457,7 @@ func Resolve(ctx context.Context, name string) (netip.Addr, error) {
 	defer t.Stop()
 	for {
 		for _, c := range conns {
-			v6 := c.LocalAddr().(*net.UDPAddr).IP.To4() == nil
-			c.WriteToUDPAddrPort(q, group(v6))
+			c.sendGroup(q)
 		}
 		select {
 		case a := <-found:

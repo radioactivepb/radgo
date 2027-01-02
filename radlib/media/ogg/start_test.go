@@ -292,7 +292,9 @@ func TestOnePage(t *testing.T) {
 	}
 }
 
-// TestTheoraSeekTimes: a frame has the same time after a Seek as before.
+// TestTheoraSeekTimes: a frame has the same time after a Seek as before, and
+// each Seek lands on a key frame, the last one or, as the pages here have 2 to
+// 3 frames, the one before if the last is on the page of the frame asked for.
 func TestTheoraSeekTimes(t *testing.T) {
 	var buf bytes.Buffer
 	w := NewWriter(&buf)
@@ -326,6 +328,8 @@ func TestTheoraSeekTimes(t *testing.T) {
 		got := first(t, r)
 		if j := int(got.Data[1]) | int(got.Data[2])<<8; got.PTS != all[j].PTS {
 			t.Fatalf("frame %d: at %d after Seek to frame %d, before at %d", j, got.PTS, i, all[j].PTS)
+		} else if last := i / 16 * 16; !got.Key || j != last && (j != last-16 || i-last > 2) {
+			t.Fatalf("Seek to frame %d: at frame %d, key %v", i, j, got.Key)
 		}
 	}
 }

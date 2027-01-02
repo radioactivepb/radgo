@@ -79,8 +79,11 @@ type Base struct {
 	// would inherit; themeIn and themeOut cache the last derivation.
 	themeFn           func(*Theme) *Theme
 	themeIn, themeOut *Theme
-	children          []Widget
-	rect              gfx.Rect // in the parent's coordinates
+	// textZoom, if not 0, is how many times as large the text of the
+	// theme is, after themeFn: a DocView's zoom.
+	textZoom float64
+	children []Widget
+	rect     gfx.Rect // in the parent's coordinates
 
 	hidden, disabled bool
 	focusable        bool
@@ -104,8 +107,10 @@ type Base struct {
 	// when Label does not.
 	formLabel string
 	// formDesc is the text a SettingsRow put under the widget's label,
-	// which describes it when nothing else does.
+	// which describes it when nothing else does, or a Form's Help under
+	// it (formHelp), which describes it whatever else does.
 	formDesc string
+	formHelp bool
 	// acc is what the last accessibility build made for the widget;
 	// accDirty says the widget or a descendant changed since.
 	acc      *accCache
@@ -173,14 +178,20 @@ func (b *Base) Theme() *Theme {
 		return nil
 	}
 	in := b.inheritedTheme()
-	if b.themeFn == nil || in == nil {
+	if b.themeFn == nil && b.textZoom == 0 || in == nil {
 		return in
 	}
 	if in != b.themeIn || b.themeOut == nil {
-		b.themeIn, b.themeOut = in, b.themeFn(in)
-		if b.themeOut == nil {
-			b.themeOut = in
+		out := in
+		if b.themeFn != nil {
+			if t := b.themeFn(in); t != nil {
+				out = t
+			}
 		}
+		if b.textZoom != 0 {
+			out = out.zoomed(b.textZoom)
+		}
+		b.themeIn, b.themeOut = in, out
 	}
 	return b.themeOut
 }
@@ -222,7 +233,13 @@ func (b *Base) SetTheme(t *Theme) {
 // has left its tree and joined one again; it must not modify its
 // argument. nil removes the override.
 func (b *Base) SetThemeFunc(f func(inherited *Theme) *Theme) {
-	b.themeFn, b.themeIn, b.themeOut = f, nil, nil
+	b.themeFn = f
+	b.retheme()
+}
+
+// retheme derives the widget's own theme again.
+func (b *Base) retheme() {
+	b.themeIn, b.themeOut = nil, nil
 	if b.self != nil {
 		themeChanged(b.self)
 	}

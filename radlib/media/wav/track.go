@@ -1,6 +1,7 @@
 package wav
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -11,15 +12,19 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/internal/adpcm"
 	"git.radon.win/radon/radgo/radlib/media/internal/gaplimit"
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 )
 
-// NewTrackReader returns a Reader for a track of uncompressed sound of a
-// container opened with media/matroska, media/mp4 (MP4 and MOV) or
-// media/caf: a track of codec media.CodecPCM, or of "alaw" or "ulaw", as
-// MOV and CAF name A-law and mu-law. id is the Track.ID, or 0 for the first
-// such track. SeekFrame works when d is a media.Seeker that can seek. The
+// NewTrackReader returns a Reader for a track of uncompressed sound, G.711
+// or ADPCM of a container opened with media/matroska, media/mp4 (MP4 and
+// MOV), media/caf or media/avi: a track of codec media.CodecPCM; of "alaw"
+// or "ulaw", as MOV, CAF and AVI name A-law and mu-law; of "ima4",
+// "ms\x00\x02" or "ms\x00\x11", as MOV and CAF name QuickTime's IMA,
+// Microsoft's and IMA ADPCM; of "wave:0x0002" or "wave:0x0011", as AVI
+// names the last two; or of "A_MS/ACM" with one of these formats, as
+// Matroska does. id is the Track.ID, or 0 for the first such track. SeekFrame works when d is a media.Seeker that can seek. The
 // layout of the channels is d's Layout(), if it has such a method, as a
 // caf.Reader has, and otherwise the usual one for their number.
 //
@@ -40,7 +45,7 @@ import (
 // this package does not have, ErrTooLarge for more than MaxChannels
 // channels, or the error of d.
 //
-// Experimental: new in 1.3.
+// Experimental: new in 1.3, ADPCM new in 1.5.
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 	var x *media.Track
 	tracks := d.Tracks()
@@ -70,10 +75,20 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 		}
 	}
 	r := &Reader{r: t, f: f, track: t, frames: -1, left: -1}
+	codec := x.Codec
+	if codec == codecACM {
+		codec, _ = fromACM(x.CodecPrivate)
+	}
 	switch p := x.PCM; {
-	case x.Codec == "alaw":
+	case isADPCM(codec):
+		dec, err := trackADPCM(codec, x)
+		if err != nil {
+			return nil, fmt.Errorf("%w: ADPCM with %d channels", ErrUnsupported, x.Channels)
+		}
+		r.enc, r.f.BitsPerSample, t.adpcm = encS16, 16, dec
+	case codec == "alaw":
 		r.enc, r.f.BitsPerSample, t.silent = encALaw, 16, 0xd5
-	case x.Codec == "ulaw":
+	case codec == "ulaw":
 		r.enc, r.f.BitsPerSample, t.silent = encMuLaw, 16, 0xff
 	case p.Float && (p.BitsPerSample == 32 || p.BitsPerSample == 64):
 		r.enc, r.f.BitsPerSample, r.f.Float = encF32, p.BitsPerSample, true
@@ -117,9 +132,65 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 	return r, nil
 }
 
+// codecACM is Matroska's name for a format that a WAVE fmt chunk describes.
+const codecACM = "A_MS/ACM"
+
 // plain reports whether NewTrackReader plays the track.
 func plain(t *media.Track) bool {
-	return t.Codec == media.CodecPCM || t.Codec == "alaw" || t.Codec == "ulaw"
+	codec := t.Codec
+	if codec == codecACM {
+		codec, _ = fromACM(t.CodecPrivate)
+	}
+	return codec == media.CodecPCM || codec == "alaw" || codec == "ulaw" || isADPCM(codec)
+}
+
+// fromACM returns the name of the format of a fmt chunk's body, if it is
+// one that this package decodes and Matroska has no name of its own for.
+func fromACM(b []byte) (string, bool) {
+	if len(b) < 16 {
+		return "", false
+	}
+	switch binary.LittleEndian.Uint16(b) {
+	case tagALaw:
+		return "alaw", true
+	case tagMuLaw:
+		return "ulaw", true
+	case tagMSADPCM:
+		return "ms\x00\x02", true
+	case tagIMAADPCM:
+		return "ms\x00\x11", true
+	}
+	return "", false
+}
+
+func isADPCM(codec string) bool {
+	switch codec {
+	case "ima4", "ms\x00\x02", "ms\x00\x11", "wave:0x0002", "wave:0x0011":
+		return true
+	}
+	return false
+}
+
+// trackADPCM returns the decoder of an ADPCM track. CodecPrivate is the body
+// of a fmt chunk, or from AVI only what follows its 18 bytes; a MOV or CAF
+// file may have neither.
+func trackADPCM(codec string, x *media.Track) (*adpcm.Decoder, error) {
+	kind, extra, size := adpcm.QT, x.CodecPrivate, 0
+	switch codec {
+	case "ms\x00\x02", "wave:0x0002":
+		kind = adpcm.MS
+	case "ms\x00\x11", "wave:0x0011":
+		kind = adpcm.IMA
+	}
+	if kind != adpcm.QT && (x.Codec == codecACM || strings.HasPrefix(x.Codec, "ms")) {
+		if len(extra) >= 18 {
+			// A packet can hold more than one block.
+			size, extra = int(binary.LittleEndian.Uint16(extra[12:])), extra[18:]
+		} else {
+			extra = nil
+		}
+	}
+	return adpcm.New(kind, x.Channels, size, extra)
 }
 
 const (
@@ -142,6 +213,7 @@ type track struct {
 	align       int   // bytes of a frame
 	width       int   // bytes of a sample
 	swap, flip  bool  // what to do with the bytes
+	adpcm       *adpcm.Decoder
 	silent      byte  // every byte of silence
 	delay       int64 // frames hidden at the start
 	zero        int64 // the time of the first packet
@@ -215,8 +287,17 @@ func (t *track) packet() error {
 			return err
 		}
 		t.gaps.Read(p.Pos, len(p.Data))
-		data := p.Data[:len(p.Data)-len(p.Data)%t.align]
-		if p.Track != t.id || len(data) == 0 {
+		if p.Track != t.id {
+			continue
+		}
+		var data []byte
+		if t.adpcm != nil {
+			t.buf = t.adpcm.Append(t.buf[:0], p.Data)
+			data = t.buf
+		} else {
+			data = p.Data[:len(p.Data)-len(p.Data)%t.align]
+		}
+		if len(data) == 0 {
 			continue
 		}
 		if t.swap || t.flip {

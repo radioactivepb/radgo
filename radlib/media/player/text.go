@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,13 +18,20 @@ import (
 
 // What is kept of a file's subtitles.
 const (
-	maxCues     = 1 << 17
-	maxCueBytes = 64 << 20
+	maxCues     = 1 << 18
+	maxCueBytes = 128 << 20
+	cueBytes    = 400 // what one takes besides its text
+	// What is kept of captions and teletext.
+	maxLiveBytes = 64 << 20
 	// What is shown at a moment is laid out and drawn, so a file must not have
 	// thousands there. Subtitles have two or three, karaoke and signs some
 	// dozens.
 	maxShown     = 100
 	maxShownText = 16 << 10
+	// A styled sign can be made of a thousand events, each with more tags than
+	// text. What draws them has limits of its own.
+	maxShownASS     = 4096
+	maxShownASSText = 4 << 20
 )
 
 // texts has the subtitles of a file. Those of all its tracks are kept as the
@@ -34,15 +43,21 @@ type texts struct {
 	cues   int
 	bytes  int
 	held   int // bytes of the packets in screens
+	// Those whose packets make captions or teletext, and the picture track
+	// that is shown.
+	sources map[int]*source
+	video   int
 }
 
 type textTrack struct {
 	dec     *subtitle.Decoder // nil for a script of the program
 	screens *screens          // instead, if they are pictures
 	list    *listed           // or this, if they are pictures of the program
+	live    *live             // for captions and teletext
 	err     error             // why there is no decoder
 	seen    map[place]struct{}
 	cues    []subtitle.Cue // by Start
+	late    []subtitle.Cue // not in cues yet: they came after later ones
 	length  time.Duration  // of the longest
 }
 
@@ -50,7 +65,7 @@ type textTrack struct {
 type place struct{ pos, pts int64 }
 
 func newTexts(tracks []media.Track) *texts {
-	x := &texts{tracks: map[int]*textTrack{}}
+	x := &texts{tracks: map[int]*textTrack{}, sources: map[int]*source{}}
 	for _, t := range tracks {
 		if t.Kind == media.KindSubtitle {
 			dec, err := subtitle.NewDecoder(t)
@@ -58,6 +73,10 @@ func newTexts(tracks []media.Track) *texts {
 			if errors.Is(err, media.ErrUnsupported) {
 				if s, err := newScreens(t); err == nil {
 					k.screens, k.err = s, nil
+				} else if s := newSource(t); s != nil {
+					k.live, k.err = &live{}, nil
+					s.own = k
+					x.sources[t.ID] = s
 				}
 			}
 			x.tracks[t.ID] = k
@@ -88,21 +107,59 @@ func (x *texts) put(p media.Packet) bool {
 	if err != nil {
 		return false // a damaged one is left out
 	}
+	x.cues += max(len(cues)-1, 0)
 	for _, c := range cues {
 		t.add(c)
-		x.cues++
-		x.bytes += len(c.Text)
+		x.bytes += cueBytes + len(c.Text) + assBytes(c.ASS)
+		font := ""
+		for _, r := range c.Runs {
+			x.bytes += 100 + len(r.Text)
+			if r.Font != font {
+				font = r.Font
+				x.bytes += len(font)
+			}
+		}
 	}
 	return len(cues) > 0
 }
 
-func (t *textTrack) add(c subtitle.Cue) {
-	i := len(t.cues)
-	if i > 0 && t.cues[i-1].Start > c.Start {
-		i = sort.Search(i, func(i int) bool { return t.cues[i].Start > c.Start })
+// assBytes is the size of an event's text.
+func assBytes(e *subtitle.ASSEvent) int {
+	if e == nil {
+		return 0
 	}
-	t.cues = slices.Insert(t.cues, i, c)
+	return len(e.Text) + len(e.Style) + len(e.Name) + len(e.Effect)
+}
+
+func (t *textTrack) add(c subtitle.Cue) {
+	if n := len(t.cues); n > 0 && t.cues[n-1].Start > c.Start {
+		t.late = append(t.late, c)
+	} else {
+		t.cues = append(t.cues, c)
+	}
 	t.length = max(t.length, c.End-c.Start)
+}
+
+// settle puts the late cues among the others, all at once: a file can have
+// its cues backwards.
+func (t *textTrack) settle() {
+	if len(t.late) == 0 {
+		return
+	}
+	byStart := func(a, b subtitle.Cue) int { return cmp.Compare(a.Start, b.Start) }
+	slices.SortStableFunc(t.late, byStart)
+	i, j := len(t.cues)-1, len(t.late)-1
+	t.cues = append(t.cues, t.late...)
+	for k := len(t.cues) - 1; j >= 0; k-- {
+		if i >= 0 && byStart(t.cues[i], t.late[j]) > 0 {
+			t.cues[k] = t.cues[i]
+			i--
+		} else {
+			t.cues[k] = t.late[j]
+			j--
+		}
+	}
+	t.late = nil
 }
 
 // at returns the cues of a track at a moment, lower layers first, and when
@@ -114,14 +171,26 @@ func (x *texts) at(id int, now time.Duration) (cues []subtitle.Cue, next time.Du
 	if t == nil {
 		return nil, 0
 	}
+	t.settle()
 	n := sort.Search(len(t.cues), func(i int) bool { return t.cues[i].Start > now })
 	if n < len(t.cues) {
 		next = t.cues[n].Start
 	}
-	size := 0
-	for i := n - 1; i >= 0 && t.cues[i].Start > now-t.length && len(cues) < maxShown; i-- {
-		if c := t.cues[i]; c.End > now && size+len(c.Text) <= maxShownText {
-			size += len(c.Text)
+	size, count := maxShownText, maxShown
+	for i := n - 1; i >= 0 && t.cues[i].Start > now-t.length && len(cues) < count; i-- {
+		c := t.cues[i]
+		if c.End <= now {
+			continue
+		}
+		long := len(c.Text)
+		if c.ASS != nil {
+			if count == maxShown {
+				size, count = maxShownASSText, maxShownASS
+			}
+			long += assBytes(c.ASS)
+		}
+		if long <= size {
+			size -= long
 			cues = append(cues, c)
 			if next == 0 || c.End < next {
 				next = c.End
@@ -166,7 +235,7 @@ const lookBack = 10 * time.Second
 // still show there: they lie before the key frame at which the seek starts to
 // read. A second reader gets them, so that the seek needn't wait. p.mu is held.
 func (p *Player) recall(t time.Duration) {
-	if p.again == nil || !p.can || p.feed == nil || p.closed || p.find(p.subtitle) == nil {
+	if p.again == nil || !p.can || p.feed == nil || p.closed || p.find(p.subtitle) == nil && !p.texts.isLive(p.subtitle) {
 		return
 	}
 	select {
@@ -211,6 +280,8 @@ func (p *Player) reread(d media.Demuxer, t time.Duration) {
 	if by == nil || !ok || sk.Seek(by.ID, max(t-lookBack, 0)) != nil {
 		return
 	}
+	p.texts.restart(byReread)
+	defer func() { p.captioned(p.texts.flush(byReread)) }()
 	for size := 0; size < hardBytes && len(p.recalls) == 0; {
 		select {
 		case <-p.stopped:
@@ -229,6 +300,7 @@ func (p *Player) reread(d media.Demuxer, t time.Duration) {
 		if k := p.find(pkt.Track); k != nil && k.Kind == media.KindSubtitle {
 			p.text(pkt)
 		}
+		p.captioned(p.texts.decode(pkt, byReread))
 		if pkt.Track == by.ID && media.ToDuration(pkt.DTS, max(by.Timescale, 1)) > t {
 			return
 		}
@@ -271,24 +343,15 @@ func (p *Player) AddLoaded(l subtitle.Loaded) (id int) {
 			codec = media.CodecWebVTT
 		case subtitle.ASS:
 			codec = media.CodecASS
+		case subtitle.TTML:
+			codec = media.CodecTTML
 		default:
 			codec = media.CodecText
 		}
 	case l.Pictures != nil:
 		t.list = &listed{list: l.Pictures, last: -1}
 	}
-	p.mu.Lock()
-	for _, t := range p.all {
-		id = max(id, t.ID)
-	}
-	id++
-	p.texts.mu.Lock()
-	p.texts.tracks[id] = t
-	p.texts.mu.Unlock()
-	// Tracks may have given the old slice away.
-	p.all = append(slices.Clone(p.all), media.Track{ID: id, Kind: media.KindSubtitle, Codec: codec,
-		Name: l.Label, Language: l.Language, Forced: l.Forced})
-	p.mu.Unlock()
+	id = p.addTrack(t, media.Track{Codec: codec, Name: l.Label, Language: l.Language, Forced: l.Forced})
 	p.changed()
 	return id
 }
@@ -301,6 +364,9 @@ func (p *Player) AddLoaded(l subtitle.Loaded) (id int) {
 // A file has its subtitles between picture and sound. One that began well
 // before the place of a seek comes a moment after the picture, and not at all
 // if the file isn't an io.ReaderAt, or if it began more than 10 seconds before.
+//
+// An ASS script can have thousands of lines on screen, most of them for package
+// subtitle/ass to draw and not for reading.
 func (p *Player) Cues() (cues []subtitle.Cue, stays time.Duration) {
 	p.mu.Lock()
 	id, playing := p.subtitle, p.play && p.state == Playing && !p.waiting
@@ -314,6 +380,100 @@ func (p *Player) Cues() (cues []subtitle.Cue, stays time.Duration) {
 		return cues, 0
 	}
 	return cues, p.stays(now, next)
+}
+
+// CuesAt returns the subtitles of another moment, such as the Time of a frame.
+// Those of a later one may not have been read yet.
+//
+// Experimental: new in 1.5.
+func (p *Player) CuesAt(t time.Duration) []subtitle.Cue {
+	p.mu.Lock()
+	id := p.subtitle
+	p.mu.Unlock()
+	if id == Off {
+		return nil
+	}
+	cues, _ := p.texts.at(id, t)
+	return cues
+}
+
+// What is read of the fonts in a file.
+const (
+	maxFonts     = 256
+	maxFontBytes = 256 << 20
+)
+
+// SubtitleFonts returns the fonts that the file brings along for its ASS
+// subtitles, as Matroska files can. The first call reads them, which can take a
+// while: call it from a goroutine that may wait. Do not change what it returns.
+//
+// A file that isn't an io.ReaderAt has its fonts read by Open.
+//
+// Experimental: new in 1.5.
+func (p *Player) SubtitleFonts() []subtitle.Font {
+	if p.fonts == nil {
+		return nil
+	}
+	return p.fonts()
+}
+
+// attacher is a container with files in it, such as a demux.File.
+type attacher interface {
+	Attachments() []media.Attachment
+	ReadAttachment(i int) ([]byte, error)
+}
+
+// attachedFonts sees to it that fonts has those of d.
+func (p *Player) attachedFonts(d media.Demuxer) {
+	a, ok := d.(attacher)
+	if !ok {
+		return
+	}
+	if p.again != nil {
+		// With a reader of its own, so that neither waits for the other.
+		p.fonts = sync.OnceValue(func() []subtitle.Font {
+			d, err := p.again()
+			if a, ok := d.(attacher); err == nil && ok {
+				return readFonts(a)
+			}
+			return nil
+		})
+		return
+	}
+	if slices.ContainsFunc(p.tracks, func(t media.Track) bool { return t.Kind == media.KindSubtitle && t.Codec == media.CodecASS }) {
+		fonts := readFonts(a)
+		p.fonts = func() []subtitle.Font { return fonts }
+	}
+}
+
+// isFont tells by the name too, as many files have no right media type.
+func isFont(a media.Attachment) bool {
+	t := strings.ToLower(a.MediaType)
+	switch ext := strings.ToLower(path.Ext(a.Name)); {
+	case ext == ".ttf", ext == ".otf", ext == ".ttc", ext == ".otc":
+		return true
+	case strings.HasPrefix(t, "font/"), strings.HasPrefix(t, "application/x-truetype"), strings.HasPrefix(t, "application/x-font"),
+		t == "application/vnd.ms-opentype", t == "application/font-sfnt":
+		return true
+	}
+	return false
+}
+
+func readFonts(a attacher) []subtitle.Font {
+	var fonts []subtitle.Font
+	left := int64(maxFontBytes)
+	for i, f := range a.Attachments() {
+		if !isFont(f) || f.Size > left || len(fonts) >= maxFonts {
+			continue
+		}
+		data, err := a.ReadAttachment(i)
+		if err != nil {
+			continue // the others may do
+		}
+		left -= f.Size
+		fonts = append(fonts, subtitle.Font{Name: f.Name, Data: data})
+	}
+	return fonts
 }
 
 // Title returns the title that the file gives itself, or "".

@@ -243,7 +243,8 @@ func (r *record) remove(d *dirs.Dirs) error {
 	if err != nil {
 		return err
 	}
-	return os.Remove(p)
+	var wait patience
+	return wait.remove(p)
 }
 
 // pathKey is the same for two paths that name one file: Windows does not

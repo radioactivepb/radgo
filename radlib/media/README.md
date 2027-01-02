@@ -61,9 +61,13 @@ func main() {
 - [Variables](<#variables>)
 - [func FromDuration(d time.Duration, timescale int64) int64](<#FromDuration>)
 - [func ToDuration(ticks, timescale int64) time.Duration](<#ToDuration>)
+- [type Attachment](<#Attachment>)
 - [type Chapter](<#Chapter>)
 - [type ColorInfo](<#ColorInfo>)
 - [type Demuxer](<#Demuxer>)
+- [type FormatChange](<#FormatChange>)
+  - [func (e \*FormatChange) Error() string](<#FormatChange.Error>)
+  - [func (e \*FormatChange) Unwrap() error](<#FormatChange.Unwrap>)
 - [type Kind](<#Kind>)
   - [func (k Kind) String() string](<#Kind.String>)
 - [type Muxer](<#Muxer>)
@@ -98,6 +102,10 @@ const (
     CodecWebVTT = "webvtt"
     CodecText   = "text" // plain UTF-8 subtitles (S_TEXT/UTF8, tx3g)
     CodecASS    = "ass"  // ASS and SSA subtitles
+    // CodecTTML is TTML subtitles in MP4: each packet is a document.
+    //
+    // Experimental: new in 1.5.
+    CodecTTML = "stpp"
     // CodecPGS and CodecVobSub are subtitles of pictures, those of Blu-ray
     // discs and of DVDs; media/subtitle's PictureDecoder reads them.
     CodecPGS    = "pgs"
@@ -109,6 +117,21 @@ const (
     //
     // Experimental: new in 1.4.
     CodecDVBSub = "dvb_subtitle"
+    // CodecTeletext is the teletext of European television, whose subtitle
+    // pages media/subtitle's TeletextDecoder reads. A packet is the data of
+    // one PES packet; CodecPrivate is the page, as the teletext descriptor
+    // has it: the type times 8 plus the magazine, then the page number.
+    //
+    // Experimental: new in 1.5.
+    CodecTeletext = "dvb_teletext"
+    // CodecCEA608 and CodecCEA708 are closed captions in a track of their
+    // own, as MP4 and QuickTime files have them; media/subtitle's
+    // CaptionDecoder reads them, and the captions inside MPEG-2, H.264 and
+    // H.265 video.
+    //
+    // Experimental: new in 1.5.
+    CodecCEA608 = "eia_608"
+    CodecCEA708 = "eia_708"
     // CodecMPEG1 and CodecMPEG2 are MPEG-1 and MPEG-2 video. A packet is a
     // picture with its start codes and the headers that come before it;
     // Key marks an I picture. CodecPrivate is the sequence header where the
@@ -122,10 +145,25 @@ const (
     //
     // Experimental: new in 1.4.
     CodecMPEG4 = "mpeg4"
+    // CodecMJPEG is Motion JPEG. A packet is a JPEG image, or the two of an
+    // interlaced frame's fields; those of QuickTime's format B have no
+    // markers. CodecPrivate is the two bytes of QuickTime's fiel box where the
+    // container has them: the fields of a frame, and their order.
+    //
+    // Experimental: new in 1.5.
+    CodecMJPEG = "mjpeg"
 )
 ```
 
 ## Variables
+
+<a name="ErrInterrupted"></a>ErrInterrupted is the error of a ReadPacket that was waiting for more of a stream when a program called its demuxer's Interrupt, as media/dash's Reader has. Nothing is lost: the next ReadPacket waits again.
+
+Experimental: new in 1.5.
+
+```go
+var ErrInterrupted = errors.New("media: interrupted")
+```
 
 <a name="ErrTooLarge"></a>ErrTooLarge is matched (through errors.Is) by every container reader's limit error: matroska.ErrTooLarge, mp4.ErrTooLarge and ogg.ErrTooLarge wrap it, so one check covers any Demuxer. The containers' NewReaderOptions set the limits.
 
@@ -156,6 +194,22 @@ func ToDuration(ticks, timescale int64) time.Duration
 ```
 
 ToDuration converts ticks in the given time base to a time.Duration, without overflow for any timestamp that fits a Duration.
+
+<a name="Attachment"></a>
+## type Attachment
+
+Attachment is a file inside a video file, such as a font for its subtitles or a cover.
+
+Experimental: new in 1.5.
+
+```go
+type Attachment struct {
+    Name        string
+    MediaType   string // such as "font/ttf"; files often have older names
+    Description string
+    Size        int64
+}
+```
 
 <a name="Chapter"></a>
 ## type Chapter
@@ -198,6 +252,37 @@ type Demuxer interface {
     ReadPacket() (Packet, error)
 }
 ```
+
+<a name="FormatChange"></a>
+## type FormatChange
+
+FormatChange is the error with which the ReadPacket of some demuxers, such as media/dash's Reader, says that a track goes on in another format: with another codec, setup, size or sample rate. It is no fault. The next ReadPacket returns the packet that comes then, and Tracks has the new format; the track's ID and its Timescale stay. A program that knows FormatChange opens a new decoder; for others the error matches ErrUnsupported.
+
+Experimental: new in 1.5.
+
+```go
+type FormatChange struct {
+    Track Track
+}
+```
+
+<a name="FormatChange.Error"></a>
+### func (\*FormatChange) Error
+
+```go
+func (e *FormatChange) Error() string
+```
+
+Error says what the track goes on with.
+
+<a name="FormatChange.Unwrap"></a>
+### func (\*FormatChange) Unwrap
+
+```go
+func (e *FormatChange) Unwrap() error
+```
+
+Unwrap returns ErrUnsupported.
 
 <a name="Kind"></a>
 ## type Kind
@@ -321,6 +406,13 @@ type Packet struct {
     //
     // Experimental: new in 1.3.
     Padding time.Duration
+    // Additional is what the container keeps beside Data for the same
+    // time: Matroska's BlockAdditional with the ID 1, which holds the
+    // correction of hybrid WavPack sound and the transparency of VP8 and
+    // VP9 video. It is nil when there is none.
+    //
+    // Experimental: new in 1.5.
+    Additional []byte
 }
 ```
 

@@ -136,6 +136,8 @@ type Program struct {
 	Globals []*Var
 	Funcs   []*Func // each before those that call it
 	Main    *Func   // mainImage
+
+	work Work
 }
 
 type place uint8
@@ -302,6 +304,10 @@ type (
 		Body []Stmt
 		Next []Stmt
 		Max  int // it runs at most so often
+		// Ration is what a turn takes off a pixel's ration on a graphics
+		// card, or 0 if that isn't counted. See ration.go.
+		Ration int
+		Until  *until // or nil
 		// Even means that Cond is the same for all pixels, and nothing
 		// leaves the loop another way.
 		Even bool

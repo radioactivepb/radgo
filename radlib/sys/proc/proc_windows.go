@@ -487,9 +487,17 @@ func signalCheck(p Process) error {
 	return nil
 }
 
-type groupSys struct{ job syscall.Handle }
+// groupSys holds the job and a handle to the head. Windows gives a
+// process's ID to no other process while a handle to it is open, and
+// cmd.Wait closes its own as soon as the head ends, so this one keeps
+// signalGroup's CTRL_BREAK from reaching a stranger.
+type groupSys struct{ job, head syscall.Handle }
 
 func (s *groupSys) close() error {
+	if s.head != 0 {
+		syscall.CloseHandle(s.head)
+		s.head = 0
+	}
 	if s.job == 0 {
 		return nil
 	}
@@ -524,7 +532,7 @@ func (g *Group) start() error {
 	if err != nil {
 		return fail(err)
 	}
-	defer syscall.CloseHandle(h)
+	g.sys.head = h // closed by g.sys.close
 	if r, _, err := procAssignProcessToJobObject.Call(job, uintptr(h)); r == 0 {
 		return fail(fmt.Errorf("AssignProcessToJobObject: %w", err))
 	}

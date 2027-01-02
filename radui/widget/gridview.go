@@ -222,7 +222,8 @@ func NewGridView(n int, label func(i int) string) *GridView {
 	g.dnd.press = -1
 	g.rename.slowRow = -1
 	g.s.owner = &g.Base
-	g.s.area = func() gfx.Rect { return fieldScrollArea(&g.Base) }
+	g.s.area = g.scrollArea
+	g.s.pinned = func() gfx.Rect { _, r := g.stickyHeader(); return r }
 	g.s.v = true
 	g.s.onScroll = func() {
 		g.syncTiles()
@@ -375,8 +376,6 @@ func (g *GridView) Select(i int) {
 // scrolled into view. An empty list clears the selection. It is for
 // keeping a selection of several tiles when the application sorts or
 // reloads them.
-//
-// Experimental: new in 1.2.
 func (g *GridView) SetSelected(tiles []int) {
 	clear(g.selected)
 	first := -1
@@ -721,8 +720,12 @@ func (g *GridView) Paint(p *Painter) {
 	p.Clip(g.Bounds().Inset(1))
 	p.Translate(0, -g.s.off.Y)
 	defer p.Restore()
+	view := p.view()
 	for _, i := range g.shownTiles() {
 		r := g.tileRect(i)
+		if !touches(view, r, overflowMargin) {
+			continue
+		}
 		st := TileState{Selected: g.selected[i], Hovered: i == g.hover, Cursor: focused && i == g.cursor}
 		switch {
 		case st.Selected && focused:
@@ -812,6 +815,16 @@ func (g *GridView) PaintOver(p *Painter) {
 	g.paintDrop(p)
 	g.s.paintBars(p)
 	p.StrokeRound(g.Bounds(), t.Radius, 1, t.Border)
+}
+
+// scrollArea is the part that moves rigidly when the tiles scroll: none
+// while there is a rubber band, which ends at the pointer, or a mark for
+// where a drop would go.
+func (g *GridView) scrollArea() gfx.Rect {
+	if _, drop := g.dnd.held.shown(g.root, g.dnd.at, g.dnd.show); drop || g.band {
+		return gfx.Rect{}
+	}
+	return fieldScrollArea(&g.Base)
 }
 
 // Overflows reports that the GridView draws outside its rectangle

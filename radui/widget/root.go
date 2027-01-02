@@ -476,7 +476,7 @@ type Root struct {
 	accDetached []uint64 // nodes of widgets that left since the last build
 
 	// Tables' cells (accessscroll.go).
-	accCells      bool              // make nodes for them (Windows, macOS)
+	accCells      bool              // make nodes for them (every system)
 	accMore       bool              // make nodes for rows just out of view (macOS)
 	accCellTables map[uint32]*Table // the high half of a cell's ID to its table
 
@@ -1236,8 +1236,8 @@ func (r *Root) focusScope() Widget {
 
 // FocusOrder returns the widgets Tab moves the keyboard focus through,
 // in order: the focusable widgets of the top layer that takes the
-// keyboard (or of the content) in tree order, skipping hidden, disabled
-// and empty ones, with each radio group one stop (its checked radio, or
+// keyboard (or of the content) in tree order (the windows of a Desk in
+// the order they were opened), skipping hidden, disabled and empty ones, with each radio group one stop (its checked radio, or
 // the focused one, or its first). Debugging tools such as
 // widget/inspect show it.
 func (r *Root) FocusOrder() []Widget {
@@ -1249,18 +1249,30 @@ func (r *Root) FocusOrder() []Widget {
 		r.Layout() // a layer pushed just now has no size yet
 	}
 	var order []Widget
-	Walk(scope, func(w Widget) bool {
+	var walk func(w Widget)
+	walk = func(w Widget) {
 		b := w.WidgetBase()
 		if b.hidden || b.Disabled() || b.rect.Empty() {
-			return false
+			return
 		}
 		if b.focusable {
 			order = append(order, w)
 		}
-		return true
-	})
+		children := b.children
+		if o, ok := w.(focusOrderer); ok {
+			children = o.focusOrder()
+		}
+		for _, c := range children {
+			walk(c)
+		}
+	}
+	walk(scope)
 	return radioStops(order, r.focus)
 }
+
+// focusOrderer is a widget whose children Tab goes through in another
+// order than that of the tree, which is the order they are painted in.
+type focusOrderer interface{ focusOrder() []Widget }
 
 // moveFocus moves focus to the next (or previous) focusable widget in
 // tree order within the top layer. Widgets with no area (a collapsed
@@ -2421,10 +2433,16 @@ func (r *Root) Frame() error {
 	default:
 		blits = nil // the copies would land in a buffer about to be repainted
 	}
-	for _, c := range copies {
-		c = alignOut(c, scale)
-		x, y := int(math.Round(c.X*scale)), int(math.Round(c.Y*scale))
-		fb.CopyFrom(prev, x, y, int(math.Round(c.W*scale)), int(math.Round(c.H*scale)), x, y)
+	over := paint
+	if len(paint) != 1 || r.blurModal() >= 0 {
+		// What is painted again begins with the window's background, so the
+		// last frame isn't needed there. For a video that is the whole
+		// picture, 60 times a second. But with more rectangles, a blur in
+		// one can still read from the next.
+		over = nil
+	}
+	for _, b := range catchUp(copies, over, blits, scale) {
+		fb.CopyFrom(prev, b.Min.X, b.Min.Y, b.Dx(), b.Dy(), b.Min.X, b.Min.Y)
 	}
 	for _, b := range blits {
 		if canvas != nil {
@@ -2680,7 +2698,7 @@ func paintTree(p *Painter, w Widget, clip gfx.Rect) {
 		return
 	}
 	p.Save()
-	if b.themeFn != nil || (b.parent == nil && b.owner != nil) {
+	if b.themeFn != nil || b.textZoom != 0 || (b.parent == nil && b.owner != nil) {
 		saved := p.Theme
 		p.Theme = b.Theme()
 		defer func() { p.Theme = saved }()
@@ -3409,6 +3427,7 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		for f != nil && !f.WidgetBase().Focusable() {
 			f = f.WidgetBase().parent
 		}
+		f = pressedFrame(f)
 		// A click on a part of a layer that cannot take focus clears the
 		// focus, but through setFocus: it is not the app clearing it on
 		// purpose, so Pop of the layer still restores the saved focus.

@@ -199,7 +199,7 @@ jobs:
             {"name":"linux-amd64","os":"ubuntu-24.04","goarch":"amd64","race":true,"short":false,"mac":false,"shards":2,"first":3},
             {"name":"linux-arm64","os":"ubuntu-24.04-arm","goarch":"arm64","race":true,"short":false,"mac":false,"shards":2,"first":0},
             {"name":"linux-386","os":"ubuntu-24.04","goarch":"386","race":false,"short":true,"mac":false,"shards":1,"first":0},
-            {"name":"mac-arm64","os":"macos-15","goarch":"arm64","race":true,"short":false,"mac":true,"shards":2,"first":15},
+            {"name":"mac-arm64","os":"macos-15","goarch":"arm64","race":true,"short":false,"mac":true,"shards":2,"first":12},
             {"name":"win-amd64","os":"windows-2025","goarch":"amd64","race":true,"short":false,"mac":false,"shards":3,"first":8},
             {"name":"win-386","os":"windows-2025","goarch":"386","race":false,"short":true,"mac":false,"shards":1,"first":0},
             {"name":"win-arm64","os":"windows-11-arm","goarch":"arm64","race":false,"short":false,"mac":false,"shards":1,"first":0}
@@ -263,6 +263,8 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers vulkan-validationlayers libvulkan-dev glslang-tools
+          # The driver shares memory (dma-bufs) only if it can open this.
+          sudo touch /dev/udmabuf && sudo chmod a+rw /dev/udmabuf
       - name: go test
         env:
           RADUI_GPU_TEST: need
@@ -465,6 +467,14 @@ jobs:
             Stop-Process -Id $id -Force
             Start-Sleep -Seconds 2
           }
+      - name: keep the firewall from asking
+        # Windows asks whether a test that listens on the network may, in a
+        # "Windows Security" window that darkens and covers the whole desktop
+        # for the rest of the job (net/mdns and net/ice do; Jan 1, 2027).
+        # Nobody is there to answer. What it lets through stays the same.
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        shell: pwsh
+        run: Set-NetFirewallProfile -All -NotifyOnListen False
       - name: build (CGO_ENABLED=0)
         if: matrix.shard == 1
         env:
@@ -519,9 +529,19 @@ jobs:
             fi
           fi
           # This shard's part of the packages ($PKGS names the trees).
-          # Windows has its own times.
-          if [ "$RUNNER_OS" = Windows ]; then export CI_WEIGHTS=scripts/ci-weights-windows.txt; fi
-          list=$(go list $PKGS | scripts/ci-shard.sh ${{ matrix.shard }} ${{ matrix.shards }} ${{ matrix.first }})
+          # macOS and Windows have their own times.
+          case "$RUNNER_OS" in
+          Windows) export CI_WEIGHTS=scripts/ci-weights-windows.txt ;;
+          macOS) export CI_WEIGHTS=scripts/ci-weights-mac.txt ;;
+          esac
+          all=$(go list $PKGS)
+          # On Linux amd64 and arm64 the linux-gpu jobs run gfx/gpu's tests,
+          # the same way (-race, RADUI_GPU_TEST=need), on the same machines.
+          # Not a second time here.
+          if [ "$RUNNER_OS" = Linux ] && [ "${{ matrix.goarch }}" != 386 ]; then
+            all=$(grep -v '/radui/gfx/gpu\(/\|$\)' <<<"$all")
+          fi
+          list=$(scripts/ci-shard.sh ${{ matrix.shard }} ${{ matrix.shards }} ${{ matrix.first }} <<<"$all")
           echo "go test ${args[*]} (CGO_ENABLED=$CGO_ENABLED) $(wc -w <<<"$list") packages of $PKGS:"
           echo "$list"
           go test "${args[@]}" $list > "$RUNNER_TEMP/test.json"

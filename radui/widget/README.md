@@ -22,12 +22,14 @@ defer app.Close()
 w, _ := app.NewWindow(window.Options{Title: "hello"})
 th, _ := widget.NewTheme(widget.Light)
 root := widget.NewRoot(w, th)
-root.SetContent(widget.Column(
+root.SetContent(widget.Padded(widget.Pad(16), widget.Column(
 	widget.NewLabel("Hello"),
 	widget.NewButton("Quit", func() { w.Close() }),
-))
+)))
 widget.Run(app, root)
 ```
+
+A window's content reaches its edges, so that toolbars, lists and editors sit flush; wrap the rest in Padded, or give a Row or Column padding (Flex.WithPadding).
 
 RunApp does those steps in one call for the common one\-window app, and returns their first error:
 
@@ -35,10 +37,10 @@ RunApp does those steps in one call for the common one\-window app, and returns 
 err := widget.RunApp(ctx, &widget.AppOptions{
 	Window: window.Options{Title: "hello"},
 }, func(root *widget.Root) widget.Widget {
-	return widget.Column(
+	return widget.Padded(widget.Pad(16), widget.Column(
 		widget.NewLabel("Hello"),
 		widget.NewButton("Quit", root.Close),
-	)
+	))
 })
 ```
 
@@ -73,6 +75,10 @@ Keyboard focus: one widget at a time has the keyboard (Root.Focus). Tab and Shif
 Input methods: a TextField or TextArea that is composing (an underlined preedit from an input method) when it or the window loses the focus, or it leaves the tree, keeps the composed text, as a native control does: it is committed into that field and the input method is reset. The same goes for a click in the field, Undo, and a key the input method leaves to it that moves the caret or edits. Inside an event handler (an OnClick, OnChange or OnEvent called from Root.Handle) the commit and its OnChange arrive when the handler returns, not inside it, so right after b.Focus() the old field's Text does not include the composed text yet. Outside an event (a timer, a Post) they arrive before the call that moved the focus or changed the tree returns. A List row that scrolls out of view while its field holds the focus is never rebound to another row in the same pass: it loses the focus and its composition goes to the row it showed. An app that runs a nested event loop inside a handler gets no commit until the handler returns.
 
 Nothing in the package is global: two Roots, or two apps, never share state.
+
+### More containers and fields
+
+Card is a titled box in the theme's colours. DocTabs is a TabBar that holds its pages, with a "\+" button (TabBar.OnNew), and Tabs.Side puts tabs under or beside their pages. A Desk holds InnerWindows: windows inside a window, to move, resize, maximize and close. DateField is a date typed or picked, Slider.Axis stands a slider upright, ProgressBar.ShowPercent writes the share done, Help puts a line under a Form's field and Centered puts a widget in the middle.
 
 ### Right\\\-to\\\-left layout
 
@@ -162,11 +168,11 @@ docs/mvvm.md in the radui\-go repository shows a simple MVVM built on these piec
 
 ### Animation
 
-Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). When the desktop asks for reduced motion (window.AppearanceEvent.ReduceMotion), or the app sets Root.ReduceMotion, Root.ReducedMotion reports it: Tween and the transitions jump to their end, scroll views jump instead of gliding, and animated Images hold their frame; apps check it for their own Animate calls. Status: tested offscreen only, not yet on a real desktop.
+Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Root.TweenRepeat plays a timed animation several times or until it is stopped, and back and forth with Repeat.Reverse. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). When the desktop asks for reduced motion (window.AppearanceEvent.ReduceMotion), or the app sets Root.ReduceMotion, Root.ReducedMotion reports it: Tween and the transitions jump to their end, scroll views jump instead of gliding, and animated Images hold their frame; apps check it for their own Animate calls. Status: tested offscreen only, not yet on a real desktop.
 
 ### Zero values
 
-Make widgets with their New function (NewButton, NewList, Row, ...): most keep internal state that the constructor sets up, such as focusability, scroll state and selection, and their zero value is not usable. The exceptions are said in their docs: Base, Flex, Stack, Spacer, Padding, Grid, Label, Separator, IconView, Image, AsyncImage, ProgressBar, Spinner, Badge and Avatar work as zero values (or struct literals), with the zero fields meaning what their docs say.
+Make widgets with their New function (NewButton, NewList, Row, ...): most keep internal state that the constructor sets up, such as focusability, scroll state and selection, and their zero value is not usable. The exceptions are said in their docs: Base, Flex, Stack, Spacer, Padding, Grid, Label, Separator, IconView, Drawing, Image, AsyncImage, ProgressBar, Spinner, Badge and Avatar work as zero values (or struct literals), with the zero fields meaning what their docs say.
 
 The zero Root and the zero Theme are not usable: use NewRoot, and NewTheme or NewThemeFonts.
 
@@ -623,12 +629,23 @@ Chosen: Grace
   - [func (c \*Calendar) ShowMonth(year int, month time.Month)](<#Calendar.ShowMonth>)
   - [func (c \*Calendar) ThemeChanged()](<#Calendar.ThemeChanged>)
 - [type CanvasHost](<#CanvasHost>)
+- [type Card](<#Card>)
+  - [func NewCard(title, subtitle string, body Widget) \*Card](<#NewCard>)
+  - [func (c \*Card) Access(ac \*AccessContext)](<#Card.Access>)
+  - [func (c \*Card) Paint(p \*Painter)](<#Card.Paint>)
+  - [func (c \*Card) PaintOver(p \*Painter)](<#Card.PaintOver>)
+  - [func (c \*Card) SetSubtitle(s string)](<#Card.SetSubtitle>)
+  - [func (c \*Card) SetTitle(s string)](<#Card.SetTitle>)
+  - [func (c \*Card) Subtitle() string](<#Card.Subtitle>)
+  - [func (c \*Card) Title() string](<#Card.Title>)
 - [type CheckState](<#CheckState>)
 - [type Checkbox](<#Checkbox>)
   - [func NewCheckbox(label string, onChange func(bool)) \*Checkbox](<#NewCheckbox>)
   - [func (c \*Checkbox) BindChecked(v \*Value[bool]) (unbind func())](<#Checkbox.BindChecked>)
   - [func (c \*Checkbox) Checked() bool](<#Checkbox.Checked>)
   - [func (c \*Checkbox) SetChecked(v bool)](<#Checkbox.SetChecked>)
+  - [func (c \*Checkbox) SetState(s CheckState)](<#Checkbox.SetState>)
+  - [func (c \*Checkbox) State() CheckState](<#Checkbox.State>)
 - [type Checker](<#Checker>)
 - [type ChildOffsetter](<#ChildOffsetter>)
 - [type Chip](<#Chip>)
@@ -812,6 +829,20 @@ Chosen: Grace
 - [type Cursorer](<#Cursorer>)
 - [type DamagePresenter](<#DamagePresenter>)
 - [type DataClipboarder](<#DataClipboarder>)
+- [type DateField](<#DateField>)
+  - [func NewDateField(sel time.Time, onChange func(day time.Time)) \*DateField](<#NewDateField>)
+  - [func (d \*DateField) Access(c \*AccessContext)](<#DateField.Access>)
+  - [func (d \*DateField) Arrange()](<#DateField.Arrange>)
+  - [func (d \*DateField) Attached()](<#DateField.Attached>)
+  - [func (d \*DateField) BindSelected(v \*Value[time.Time]) (unbind func())](<#DateField.BindSelected>)
+  - [func (d \*DateField) Calendar() \*Calendar](<#DateField.Calendar>)
+  - [func (d \*DateField) Field() \*TextField](<#DateField.Field>)
+  - [func (d \*DateField) IsOpen() bool](<#DateField.IsOpen>)
+  - [func (d \*DateField) Measure(c Constraints) Size](<#DateField.Measure>)
+  - [func (d \*DateField) Open()](<#DateField.Open>)
+  - [func (d \*DateField) Selected() time.Time](<#DateField.Selected>)
+  - [func (d \*DateField) SetSelected(day time.Time)](<#DateField.SetSelected>)
+  - [func (d \*DateField) ThemeChanged()](<#DateField.ThemeChanged>)
 - [type DatePicker](<#DatePicker>)
   - [func NewDatePicker(sel time.Time, onChange func(day time.Time)) \*DatePicker](<#NewDatePicker>)
   - [func (d \*DatePicker) Access(c \*AccessContext)](<#DatePicker.Access>)
@@ -828,6 +859,13 @@ Chosen: Grace
   - [func (d \*DatePicker) Text() string](<#DatePicker.Text>)
   - [func (d \*DatePicker) ThemeChanged()](<#DatePicker.ThemeChanged>)
 - [type DayState](<#DayState>)
+- [type Desk](<#Desk>)
+  - [func NewDesk() \*Desk](<#NewDesk>)
+  - [func (d \*Desk) Arrange()](<#Desk.Arrange>)
+  - [func (d \*Desk) Event(e Event) bool](<#Desk.Event>)
+  - [func (d \*Desk) Measure(c Constraints) Size](<#Desk.Measure>)
+  - [func (d \*Desk) Open(title string, content Widget) \*InnerWindow](<#Desk.Open>)
+  - [func (d \*Desk) Windows() []\*InnerWindow](<#Desk.Windows>)
 - [type Detacher](<#Detacher>)
 - [type Dialog](<#Dialog>)
   - [func NewDialog(title string, body Widget) \*Dialog](<#NewDialog>)
@@ -875,17 +913,32 @@ Chosen: Grace
 - [type Direction](<#Direction>)
   - [func LocaleDirection(t locale.Tag) Direction](<#LocaleDirection>)
   - [func (d Direction) String() string](<#Direction.String>)
+- [type DocTabs](<#DocTabs>)
+  - [func NewDocTabs() \*DocTabs](<#NewDocTabs>)
+  - [func (d \*DocTabs) Add(title string, page Widget) int](<#DocTabs.Add>)
+  - [func (d \*DocTabs) Arrange()](<#DocTabs.Arrange>)
+  - [func (d \*DocTabs) Bar() \*TabBar](<#DocTabs.Bar>)
+  - [func (d \*DocTabs) Event(e Event) bool](<#DocTabs.Event>)
+  - [func (d \*DocTabs) Len() int](<#DocTabs.Len>)
+  - [func (d \*DocTabs) Measure(c Constraints) Size](<#DocTabs.Measure>)
+  - [func (d \*DocTabs) Page(i int) Widget](<#DocTabs.Page>)
+  - [func (d \*DocTabs) Remove(i int)](<#DocTabs.Remove>)
+  - [func (d \*DocTabs) Select(i int)](<#DocTabs.Select>)
+  - [func (d \*DocTabs) Selected() int](<#DocTabs.Selected>)
 - [type DocView](<#DocView>)
   - [func NewDocView(blocks ...Block) \*DocView](<#NewDocView>)
   - [func (d \*DocView) BlockAt(p gfx.Point) (b \*Block, r gfx.Rect, ok bool)](<#DocView.BlockAt>)
   - [func (d \*DocView) Blocks() []Block](<#DocView.Blocks>)
+  - [func (d \*DocView) Event(e Event) bool](<#DocView.Event>)
   - [func (d \*DocView) Rebuild()](<#DocView.Rebuild>)
   - [func (d \*DocView) SetBlocks(blocks []Block)](<#DocView.SetBlocks>)
+  - [func (d \*DocView) SetZoom(z float64)](<#DocView.SetZoom>)
   - [func (d \*DocView) SourceAt(p gfx.Point) (offset int, ok bool)](<#DocView.SourceAt>)
   - [func (d \*DocView) SourceBlock(offset int) (\*Block, gfx.Rect, bool)](<#DocView.SourceBlock>)
   - [func (d \*DocView) SourceRect(offset int) (gfx.Rect, bool)](<#DocView.SourceRect>)
   - [func (d \*DocView) ThemeChanged()](<#DocView.ThemeChanged>)
   - [func (d \*DocView) WidgetFor(b \*Block) Widget](<#DocView.WidgetFor>)
+  - [func (d \*DocView) Zoom() float64](<#DocView.Zoom>)
 - [type DocumentController](<#DocumentController>)
   - [func NewDocumentController(r \*Root, opt \*DocumentOptions) \*DocumentController](<#NewDocumentController>)
   - [func (c \*DocumentController) Actions() []\*Action](<#DocumentController.Actions>)
@@ -913,6 +966,11 @@ Chosen: Grace
   - [func (d \*Drag) Mimes() []string](<#Drag.Mimes>)
 - [type DragTarget](<#DragTarget>)
 - [type Dragger](<#Dragger>)
+- [type Drawing](<#Drawing>)
+  - [func NewDrawing(width, height float64, draw func(p \*Painter, r gfx.Rect)) \*Drawing](<#NewDrawing>)
+  - [func (d \*Drawing) Access(c \*AccessContext)](<#Drawing.Access>)
+  - [func (d \*Drawing) Measure(c Constraints) Size](<#Drawing.Measure>)
+  - [func (d \*Drawing) Paint(p \*Painter)](<#Drawing.Paint>)
 - [type DropAt](<#DropAt>)
 - [type DropTarget](<#DropTarget>)
 - [type Dropdown](<#Dropdown>)
@@ -1050,6 +1108,7 @@ Chosen: Grace
 - [type GutterMark](<#GutterMark>)
 - [type GutterMarkKind](<#GutterMarkKind>)
 - [type HTMLOptions](<#HTMLOptions>)
+- [type Help](<#Help>)
 - [type HitTester](<#HitTester>)
 - [type Host](<#Host>)
 - [type HoverPainter](<#HoverPainter>)
@@ -1089,6 +1148,27 @@ Chosen: Grace
 - [type InfoOptions](<#InfoOptions>)
 - [type InlayHint](<#InlayHint>)
 - [type InlineImage](<#InlineImage>)
+- [type InnerWindow](<#InnerWindow>)
+  - [func (w \*InnerWindow) Access(c \*AccessContext)](<#InnerWindow.Access>)
+  - [func (w \*InnerWindow) Arrange()](<#InnerWindow.Arrange>)
+  - [func (w \*InnerWindow) Attached()](<#InnerWindow.Attached>)
+  - [func (w \*InnerWindow) Close()](<#InnerWindow.Close>)
+  - [func (w \*InnerWindow) Cursor() window.Cursor](<#InnerWindow.Cursor>)
+  - [func (w \*InnerWindow) Event(e Event) bool](<#InnerWindow.Event>)
+  - [func (w \*InnerWindow) FocusWithinChanged(within bool)](<#InnerWindow.FocusWithinChanged>)
+  - [func (w \*InnerWindow) Intercepts(p gfx.Point) bool](<#InnerWindow.Intercepts>)
+  - [func (w \*InnerWindow) Maximized() bool](<#InnerWindow.Maximized>)
+  - [func (w \*InnerWindow) Overflows() bool](<#InnerWindow.Overflows>)
+  - [func (w \*InnerWindow) Paint(p \*Painter)](<#InnerWindow.Paint>)
+  - [func (w \*InnerWindow) PaintOver(p \*Painter)](<#InnerWindow.PaintOver>)
+  - [func (w \*InnerWindow) Place() gfx.Rect](<#InnerWindow.Place>)
+  - [func (w \*InnerWindow) Raise()](<#InnerWindow.Raise>)
+  - [func (w \*InnerWindow) SetMaximized(on bool)](<#InnerWindow.SetMaximized>)
+  - [func (w \*InnerWindow) SetNoClose(no bool)](<#InnerWindow.SetNoClose>)
+  - [func (w \*InnerWindow) SetPlace(r gfx.Rect)](<#InnerWindow.SetPlace>)
+  - [func (w \*InnerWindow) SetTitle(s string)](<#InnerWindow.SetTitle>)
+  - [func (w \*InnerWindow) ThemeChanged()](<#InnerWindow.ThemeChanged>)
+  - [func (w \*InnerWindow) Title() string](<#InnerWindow.Title>)
 - [type Insets](<#Insets>)
   - [func Pad(v float64) Insets](<#Pad>)
   - [func PadXY(x, y float64) Insets](<#PadXY>)
@@ -1312,6 +1392,7 @@ Chosen: Grace
   - [func (g \*RadioGroup) NewRadio(label string) \*Radio](<#RadioGroup.NewRadio>)
   - [func (g \*RadioGroup) Select(i int)](<#RadioGroup.Select>)
   - [func (g \*RadioGroup) Selected() int](<#RadioGroup.Selected>)
+- [type Repeat](<#Repeat>)
 - [type RichEditor](<#RichEditor>)
   - [func NewRichEditor(opt \*RichEditorOptions) \*RichEditor](<#NewRichEditor>)
   - [func (e \*RichEditor) Arrange()](<#RichEditor.Arrange>)
@@ -1464,6 +1545,7 @@ Chosen: Grace
   - [func (r \*Root) Tasks() []\*Task](<#Root.Tasks>)
   - [func (r \*Root) Theme() \*Theme](<#Root.Theme>)
   - [func (r \*Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop func())](<#Root.Tween>)
+  - [func (r \*Root) TweenRepeat(d time.Duration, ease Easing, rep Repeat, fn func(t float64)) (stop func())](<#Root.TweenRepeat>)
   - [func (r \*Root) UIScale() float64](<#Root.UIScale>)
   - [func (r \*Root) Window() \*window.Window](<#Root.Window>)
   - [func (r \*Root) WindowFocused() bool](<#Root.WindowFocused>)
@@ -1642,6 +1724,7 @@ Chosen: Grace
   - [func (s \*SplitView) Measure(c Constraints) Size](<#SplitView.Measure>)
   - [func (s \*SplitView) SetRatio(r float64)](<#SplitView.SetRatio>)
 - [type Stack](<#Stack>)
+  - [func Centered(w Widget) \*Stack](<#Centered>)
   - [func NewStack(children ...Widget) \*Stack](<#NewStack>)
   - [func (s \*Stack) Arrange()](<#Stack.Arrange>)
 - [type StateKeeper](<#StateKeeper>)
@@ -1691,6 +1774,7 @@ Chosen: Grace
   - [func (t \*TabBar) TabRect(i int) gfx.Rect](<#TabBar.TabRect>)
   - [func (t \*TabBar) ThemeChanged()](<#TabBar.ThemeChanged>)
   - [func (t \*TabBar) Title(i int) string](<#TabBar.Title>)
+- [type TabSide](<#TabSide>)
 - [type Table](<#Table>)
   - [func NewTable(cols []TableColumn, rows int, cell func(row, col int) string) \*Table](<#NewTable>)
   - [func (t \*Table) Access(c \*AccessContext)](<#Table.Access>)
@@ -2134,14 +2218,6 @@ const (
 )
 ```
 
-<a name="CodeCursorLimit"></a>CodeCursorLimit is the most cursors a CodeEditor has at once.
-
-Experimental: new in 1.4.
-
-```go
-const CodeCursorLimit = 10000
-```
-
 <a name="DefaultAvatarSize"></a>DefaultAvatarSize is an Avatar's diameter, in logical pixels, when its Size is 0.
 
 ```go
@@ -2214,6 +2290,14 @@ const DiffMaxLineBytes = 4096
 const FindCountLimit = 10000
 ```
 
+<a name="MaxCodeCursors"></a>MaxCodeCursors is the most cursors a CodeEditor has at once.
+
+Experimental: new in 1.4.
+
+```go
+const MaxCodeCursors = 10000
+```
+
 <a name="MaxInlineImageSide"></a>MaxInlineImageSide is the largest width or height, in logical pixels, an InlineImage is shown at; a larger one is scaled down to fit, keeping its aspect ratio, so an absurd size or a decoded picture of extreme shape cannot make a paragraph (or an exported PDF) millions of pixels tall.
 
 ```go
@@ -2236,6 +2320,14 @@ const MaxZoom = 8
 
 ```go
 const ModWord = window.ModCtrl
+```
+
+<a name="RepeatForever"></a>RepeatForever as Repeat.Times repeats an animation until it is stopped.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+const RepeatForever = -1
 ```
 
 ## Variables
@@ -2373,6 +2465,55 @@ func main() {
 ```
 4 unread true
 false
+```
+
+</p>
+</details>
+
+<details><summary>Example (Number)</summary>
+<p>
+
+A number shown on a progress bar and in a label, and typed into a text field. Bind takes any widget with a setter, and hands back the function to call when the user edits; no formatting is built in, so strconv or fmt say how the number reads.
+
+```go
+package main
+
+import (
+	"fmt"
+	"strconv"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	progress := widget.NewValue(0.25)
+
+	bar := widget.NewProgressBar(0)
+	widget.Bind(progress, bar.SetValue)
+
+	percent := widget.NewLabel("")
+	widget.Bind(progress, func(v float64) { percent.SetText(fmt.Sprintf("%.0f%%", v*100)) })
+
+	field := widget.NewTextField("0 to 1")
+	edited, _ := widget.Bind(progress, func(v float64) { field.SetText(strconv.FormatFloat(v, 'f', -1, 64)) })
+	field.OnChange = func(s string) {
+		if v, err := strconv.ParseFloat(s, 64); err == nil && v >= 0 && v <= 1 {
+			edited(v) // the others follow; the field keeps what was typed
+		}
+	}
+
+	progress.Set(0.5)
+	fmt.Println(percent.Text(), field.Text())
+	field.OnChange("0.80") // as if typed
+	fmt.Println(percent.Text(), progress.Get())
+}
+```
+
+#### Output
+
+```
+50% 0.5
+80% 0.8
 ```
 
 </p>
@@ -6013,10 +6154,130 @@ type CanvasHost interface {
 }
 ```
 
+<a name="Card"></a>
+## type Card
+
+Card is a box that sets a group of things apart from the page, with a title and a line under it: a product, an account, one step of several. It takes the theme's colours when it is drawn, so it follows light and dark, which a Flex with a Background does not.
+
+A Card is a Column: its body gets the room left under the titles (give it Grow), and Padding and Gap can be changed. Make one with NewCard; the zero Card is not usable.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type Card struct {
+    Flex
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewCard"></a>
+### func NewCard
+
+```go
+func NewCard(title, subtitle string, body Widget) *Card
+```
+
+NewCard returns a card holding body. An empty title or subtitle is left out, and body may be nil for a card of text alone.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+A product in a card.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	card := widget.NewCard("Apples", "Sweet and crisp",
+		widget.NewPrimaryButton("Add to basket", nil))
+	fmt.Println(card.Title(), "/", card.Subtitle())
+}
+```
+
+#### Output
+
+```
+Apples / Sweet and crisp
+```
+
+</p>
+</details>
+
+<a name="Card.Access"></a>
+### func (\*Card) Access
+
+```go
+func (c *Card) Access(ac *AccessContext)
+```
+
+Access describes the card as a group named by its title.
+
+<a name="Card.Paint"></a>
+### func (\*Card) Paint
+
+```go
+func (c *Card) Paint(p *Painter)
+```
+
+Paint draws the box behind what the card holds.
+
+<a name="Card.PaintOver"></a>
+### func (\*Card) PaintOver
+
+```go
+func (c *Card) PaintOver(p *Painter)
+```
+
+PaintOver draws the border over it.
+
+<a name="Card.SetSubtitle"></a>
+### func (\*Card) SetSubtitle
+
+```go
+func (c *Card) SetSubtitle(s string)
+```
+
+SetSubtitle changes the line under the title; "" leaves it out.
+
+<a name="Card.SetTitle"></a>
+### func (\*Card) SetTitle
+
+```go
+func (c *Card) SetTitle(s string)
+```
+
+SetTitle changes the title; "" leaves the line out.
+
+<a name="Card.Subtitle"></a>
+### func (\*Card) Subtitle
+
+```go
+func (c *Card) Subtitle() string
+```
+
+Subtitle returns the line under the title.
+
+<a name="Card.Title"></a>
+### func (\*Card) Title
+
+```go
+func (c *Card) Title() string
+```
+
+Title returns the card's title.
+
 <a name="CheckState"></a>
 ## type CheckState
 
-CheckState is the state of a check box that can be partly on: that of a parent row in a checkable Tree (Tree.Checkable).
+CheckState is the state of a check box that can be partly on: that of a parent row in a checkable Tree (Tree.Checkable), or of a Checkbox (Checkbox.State).
 
 ```go
 type CheckState uint8
@@ -6035,7 +6296,7 @@ const (
 <a name="Checkbox"></a>
 ## type Checkbox
 
-Checkbox is a box that toggles between checked and unchecked. Make one with NewCheckbox; the zero Checkbox is not usable.
+Checkbox is a box that toggles between checked and unchecked. The app can also show it partly checked (SetState), as the box over a list of which only some are chosen. Make one with NewCheckbox; the zero Checkbox is not usable.
 
 ```go
 type Checkbox struct {
@@ -6105,7 +6366,7 @@ BindChecked keeps the box's state and v in step until unbind: the box shows v's 
 func (c *Checkbox) Checked() bool
 ```
 
-Checked reports the state.
+Checked reports whether the box is checked. A partly checked box is not (see State).
 
 <a name="Checkbox.SetChecked"></a>
 ### func (\*Checkbox) SetChecked
@@ -6114,7 +6375,29 @@ Checked reports the state.
 func (c *Checkbox) SetChecked(v bool)
 ```
 
-SetChecked sets the state without calling OnChange.
+SetChecked checks or unchecks the box without calling OnChange.
+
+<a name="Checkbox.SetState"></a>
+### func (\*Checkbox) SetState
+
+```go
+func (c *Checkbox) SetState(s CheckState)
+```
+
+SetState sets the box to CheckOff, CheckOn or CheckMixed without calling OnChange; another value is ignored. Only the app makes a box partly checked: the user's click on one checks it, as in a checkable Tree, and OnChange hears true. A Value bound with BindChecked holds only checked or not, so SetState leaves it as it is, and its next change replaces the state.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<a name="Checkbox.State"></a>
+### func (\*Checkbox) State
+
+```go
+func (c *Checkbox) State() CheckState
+```
+
+State returns CheckOff, CheckOn or, for a partly checked box, CheckMixed.
+
+Experimental: new in 1.5, may change in a minor release.
 
 <a name="Checker"></a>
 ## type Checker
@@ -6454,7 +6737,7 @@ Inlay hints (SetInlayHints) show types and parameter names inside lines; they ar
 
 When a font change makes the lines taller or shorter, the line at the top of the view stays there, and the caret stays in view if it was.
 
-It can have several cursors at once, which type, delete, move and select together; an undo step takes back what all of them did and puts them back. Ctrl\+D (Command\+D on macOS) selects the word at the caret and then adds the next place with the same text, Ctrl\+Shift\+L adds all of them, Ctrl\+Alt\+Up and Ctrl\+Alt\+Down add a caret on the next line, Alt\+click adds one or takes it away, and dragging with Shift\+Alt selects a box, from the caret to the pointer. Escape or a plain click goes back to one. A shortcut of the program on one of these keys wins, and NoMultiCursor turns them off. Text copied from several cursors is pasted back one part for each when there are as many, as is text with as many lines. One cursor is the main one, the last added: Selection, OnSelect, completion, assistive technology and an input method's text while it is composed go by it, and there is no completion list while there are others. See SetSelections, SelectNextMatch, SelectAllMatches and SelectColumns.
+It can have several cursors at once, which type, delete, move and select together; an undo step takes back what all of them did and puts them back. Ctrl\+D (Command\+D on macOS) selects the word at the caret and then adds the next place with the same text, Ctrl\+Shift\+L adds all of them, Ctrl\+Alt\+Up and Ctrl\+Alt\+Down add a caret on the next line, as Shift\+Alt\+Up and Shift\+Alt\+Down do (Windows' Narrator takes Ctrl\+Alt with the arrows for its own table commands), Alt\+click adds one or takes it away, and dragging with Shift\+Alt selects a box, from the caret to the pointer. Escape or a plain click goes back to one. A shortcut of the program on one of these keys wins, and NoMultiCursor turns them off. Text copied from several cursors is pasted back one part for each when there are as many, as is text with as many lines. One cursor is the main one, the last added: Selection, OnSelect, completion, assistive technology and an input method's text while it is composed go by it, and there is no completion list while there are others. See SetSelections, SelectNextMatch, SelectAllMatches and SelectColumns.
 
 Not supported: a minimap, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
@@ -6647,7 +6930,7 @@ AccessRequest carries out an assistive technology request on part key of the Cod
 func (c *CodeEditor) AddCursorAbove()
 ```
 
-AddCursorAbove adds a caret on the line above each cursor, in its column, as Ctrl\+Alt\+Up (Command\+Option\+Up on macOS) does.
+AddCursorAbove adds a caret on the line above each cursor, in its column, as Ctrl\+Alt\+Up (Command\+Option\+Up on macOS) and Shift\+Alt\+Up do.
 
 Experimental: new in 1.4.
 
@@ -6658,7 +6941,7 @@ Experimental: new in 1.4.
 func (c *CodeEditor) AddCursorBelow()
 ```
 
-AddCursorBelow adds a caret on the line below each cursor, in its column, as Ctrl\+Alt\+Down (Command\+Option\+Down on macOS) does.
+AddCursorBelow adds a caret on the line below each cursor, in its column, as Ctrl\+Alt\+Down (Command\+Option\+Down on macOS) and Shift\+Alt\+Down do.
 
 Experimental: new in 1.4.
 
@@ -7244,7 +7527,7 @@ SelectAll selects the whole text.
 func (c *CodeEditor) SelectAllMatches() int
 ```
 
-SelectAllMatches selects every place with the selected text, or with the word at the caret, as Ctrl\+Shift\+L (Command\+Shift\+L on macOS) does, and returns how many there are, at most CodeCursorLimit. It finds what SelectNextMatch finds. The view stays where it is. With no word at the caret it does nothing and returns 0.
+SelectAllMatches selects every place with the selected text, or with the word at the caret, as Ctrl\+Shift\+L (Command\+Shift\+L on macOS) does, and returns how many there are, at most MaxCodeCursors. It finds what SelectNextMatch finds. The view stays where it is. With no word at the caret it does nothing and returns 0.
 
 Experimental: new in 1.4.
 
@@ -7501,7 +7784,7 @@ SetReadOnly stops edits but allows selecting and copying.
 func (c *CodeEditor) SetSelections(sels []CodeSelection)
 ```
 
-SetSelections puts a cursor at each of sels; the last is the main one, which is scrolled into view. Offsets are clamped to the text and moved back to a character boundary, and cursors that overlap become one. Past CodeCursorLimit cursors, the first ones of sels are dropped. With none it does nothing. It ends a snippet being filled in and closes the completion list when there is more than one cursor.
+SetSelections puts a cursor at each of sels; the last is the main one, which is scrolled into view. Offsets are clamped to the text and moved back to a character boundary, and cursors that overlap become one. Past MaxCodeCursors cursors, the first ones of sels are dropped. With none it does nothing. It ends a snippet being filled in and closes the completion list when there is more than one cursor.
 
 Experimental: new in 1.4.
 
@@ -8532,6 +8815,194 @@ type DataClipboarder interface {
 }
 ```
 
+<a name="DateField"></a>
+## type DateField
+
+DateField is a field a date is typed into, with a button that opens a calendar: for a birthday or an expiry date, which is quicker to type than to find in a month grid. A DatePicker only picks.
+
+The date is written in numbers, in the order of the locale (the Root's, or the calendar's Locale): 12/31/2027 in the United States, 31.12.2027 in Germany. The year first, as in 2027\-12\-31, is read everywhere, a two\-digit year is the one within 80 years back and 19 ahead, and a date without a year is in this year. The placeholder shows the order.
+
+The typed date counts when the user presses Enter or leaves the field. Text that is not a date, or a day the calendar does not allow (Calendar: Min, Max, DayDisabled), shows a message under the field, and Selected is then the zero time, as it is for a day that Validate refuses. ValidateAll checks it as it does a TextField.
+
+Down or Alt\+Down opens the calendar. Make one with NewDateField; the zero DateField is not usable.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type DateField struct {
+    Base
+    // OnChange is called when the user changes the date, by typing one
+    // or by picking it in the calendar. The day is the zero time when
+    // there is none: the field is empty, its text is not a date, or the
+    // calendar or Validate refuses the day. SetSelected does not call
+    // it.
+    OnChange func(day time.Time)
+    // Validate, if set, checks the day on top of the calendar's limits,
+    // as TextField.Validate checks text: the zero time is an empty
+    // field, so a required date is checked here.
+    Validate func(day time.Time) error
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewDateField"></a>
+### func NewDateField
+
+```go
+func NewDateField(sel time.Time, onChange func(day time.Time)) *DateField
+```
+
+NewDateField returns a field showing sel; a zero sel leaves it empty.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+An expiry date, typed or picked, no earlier than a day given.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	expires := widget.NewDateField(time.Time{}, func(day time.Time) {
+		fmt.Println("expires", day.Format("2006-01-02"))
+	})
+	expires.Calendar().Min = time.Date(2027, 1, 1, 0, 0, 0, 0, time.Local)
+	expires.Validate = func(day time.Time) error {
+		if day.IsZero() {
+			return fmt.Errorf("a date is needed")
+		}
+		return nil
+	}
+	fmt.Println(widget.ValidateAll(expires))
+}
+```
+
+#### Output
+
+```
+a date is needed
+```
+
+</p>
+</details>
+
+<a name="DateField.Access"></a>
+### func (\*DateField) Access
+
+```go
+func (d *DateField) Access(c *AccessContext)
+```
+
+Access lets the field's node carry the DateField's Label, form label and Tooltip (see TextField.Access).
+
+<a name="DateField.Arrange"></a>
+### func (\*DateField) Arrange
+
+```go
+func (d *DateField) Arrange()
+```
+
+Arrange places the field over the whole DateField (Widget).
+
+<a name="DateField.Attached"></a>
+### func (\*DateField) Attached
+
+```go
+func (d *DateField) Attached()
+```
+
+Attached writes the date as the Root's locale does.
+
+<a name="DateField.BindSelected"></a>
+### func (\*DateField) BindSelected
+
+```go
+func (d *DateField) BindSelected(v *Value[time.Time]) (unbind func())
+```
+
+BindSelected keeps the date and v in step until unbind, as DatePicker.BindSelected does.
+
+<a name="DateField.Calendar"></a>
+### func (\*DateField) Calendar
+
+```go
+func (d *DateField) Calendar() *Calendar
+```
+
+Calendar returns the calendar the button opens, to configure: Min, Max, DayDisabled, Locale, WeekNumbers. Its OnChange belongs to the DateField.
+
+<a name="DateField.Field"></a>
+### func (\*DateField) Field
+
+```go
+func (d *DateField) Field() *TextField
+```
+
+Field returns the text field inside, for its placeholder or OnSubmit. Leave its Validate and OnChange alone: use the DateField's. Set the date with SetSelected, not Field().SetText.
+
+<a name="DateField.IsOpen"></a>
+### func (\*DateField) IsOpen
+
+```go
+func (d *DateField) IsOpen() bool
+```
+
+IsOpen reports whether the calendar is showing.
+
+<a name="DateField.Measure"></a>
+### func (\*DateField) Measure
+
+```go
+func (d *DateField) Measure(c Constraints) Size
+```
+
+Measure returns the size the DateField wants within c (Widget).
+
+<a name="DateField.Open"></a>
+### func (\*DateField) Open
+
+```go
+func (d *DateField) Open()
+```
+
+Open shows the calendar, at the date's month.
+
+<a name="DateField.Selected"></a>
+### func (\*DateField) Selected
+
+```go
+func (d *DateField) Selected() time.Time
+```
+
+Selected returns the date, or the zero time if the field has none.
+
+<a name="DateField.SetSelected"></a>
+### func (\*DateField) SetSelected
+
+```go
+func (d *DateField) SetSelected(day time.Time)
+```
+
+SetSelected shows a date without calling OnChange; zero empties the field.
+
+<a name="DateField.ThemeChanged"></a>
+### func (\*DateField) ThemeChanged
+
+```go
+func (d *DateField) ThemeChanged()
+```
+
+ThemeChanged writes the date again, as the locale may change.
+
 <a name="DatePicker"></a>
 ## type DatePicker
 
@@ -8702,6 +9173,115 @@ type DayState struct {
     Weekend  bool // a weekend day in the calendar's locale
 }
 ```
+
+<a name="Desk"></a>
+## type Desk
+
+Desk is an area with windows of its own inside it, for tools that keep several views open side by side within one window: instruments, palettes, a document's parts. Each InnerWindow can be moved by its title, resized by its edges, maximized and closed, and the one last used is on top. Use App.OpenWindow for windows of the desktop, and package widget/dock for panels that dock and float.
+
+Ctrl\+F6 and Ctrl\+Shift\+F6 go to the next and previous window. With a window's frame focused (Tab reaches it), the arrows move it, Shift and the arrows resize it, Enter maximizes or restores it and Ctrl\+W closes it. Each window keeps which of its widgets had the focus last, and gets it back there, also by a press on its title.
+
+Make one with NewDesk; the zero Desk is not usable. It takes the free space of a Row or Column (Grow is 1).
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type Desk struct {
+    Base
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewDesk"></a>
+### func NewDesk
+
+```go
+func NewDesk() *Desk
+```
+
+NewDesk returns an empty desk.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+Two windows inside the app's window.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	desk := widget.NewDesk()
+	desk.Open("Levels", widget.NewProgressBar(0.6))
+	notes := desk.Open("Notes", widget.NewTextArea())
+	notes.OnClose = func() bool { return true }
+	for _, w := range desk.Windows() { // from the back to the front
+		fmt.Println(w.Title())
+	}
+}
+```
+
+#### Output
+
+```
+Levels
+Notes
+```
+
+</p>
+</details>
+
+<a name="Desk.Arrange"></a>
+### func (\*Desk) Arrange
+
+```go
+func (d *Desk) Arrange()
+```
+
+Arrange places the windows (Widget).
+
+<a name="Desk.Event"></a>
+### func (\*Desk) Event
+
+```go
+func (d *Desk) Event(e Event) bool
+```
+
+Event goes from window to window with Ctrl\+F6 (Widget).
+
+<a name="Desk.Measure"></a>
+### func (\*Desk) Measure
+
+```go
+func (d *Desk) Measure(c Constraints) Size
+```
+
+Measure returns the size the Desk wants within c (Widget).
+
+<a name="Desk.Open"></a>
+### func (\*Desk) Open
+
+```go
+func (d *Desk) Open(title string, content Widget) *InnerWindow
+```
+
+Open puts a new window titled title, holding content, on top of the others, and gives it the keyboard focus. It is placed a step from the last one, as large as its content asks (at least 240 by 160); SetPlace puts it elsewhere.
+
+<a name="Desk.Windows"></a>
+### func (\*Desk) Windows
+
+```go
+func (d *Desk) Windows() []*InnerWindow
+```
+
+Windows returns the open windows, from the back to the one on top.
 
 <a name="Detacher"></a>
 ## type Detacher
@@ -9388,6 +9968,181 @@ func (d Direction) String() string
 
 String returns "inherit", "ltr" or "rtl".
 
+<a name="DocTabs"></a>
+## type DocTabs
+
+DocTabs is a TabBar that holds the pages too: each tab has its own widget, shown while the tab is selected. A tab closes with its button and, with OnNew set, "\+" opens another. Use a TabBar when many tabs share one view, and Tabs for the fixed pages of a dialog.
+
+Ctrl\+Tab and Ctrl\+Shift\+Tab, or Ctrl\+Page Down and Ctrl\+Page Up, switch tabs from inside a page.
+
+Make one with NewDocTabs; the zero DocTabs is not usable.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type DocTabs struct {
+    Base
+    // OnNew, if set, shows the "+" button and is called when it is
+    // clicked: it returns the title and page of a new tab, which is
+    // added, selected and given the keyboard focus. A nil page adds
+    // nothing. Set it before the DocTabs is shown, or call Relayout
+    // after.
+    OnNew func() (title string, page Widget)
+    // OnClose, if set, is asked before the user closes tab i: return
+    // false to keep it open (to ask about unsaved changes first, then
+    // call Remove).
+    OnClose func(i int) bool
+    // OnSelect is called when another tab is shown because of the user:
+    // picked, added with "+", or left after closing the one shown.
+    // Select, Add and Remove do not call it.
+    OnSelect func(i int)
+    // OnReorder is called after the user moved a tab, with
+    // Bar().Reorderable set (see TabBar.OnReorder). The pages have
+    // moved with their tabs.
+    OnReorder func(from, to int)
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewDocTabs"></a>
+### func NewDocTabs
+
+```go
+func NewDocTabs() *DocTabs
+```
+
+NewDocTabs returns a DocTabs with no tabs.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+An editor with a tab for each file, and "\+" for a new one.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	docs := widget.NewDocTabs()
+	docs.OnNew = func() (string, widget.Widget) {
+		return "Untitled", widget.NewTextArea()
+	}
+	docs.OnClose = func(i int) bool {
+		return !docs.Bar().Modified(i) // or ask, then call docs.Remove
+	}
+	docs.Add("notes.md", widget.NewTextArea())
+	docs.Add("todo.txt", widget.NewTextArea())
+	docs.Select(1)
+	fmt.Println(docs.Len(), docs.Selected())
+}
+```
+
+#### Output
+
+```
+2 1
+```
+
+</p>
+</details>
+
+<a name="DocTabs.Add"></a>
+### func (\*DocTabs) Add
+
+```go
+func (d *DocTabs) Add(title string, page Widget) int
+```
+
+Add appends a tab titled title showing page, and returns its index. The first tab added is selected; Select shows a later one.
+
+<a name="DocTabs.Arrange"></a>
+### func (\*DocTabs) Arrange
+
+```go
+func (d *DocTabs) Arrange()
+```
+
+Arrange places the bar above the pages (Widget).
+
+<a name="DocTabs.Bar"></a>
+### func (\*DocTabs) Bar
+
+```go
+func (d *DocTabs) Bar() *TabBar
+```
+
+Bar returns the tab bar, to set SetModified, SetIcon, SetTitle, NoClose or Reorderable. Its On... fields belong to the DocTabs, and tabs are added and removed through the DocTabs.
+
+<a name="DocTabs.Event"></a>
+### func (\*DocTabs) Event
+
+```go
+func (d *DocTabs) Event(e Event) bool
+```
+
+Event switches tabs for the keys a page did not use (Widget).
+
+<a name="DocTabs.Len"></a>
+### func (\*DocTabs) Len
+
+```go
+func (d *DocTabs) Len() int
+```
+
+Len returns the number of tabs.
+
+<a name="DocTabs.Measure"></a>
+### func (\*DocTabs) Measure
+
+```go
+func (d *DocTabs) Measure(c Constraints) Size
+```
+
+Measure returns the size the DocTabs wants within c (Widget).
+
+<a name="DocTabs.Page"></a>
+### func (\*DocTabs) Page
+
+```go
+func (d *DocTabs) Page(i int) Widget
+```
+
+Page returns tab i's page. It panics if i is not in [0, Len).
+
+<a name="DocTabs.Remove"></a>
+### func (\*DocTabs) Remove
+
+```go
+func (d *DocTabs) Remove(i int)
+```
+
+Remove closes tab i without asking OnClose. The selection moves as TabBar.Remove moves it. An i outside [0, Len) does nothing.
+
+<a name="DocTabs.Select"></a>
+### func (\*DocTabs) Select
+
+```go
+func (d *DocTabs) Select(i int)
+```
+
+Select shows tab i without calling OnSelect.
+
+<a name="DocTabs.Selected"></a>
+### func (\*DocTabs) Selected
+
+```go
+func (d *DocTabs) Selected() int
+```
+
+Selected returns the shown tab, or \-1 when there are none.
+
 <a name="DocView"></a>
 ## type DocView
 
@@ -9404,6 +10159,12 @@ Make one with NewDocView; the zero DocView is not usable.
 ```go
 type DocView struct {
     Flex
+    // Zoomable lets the user make the text larger or smaller with a
+    // pinch (two fingers on a touchscreen or a touchpad); see SetZoom.
+    // In a ScrollView the point under the pinch stays where it is.
+    //
+    // Experimental: may change.
+    Zoomable bool
     // OnLink is called with a link span's target when it is clicked. When
     // the document comes from elsewhere, treat the target as untrusted:
     // check its scheme (http, https, mailto) before opening it.
@@ -9513,6 +10274,15 @@ func (d *DocView) Blocks() []Block
 
 Blocks returns the document.
 
+<a name="DocView.Event"></a>
+### func (\*DocView) Event
+
+```go
+func (d *DocView) Event(e Event) bool
+```
+
+Event zooms a Zoomable view with a pinch (Widget).
+
 <a name="DocView.Rebuild"></a>
 ### func (\*DocView) Rebuild
 
@@ -9530,6 +10300,17 @@ func (d *DocView) SetBlocks(blocks []Block)
 ```
 
 SetBlocks replaces the document. Top\-level blocks equal to ones shown before, apart from their Source range and Data, keep their widgets, so a live preview that is fed the whole document after every keystroke only lays out what changed (and keeps text selections and scroll position in unchanged parts). Blocks are compared at the start and end of the document; everything between the first and last change is built anew. Because of this reuse, a Custom hook must not keep the \*Block it is given: read it while building, or look blocks up again from Blocks. Passing the slice Blocks returned, changed in place, rebuilds everything.
+
+<a name="DocView.SetZoom"></a>
+### func (\*DocView) SetZoom
+
+```go
+func (d *DocView) SetZoom(z float64)
+```
+
+SetZoom makes the text z times as large as the theme's, from 0.5 to 4, and lays the document out again at that size, with the spacing that follows the text. Pictures, and spans with a Size of their own, keep theirs. In a ScrollView the reader keeps their place.
+
+Experimental: may change.
 
 <a name="DocView.SourceAt"></a>
 ### func (\*DocView) SourceAt
@@ -9575,6 +10356,17 @@ func (d *DocView) WidgetFor(b *Block) Widget
 ```
 
 WidgetFor returns the widget built for b (a pointer into Blocks), or nil.
+
+<a name="DocView.Zoom"></a>
+### func (\*DocView) Zoom
+
+```go
+func (d *DocView) Zoom() float64
+```
+
+Zoom returns how many times as large the view's text is as the theme's: 1 unless SetZoom or a pinch changed it.
+
+Experimental: may change.
 
 <a name="DocumentController"></a>
 ## type DocumentController
@@ -10085,6 +10877,118 @@ type Dragger interface {
 }
 ```
 
+<a name="Drawing"></a>
+## type Drawing
+
+Drawing shows what its Draw function paints: a few shapes, a gauge, a picture made by the program, without a widget type of its own. A widget that takes input, or that changes size with what it shows, is still written as a type that embeds Base (see Widget).
+
+Draw runs when the Drawing is painted, so it should only draw. After a change to what it reads, call Invalidate to have it painted again.
+
+Screen readers pass over a Drawing with no Label. One that says something needs a Label or Tooltip saying it in words, and is then read as an image.
+
+Make one with NewDrawing; the zero Drawing is usable and draws nothing until Draw is set.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type Drawing struct {
+    Base
+    // Draw paints the widget. r is the whole of it in its own
+    // coordinates: (0, 0) at the top left, in logical pixels. What is
+    // drawn outside r is cut off. Nil draws nothing.
+    Draw func(p *Painter, r gfx.Rect)
+    // Width and Height are the natural size in logical pixels. The
+    // layout may give more or less (Grow, stretching), and r says how
+    // much it gave.
+    Width, Height float64
+}
+```
+
+<a name="NewDrawing"></a>
+### func NewDrawing
+
+```go
+func NewDrawing(width, height float64, draw func(p *Painter, r gfx.Rect)) *Drawing
+```
+
+NewDrawing returns a Drawing of the given natural size painted by draw:
+
+```
+dot := widget.NewDrawing(24, 24, func(p *widget.Painter, r gfx.Rect) {
+	p.FillCircle(r.W/2, r.H/2, min(r.W, r.H)/2, p.Theme.Accent)
+})
+```
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+A battery gauge, drawn by a function. To change what it shows, change what the function reads and call Invalidate.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	level := 0.75
+	battery := widget.NewDrawing(64, 24, func(p *widget.Painter, r gfx.Rect) {
+		p.StrokeRound(r, 4, 1, p.Theme.BorderStrong)
+		fill := r.Inset(3)
+		fill.W *= level
+		p.FillRound(fill, 2, p.Theme.Accent)
+	})
+	battery.Label = "Battery at 75%" // what a screen reader says
+
+	level = 0.5
+	battery.Label = "Battery at 50%"
+	battery.Invalidate()
+	fmt.Println(battery.Width, battery.Height)
+}
+```
+
+#### Output
+
+```
+64 24
+```
+
+</p>
+</details>
+
+<a name="Drawing.Access"></a>
+### func (\*Drawing) Access
+
+```go
+func (d *Drawing) Access(c *AccessContext)
+```
+
+Access describes the Drawing to assistive technology (Accessible).
+
+<a name="Drawing.Measure"></a>
+### func (\*Drawing) Measure
+
+```go
+func (d *Drawing) Measure(c Constraints) Size
+```
+
+Measure returns Width and Height, within c (Widget).
+
+<a name="Drawing.Paint"></a>
+### func (\*Drawing) Paint
+
+```go
+func (d *Drawing) Paint(p *Painter)
+```
+
+Paint calls Draw (Widget).
+
 <a name="DropAt"></a>
 ## type DropAt
 
@@ -10135,6 +11039,11 @@ type Dropdown struct {
     // OnChange), when Select changes the choice while a message shows,
     // and on Check and ValidateAll.
     Validate func(index int) error
+    // Placeholder is shown, muted, while no option is chosen, such as
+    // "Choose a country"; screen readers get it as the description.
+    //
+    // Experimental: new in 1.5, may change in a minor release.
+    Placeholder string
     // contains filtered or unexported fields
 }
 ```
@@ -10146,7 +11055,7 @@ type Dropdown struct {
 func NewDropdown(options []string, sel int, onChange func(int)) *Dropdown
 ```
 
-NewDropdown returns a dropdown with option sel chosen; a sel outside options shows no text until the user picks one.
+NewDropdown returns a dropdown with option sel chosen; a sel outside options shows no text, or the Placeholder, until the user picks one.
 
 <a name="Dropdown.Access"></a>
 ### func (\*Dropdown) Access
@@ -10380,7 +11289,7 @@ Radon
 </details>
 
 <a name="DropdownOf[T].BindSelectedItem"></a>
-### func (\*DropdownOf[T]) [BindSelectedItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L110>)
+### func (\*DropdownOf[T]) BindSelectedItem
 
 ```go
 func (d *DropdownOf[T]) BindSelectedItem(v *Value[T]) (unbind func())
@@ -10389,7 +11298,7 @@ func (d *DropdownOf[T]) BindSelectedItem(v *Value[T]) (unbind func())
 BindSelectedItem keeps the chosen option's value and v in step until unbind: the dropdown chooses v's value now and whenever it changes (as SelectItem: a value no option has shows no text; v keeps it), and the user's picks set v before OnChange is called. The embedded Dropdown's BindSelected binds the index instead. Binding again (or BindSelectedItem(nil)) ends the previous binding. See Bind.
 
 <a name="DropdownOf[T].Options"></a>
-### func (\*DropdownOf[T]) [Options](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L82>)
+### func (\*DropdownOf[T]) Options
 
 ```go
 func (d *DropdownOf[T]) Options() []Choice[T]
@@ -10398,7 +11307,7 @@ func (d *DropdownOf[T]) Options() []Choice[T]
 Options returns a copy of the dropdown's options.
 
 <a name="DropdownOf[T].SelectItem"></a>
-### func (\*DropdownOf[T]) [SelectItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L98>)
+### func (\*DropdownOf[T]) SelectItem
 
 ```go
 func (d *DropdownOf[T]) SelectItem(v T) bool
@@ -10407,7 +11316,7 @@ func (d *DropdownOf[T]) SelectItem(v T) bool
 SelectItem chooses the first option whose Value is v, without calling OnChange, and reports whether there was one. When there is none the dropdown shows no text and has no selection.
 
 <a name="DropdownOf[T].SelectedItem"></a>
-### func (\*DropdownOf[T]) [SelectedItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L87>)
+### func (\*DropdownOf[T]) SelectedItem
 
 ```go
 func (d *DropdownOf[T]) SelectedItem() (T, bool)
@@ -11481,7 +12390,7 @@ type Grid struct {
 func Form(pairs ...any) *Grid
 ```
 
-Form returns a two\-column grid of labels and fields: pass a label and its widget, then the next pair. Strings become labels, which also name the widget after them for screen readers unless its Label does (a field's placeholder then becomes its description; a widget with text of its own, such as a checkbox, keeps it). An empty string names nothing. Arguments of other types are ignored. The field column takes the spare width.
+Form returns a two\-column grid of labels and fields: pass a label and its widget, then the next pair. Strings become labels, which also name the widget after them for screen readers unless its Label does (a field's placeholder then becomes its description; a widget with text of its own, such as a checkbox, keeps it). An empty string names nothing. A Help goes under the field before it. Arguments of other types are ignored. The field column takes the spare width.
 
 <a name="NewGrid"></a>
 ### func NewGrid
@@ -12137,8 +13046,6 @@ func (g *GridView) SetSelected(tiles []int)
 
 SetSelected selects the given tiles (only the first of them without Multi), without calling OnSelect, as List.SetSelected does for rows: numbers outside the tiles are passed over, and the cursor and the anchor of a Shift range move to the first of the tiles, which is scrolled into view. An empty list clears the selection. It is for keeping a selection of several tiles when the application sorts or reloads them.
 
-Experimental: new in 1.2.
-
 <a name="GridView.TileAt"></a>
 ### func (\*GridView) TileAt
 
@@ -12233,6 +13140,51 @@ type HTMLOptions struct {
     MaxDepth, MaxText, MaxBlocks, MaxSpans int
 }
 ```
+
+<a name="Help"></a>
+## type Help
+
+Help is a line of help in a Form, under the field before it: what the field is for, or what it takes. It is smaller and muted, and screen readers read it as the field's description.
+
+```
+widget.Form("Email", email, widget.Help("We never share it."))
+```
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type Help string
+```
+
+<details><summary>Example</summary>
+<p>
+
+A form with a line of help under a field.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	email := widget.NewTextField("you@example.com")
+	form := widget.Form("Email", email, widget.Help("Only used to send your receipt."))
+	fmt.Println(len(form.Children()))
+}
+```
+
+#### Output
+
+```
+4
+```
+
+</p>
+</details>
 
 <a name="HitTester"></a>
 ## type HitTester
@@ -13116,6 +14068,205 @@ type InlineImage struct {
 }
 ```
 
+<a name="InnerWindow"></a>
+## type InnerWindow
+
+InnerWindow is a window inside a Desk: a title bar with maximize and close buttons over its content. Desk.Open makes one.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type InnerWindow struct {
+    Base
+    // OnClose, if set, is asked before the user closes the window: return
+    // false to keep it open. Close does not ask.
+    OnClose func() bool
+    // OnClosed, if set, is called after the window is gone.
+    OnClosed func()
+    // contains filtered or unexported fields
+}
+```
+
+<a name="InnerWindow.Access"></a>
+### func (\*InnerWindow) Access
+
+```go
+func (w *InnerWindow) Access(c *AccessContext)
+```
+
+Access describes the window as a group named by its title.
+
+<a name="InnerWindow.Arrange"></a>
+### func (\*InnerWindow) Arrange
+
+```go
+func (w *InnerWindow) Arrange()
+```
+
+Arrange places the title buttons and the content (Widget).
+
+<a name="InnerWindow.Attached"></a>
+### func (\*InnerWindow) Attached
+
+```go
+func (w *InnerWindow) Attached()
+```
+
+Attached names the buttons.
+
+<a name="InnerWindow.Close"></a>
+### func (\*InnerWindow) Close
+
+```go
+func (w *InnerWindow) Close()
+```
+
+Close removes the window, without asking OnClose.
+
+<a name="InnerWindow.Cursor"></a>
+### func (\*InnerWindow) Cursor
+
+```go
+func (w *InnerWindow) Cursor() window.Cursor
+```
+
+Cursor is the resize arrow over an edge (Cursorer).
+
+<a name="InnerWindow.Event"></a>
+### func (\*InnerWindow) Event
+
+```go
+func (w *InnerWindow) Event(e Event) bool
+```
+
+Event moves and resizes the window (Widget).
+
+<a name="InnerWindow.FocusWithinChanged"></a>
+### func (\*InnerWindow) FocusWithinChanged
+
+```go
+func (w *InnerWindow) FocusWithinChanged(within bool)
+```
+
+FocusWithinChanged raises the window the focus came into.
+
+<a name="InnerWindow.Intercepts"></a>
+### func (\*InnerWindow) Intercepts
+
+```go
+func (w *InnerWindow) Intercepts(p gfx.Point) bool
+```
+
+Intercepts takes the presses at the window's edges from its content.
+
+<a name="InnerWindow.Maximized"></a>
+### func (\*InnerWindow) Maximized
+
+```go
+func (w *InnerWindow) Maximized() bool
+```
+
+Maximized reports whether the window fills its Desk.
+
+<a name="InnerWindow.Overflows"></a>
+### func (\*InnerWindow) Overflows
+
+```go
+func (w *InnerWindow) Overflows() bool
+```
+
+Overflows reports that the window casts a shadow outside itself.
+
+<a name="InnerWindow.Paint"></a>
+### func (\*InnerWindow) Paint
+
+```go
+func (w *InnerWindow) Paint(p *Painter)
+```
+
+Paint draws the window's frame and title (Widget).
+
+<a name="InnerWindow.PaintOver"></a>
+### func (\*InnerWindow) PaintOver
+
+```go
+func (w *InnerWindow) PaintOver(p *Painter)
+```
+
+PaintOver draws the border over the content.
+
+<a name="InnerWindow.Place"></a>
+### func (\*InnerWindow) Place
+
+```go
+func (w *InnerWindow) Place() gfx.Rect
+```
+
+Place is where the window is in its Desk, as it was last placed (by SetPlace or the user). A maximized window keeps it, to return to.
+
+<a name="InnerWindow.Raise"></a>
+### func (\*InnerWindow) Raise
+
+```go
+func (w *InnerWindow) Raise()
+```
+
+Raise puts the window on top. The keyboard focus, if it was in another window of the desk, comes along.
+
+<a name="InnerWindow.SetMaximized"></a>
+### func (\*InnerWindow) SetMaximized
+
+```go
+func (w *InnerWindow) SetMaximized(on bool)
+```
+
+SetMaximized makes the window fill its Desk, or puts it back.
+
+<a name="InnerWindow.SetNoClose"></a>
+### func (\*InnerWindow) SetNoClose
+
+```go
+func (w *InnerWindow) SetNoClose(no bool)
+```
+
+SetNoClose hides the close button, for a window that stays.
+
+<a name="InnerWindow.SetPlace"></a>
+### func (\*InnerWindow) SetPlace
+
+```go
+func (w *InnerWindow) SetPlace(r gfx.Rect)
+```
+
+SetPlace moves and sizes the window. The size is at least 160 by 80, and a window is kept where its title can still be reached.
+
+<a name="InnerWindow.SetTitle"></a>
+### func (\*InnerWindow) SetTitle
+
+```go
+func (w *InnerWindow) SetTitle(s string)
+```
+
+SetTitle changes the title.
+
+<a name="InnerWindow.ThemeChanged"></a>
+### func (\*InnerWindow) ThemeChanged
+
+```go
+func (w *InnerWindow) ThemeChanged()
+```
+
+ThemeChanged drops the cached title layout.
+
+<a name="InnerWindow.Title"></a>
+### func (\*InnerWindow) Title
+
+```go
+func (w *InnerWindow) Title() string
+```
+
+Title returns the window's title.
+
 <a name="Insets"></a>
 ## type Insets
 
@@ -13794,6 +14945,8 @@ type List struct {
     // the rows blank.
     Text func(i int) string
     // PaintRow, if set, draws row i inside r (list content coordinates).
+    // It is called for the rows in the part of the list that is painted
+    // again, which while it scrolls is mostly what came into view.
     PaintRow func(p *Painter, i int, r gfx.Rect, st RowState)
     // Row, if set, returns the widget for row i. reuse is a widget made
     // earlier for another row (or nil): update and return it to recycle.
@@ -14391,8 +15544,6 @@ func (l *List) SetSelected(rows []int)
 
 SetSelected selects the rows in rows and no others, without calling OnSelect: Select for several rows, to put a selection back after the app sorted or reloaded them, say. The cursor and the anchor of a Shift range go to the first one selected, which is scrolled into view, so give the row the cursor belongs on first. Rows outside the list and section headers are passed over, and a list without Multi takes only the first. No rows clears the selection.
 
-Experimental: new in 0.7.
-
 <a name="List.SetVariableHeight"></a>
 ### func (\*List) SetVariableHeight
 
@@ -14495,7 +15646,7 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T]
 NewListOf returns a list of items, each row labeled label(item); a nil label uses fmt.Sprint. items is copied.
 
 <a name="ListOf[T].BindItems"></a>
-### func (\*ListOf[T]) [BindItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L333>)
+### func (\*ListOf[T]) BindItems
 
 ```go
 func (l *ListOf[T]) BindItems(v *Value[[]T]) (unbind func())
@@ -14504,7 +15655,7 @@ func (l *ListOf[T]) BindItems(v *Value[[]T]) (unbind func())
 BindItems keeps the list's items and v in step until unbind: the list shows v's items now and whenever they change (as SetItems, so the selection stays on its items), and when the user moves rows of a Reorderable list, v is set to a copy of the items in their new order before OnMove is called. Make v with NewValueFunc(items, slices.Equal[[]T]), and replace its slice rather than change it in place: SetItems copies what v holds, so a change in place is not seen. Binding again (or BindItems(nil)) ends the previous binding. See Bind.
 
 <a name="ListOf[T].InsertItems"></a>
-### func (\*ListOf[T]) [InsertItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L345>)
+### func (\*ListOf[T]) InsertItems
 
 ```go
 func (l *ListOf[T]) InsertItems(at int, items ...T)
@@ -14513,7 +15664,7 @@ func (l *ListOf[T]) InsertItems(at int, items ...T)
 InsertItems inserts items before row at (0 for the top, the item count for the end; at is clamped) and adds their rows with List.InsertRows: the selection, the cursor and the view stay on their items, as when a chat loads older messages or a log grows.
 
 <a name="ListOf[T].Item"></a>
-### func (\*ListOf[T]) [Item](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L222>)
+### func (\*ListOf[T]) Item
 
 ```go
 func (l *ListOf[T]) Item(i int) T
@@ -14522,7 +15673,7 @@ func (l *ListOf[T]) Item(i int) T
 Item returns the item on row i, or the zero T when i is not one of the items' rows (out of range, or the rows were changed with SetCount instead of SetItems).
 
 <a name="ListOf[T].Items"></a>
-### func (\*ListOf[T]) [Items](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L217>)
+### func (\*ListOf[T]) Items
 
 ```go
 func (l *ListOf[T]) Items() []T
@@ -14531,7 +15682,7 @@ func (l *ListOf[T]) Items() []T
 Items returns a copy of the list's items in row order.
 
 <a name="ListOf[T].RemoveItems"></a>
-### func (\*ListOf[T]) [RemoveItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L358>)
+### func (\*ListOf[T]) RemoveItems
 
 ```go
 func (l *ListOf[T]) RemoveItems(at, n int)
@@ -14540,7 +15691,7 @@ func (l *ListOf[T]) RemoveItems(at, n int)
 RemoveItems removes the n items from row at and their rows, with List.RemoveRows: the selection, the cursor and the view stay on the items left. Items outside the list are ignored.
 
 <a name="ListOf[T].SelectItem"></a>
-### func (\*ListOf[T]) [SelectItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L398>)
+### func (\*ListOf[T]) SelectItem
 
 ```go
 func (l *ListOf[T]) SelectItem(v T) bool
@@ -14549,7 +15700,7 @@ func (l *ListOf[T]) SelectItem(v T) bool
 SelectItem selects only the first row whose item is v, moving the cursor there and scrolling it into view, without calling OnSelect, and reports whether there was one. When there is none the selection is cleared.
 
 <a name="ListOf[T].SelectedItem"></a>
-### func (\*ListOf[T]) [SelectedItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L374>)
+### func (\*ListOf[T]) SelectedItem
 
 ```go
 func (l *ListOf[T]) SelectedItem() (T, bool)
@@ -14558,7 +15709,7 @@ func (l *ListOf[T]) SelectedItem() (T, bool)
 SelectedItem returns the first selected item and true, or the zero T and false when no row is selected.
 
 <a name="ListOf[T].SelectedItems"></a>
-### func (\*ListOf[T]) [SelectedItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L383>)
+### func (\*ListOf[T]) SelectedItems
 
 ```go
 func (l *ListOf[T]) SelectedItems() []T
@@ -14567,7 +15718,7 @@ func (l *ListOf[T]) SelectedItems() []T
 SelectedItems returns the selected items in row order.
 
 <a name="ListOf[T].SetItems"></a>
-### func (\*ListOf[T]) [SetItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L249>)
+### func (\*ListOf[T]) SetItems
 
 ```go
 func (l *ListOf[T]) SetItems(items []T)
@@ -16197,14 +17348,50 @@ type PrimarySelector interface {
 <a name="ProgressBar"></a>
 ## type ProgressBar
 
-ProgressBar shows how much of a task is done. The zero ProgressBar is usable and shows 0. In a right\-to\-left layout (Base.Direction) it fills from the right.
+ProgressBar shows how much of a task is done. Where that is not known, a negative value (NewProgressBar(0), then SetValue(\-1)) makes it indeterminate: a moving mark. The zero ProgressBar is usable and shows 0. In a right\-to\-left layout (Base.Direction) it fills from the right. ShowPercent writes the share done after it.
 
 ```go
 type ProgressBar struct {
     Base
+    // ShowPercent writes the share done, as "40%" in the locale's way,
+    // after the bar; an indeterminate bar shows none. Set it before the
+    // bar is shown, or call Relayout after.
+    //
+    // Experimental: new in 1.5, may change in a minor release.
+    ShowPercent bool
     // contains filtered or unexported fields
 }
 ```
+
+<details><summary>Example (Percent)</summary>
+<p>
+
+A download that says how far it is.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	bar := widget.NewProgressBar(0.4)
+	bar.ShowPercent = true
+	fmt.Println(bar.Value())
+}
+```
+
+#### Output
+
+```
+0.4
+```
+
+</p>
+</details>
 
 <a name="NewProgressBar"></a>
 ### func NewProgressBar
@@ -16362,6 +17549,25 @@ func (g *RadioGroup) Selected() int
 ```
 
 Selected returns the selected index, or \-1.
+
+<a name="Repeat"></a>
+## type Repeat
+
+Repeat says how TweenRepeat plays an animation more than once. The zero Repeat plays it once, as Tween does.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type Repeat struct {
+    // Times is how many passes to play, each lasting the duration given:
+    // 0 and 1 play once, a negative number (RepeatForever) repeats until
+    // stop is called.
+    Times int
+    // Reverse plays every second pass backwards, so that the value goes
+    // to the end and comes back the way it went, without a jump.
+    Reverse bool
+}
+```
 
 <a name="RichEditor"></a>
 ## type RichEditor
@@ -17675,7 +18881,7 @@ Focus returns the focused widget, or nil.
 func (r *Root) FocusOrder() []Widget
 ```
 
-FocusOrder returns the widgets Tab moves the keyboard focus through, in order: the focusable widgets of the top layer that takes the keyboard (or of the content) in tree order, skipping hidden, disabled and empty ones, with each radio group one stop (its checked radio, or the focused one, or its first). Debugging tools such as widget/inspect show it.
+FocusOrder returns the widgets Tab moves the keyboard focus through, in order: the focusable widgets of the top layer that takes the keyboard (or of the content) in tree order (the windows of a Desk in the order they were opened), skipping hidden, disabled and empty ones, with each radio group one stop (its checked radio, or the focused one, or its first). Debugging tools such as widget/inspect show it.
 
 <a name="Root.Frame"></a>
 ### func (\*Root) Frame
@@ -18087,8 +19293,6 @@ SetDialogOwner says which window the dialogs of a Root without a window (NewDial
 A loop of your own must call Step(nil) of the Root of w before that of r, as Run does. Otherwise a dialog that opens together with w can be on screen first, and not every desktop then puts it above w.
 
 Closing w closes its dialogs, and then each one's OnCancel is posted, so Alert's onOK runs and Confirm's and Prompt's callbacks get false. A Root with a window ignores SetDialogOwner: its dialogs are its window's already.
-
-Experimental: new in 1.2.
 
 <a name="Root.SetDirection"></a>
 ### func (\*Root) SetDirection
@@ -18556,6 +19760,51 @@ func main() {
 		})
 	}
 	_ = flash
+}
+```
+
+</p>
+</details>
+
+<a name="Root.TweenRepeat"></a>
+### func (\*Root) TweenRepeat
+
+```go
+func (r *Root) TweenRepeat(d time.Duration, ease Easing, rep Repeat, fn func(t float64)) (stop func())
+```
+
+TweenRepeat is Tween for an animation that is played several times: each pass lasts d, with its own easing (Linear keeps an endless movement even). After the last pass fn is called a last time with exactly 1, or exactly 0 when that pass ran backwards (Reverse with an even number of passes).
+
+When d is 0 or less, or motion is reduced (ReducedMotion), fn is called once before TweenRepeat returns, with the value it would end on, or 0 for an endless animation; motion becoming reduced while it runs does the same and ends it. Call stop when what is animated goes away: an endless animation keeps the window drawing until then.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+A saved mark that pulses twice: TweenRepeat plays the fade there and back. With RepeatForever it goes on until stop is called.
+
+```go
+package main
+
+import (
+	"time"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	var root *widget.Root // the window's, as widget.NewRoot returns it
+	pulse := func(mark *widget.Label) (stop func()) {
+		return root.TweenRepeat(300*time.Millisecond, widget.EaseInOut,
+			widget.Repeat{Times: 4, Reverse: true},
+			func(t float64) {
+				mark.Color = widget.Mix(gfx.RGB(128, 128, 128), gfx.RGB(0, 150, 0), t)
+				mark.Invalidate()
+			})
+	}
+	_ = pulse // called once the window is up
 }
 ```
 
@@ -20096,9 +21345,16 @@ Slider picks a number in [Min, Max] by dragging a knob along a track, or with th
 
 In a right\-to\-left layout (Base.Direction) Min is at the right, as GTK, Qt, Windows, Material and Apple's guidelines all do, and Left raises the value; Up and Page Up always raise it. Pin a slider that stands for time going by, such as a media position, to DirLTR with SetDirection: those are not mirrored on any platform.
 
+With Axis set to Vertical the slider stands upright, Min at the bottom in either direction, as the sliders of an equalizer or a volume mixer. The keys are the same. Give it room along its length: a Row stretches it to the row's height.
+
 ```go
 type Slider struct {
     Base
+    // Axis is the way the track runs: Horizontal, the zero value, or
+    // Vertical.
+    //
+    // Experimental: new in 1.5, may change in a minor release.
+    Axis Axis
     // Min and Max are the ends of the range (Max may be below Min).
     // SetValue clamps to them; changing them does not move the value
     // until it is next set.
@@ -20116,6 +21372,44 @@ type Slider struct {
 }
 ```
 
+<details><summary>Example (Vertical)</summary>
+<p>
+
+The bands of an equalizer: upright sliders, as tall as the row.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	var bands []widget.Widget
+	for _, hz := range []string{"60 Hz", "1 kHz", "12 kHz"} {
+		s := widget.NewSlider(-12, 12, 0, func(db float64) { fmt.Println(hz, db) })
+		s.Axis = widget.Vertical
+		s.Step = 1
+		s.Label = hz
+		bands = append(bands, widget.Column(s, widget.NewLabel(hz)))
+		s.Grow = 1
+	}
+	row := widget.Row(bands...)
+	fmt.Println(len(row.Children()), "bands")
+}
+```
+
+#### Output
+
+```
+3 bands
+```
+
+</p>
+</details>
+
 <a name="NewSlider"></a>
 ### func NewSlider
 
@@ -20123,7 +21417,7 @@ type Slider struct {
 func NewSlider(lo, hi, v float64, onChange func(float64)) *Slider
 ```
 
-NewSlider returns a horizontal slider.
+NewSlider returns a horizontal slider; set Axis for an upright one.
 
 <a name="Slider.Access"></a>
 ### func (\*Slider) Access
@@ -20371,7 +21665,7 @@ I returns an italic span.
 func Link(s string, target any) Span
 ```
 
-Link returns a link span; target is passed to RichText.OnLink.
+Link returns a link span; target is passed to RichText.OnLink, which decides what a click does (radlib's sys/assoc.Open shows a URL in the user's browser).
 
 <a name="Plain"></a>
 ### func Plain
@@ -20796,6 +22090,47 @@ Stack shows its children on top of each other, each filling it (or aligned, for 
 type Stack struct{ Base }
 ```
 
+<a name="Centered"></a>
+### func Centered
+
+```go
+func Centered(w Widget) *Stack
+```
+
+Centered returns a widget that shows w at its own size in the middle of the room it is given: a sign\-in form in a window, a button on an empty page. It takes the free space of a Row or Column (Grow is 1), and it sets w's AlignSelf to AlignCenter.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+A sign\-in button in the middle of the window.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	signIn := widget.NewButton("Sign in", nil)
+	page := widget.Column(widget.NewHeading("Welcome"), widget.Centered(signIn))
+	fmt.Println(len(page.Children()), signIn.AlignSelf == widget.AlignCenter)
+}
+```
+
+#### Output
+
+```
+2 true
+```
+
+</p>
+</details>
+
 <a name="NewStack"></a>
 ### func NewStack
 
@@ -21118,7 +22453,7 @@ Strings holds the text radui itself shows or gives to assistive technology: butt
 
 radui ships translations for a core set of languages (see StringsFor), and a Root shows the one for its Locale. Root.SetStrings overrides any part of it; a field left empty keeps the locale's text, or English where radui has no translation, so an app overrides only the entries it translates.
 
-The fields that show a number (FindPosition, FindMatches, FindReplaced, TasksRunning, SaturationBrightnessValue) are ICU MessageFormat patterns, formatted by intl/message in the Root's locale, so they can choose plural forms and show numbers in the locale's digits; each names its arguments. A pattern that does not parse or format falls back to English.
+The fields that show a number (FindPosition, FindMatches, FindReplaced, TasksRunning, SaturationBrightnessValue) are ICU MessageFormat patterns, formatted by intl/message in the Root's locale, so they can choose plural forms and show numbers in the locale's digits; each names its arguments. They hold no dates, amounts of money or units, so a pattern can't either. A pattern that does not parse or format falls back to English.
 
 Labels an app passes in (a Dialog button, a Toast action, a DatePicker Placeholder it sets) are the app's own and are shown as given. A default label (a Dialog button given "", a DatePicker's first Placeholder) follows the table until the app changes it; one the app set to the very text of the default counts as unchanged and is still relabelled.
 
@@ -21139,6 +22474,14 @@ type Strings struct {
     Minimize string // "Minimize"
     Maximize string // "Maximize"
     Restore  string // "Restore"
+
+    // What a screen reader is told when a key maximizes an InnerWindow or
+    // puts it back.
+    //
+    // Experimental: new in 1.5, may change in a minor release.
+    Maximized string // "Maximized"
+    // Experimental: new in 1.5, may change in a minor release.
+    Restored string // "Restored"
 
     // More is the accessible name of a Toolbar's overflow button and of
     // a Breadcrumb's more button (when its MoreLabel is empty).
@@ -21218,6 +22561,10 @@ type Strings struct {
     SortedAscending  string // "sorted ascending"
     SortedDescending string // "sorted descending"
     Modified         string // "modified"
+    // NewTab is the name of a TabBar's "+" button.
+    //
+    // Experimental: new in 1.5.
+    NewTab string // "New tab"
 
     // CommandPalette: its accessible name (when its Label is empty),
     // the search field's placeholder and name, the result list's name,
@@ -21253,6 +22600,13 @@ type Strings struct {
 
     // PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
     PickADate string // "Pick a date"
+
+    // The messages under a DateField: for text that is not a date, and
+    // for a day its calendar does not allow.
+    //
+    // Experimental: new in 1.5.
+    NotADate       string // "Not a date"
+    DateNotAllowed string // "This date cannot be chosen". Experimental.
 
     // LoadingImage names the task an AsyncImage runs to load its
     // picture (TaskOptions.Name), which a TaskView may show.
@@ -21298,6 +22652,11 @@ type Strings struct {
     Subtitles        string // "Subtitles"
     Chapters         string // "Chapters"
     Off              string // "Off"
+
+    // VideoPlayer is the accessible name of a playerview.PlayerView.
+    //
+    // Experimental: new in 1.5.
+    VideoPlayer string // "Video player"
 
     // DiffView: its accessible name (when its Label is empty) and the
     // accessible descriptions of its added and removed lines.
@@ -21385,12 +22744,11 @@ type Strings struct {
     RichNotCode          string // "Not code"
     // RichEditor: the levels of heading its actions do not set, and a
     // checklist item ticked or unticked from the keyboard.
-    // Experimental.
-    RichHeading4       string // "Heading 4". Experimental.
-    RichHeading5       string // "Heading 5". Experimental.
-    RichHeading6       string // "Heading 6". Experimental.
-    RichTaskChecked    string // "Checked". Experimental.
-    RichTaskNotChecked string // "Not checked". Experimental.
+    RichHeading4       string // "Heading 4"
+    RichHeading5       string // "Heading 5"
+    RichHeading6       string // "Heading 6"
+    RichTaskChecked    string // "Checked"
+    RichTaskNotChecked string // "Not checked"
 }
 ```
 
@@ -21562,6 +22920,8 @@ With Reorderable set, tabs can be dragged to another place (a press that moves l
 
 A Drag (see List.OnDragStart) that rests on a tab selects it, and OnDragOver and OnDrop let items be dropped onto a tab.
 
+With OnNew set, a "\+" button follows the last tab, and stays at the end of a full bar. DocTabs is a TabBar that holds the pages too.
+
 In a right\-to\-left layout (Base.Direction) the bar is the mirror image: the first tab is at the right, each tab's icon and title at its right and close button at its left, and Left and Right follow that order. Icons are drawn as given, not flipped.
 
 Make one with NewTabBar; the zero TabBar is not usable.
@@ -21576,6 +22936,14 @@ type TabBar struct {
     OnClose func(i int)
     // NoClose hides the close buttons.
     NoClose bool
+    // OnNew, if set, shows a "+" button after the last tab and is called
+    // when it is clicked; the application adds the tab. Give the command
+    // a keyboard shortcut too (Ctrl+T in browsers): the button takes no
+    // focus of its own. Set it before the bar is shown, or call Relayout
+    // after.
+    //
+    // Experimental: new in 1.5, may change in a minor release.
+    OnNew func()
     // Reorderable lets the user move tabs; see OnReorder. The zero
     // value keeps tabs fixed.
     Reorderable bool
@@ -21870,6 +23238,30 @@ func (t *TabBar) Title(i int) string
 
 Title returns tab i's title. It panics if i is not in [0, Len).
 
+<a name="TabSide"></a>
+## type TabSide
+
+TabSide is where Tabs puts its tabs.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type TabSide uint8
+```
+
+<a name="TabsTop"></a>The sides: above the pages, below them, or beside them, at the side where lines start (left, or right in a right\-to\-left layout) or end.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+const (
+    TabsTop TabSide = iota
+    TabsBottom
+    TabsStart
+    TabsEnd
+)
+```
+
 <a name="Table"></a>
 ## type Table
 
@@ -21965,8 +23357,6 @@ type Table struct {
     // OnEdit is set, as in a file manager's details view: they call
     // List.OnActivate, and only F2 and EditCell open the editor. Mark
     // every column but the name ReadOnly to make F2 a rename.
-    //
-    // Experimental: new in 1.2.
     EditOnF2 bool
     // ScrollSideways lets the columns be wider than the table, which then
     // scrolls sideways, the header with the rows: with the wheel and
@@ -22712,7 +24102,7 @@ NewTableOf returns an empty table of items; SetItems fills it. key returns an it
 Experimental: new in 1.4.
 
 <a name="TableOf[T, K].Item"></a>
-### func (\*TableOf[T, K]) [Item](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L147>)
+### func (\*TableOf[T, K]) Item
 
 ```go
 func (t *TableOf[T, K]) Item(row int) T
@@ -22721,7 +24111,7 @@ func (t *TableOf[T, K]) Item(row int) T
 Item returns the item on row, or the zero T for a row out of range.
 
 <a name="TableOf[T, K].Items"></a>
-### func (\*TableOf[T, K]) [Items](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L136>)
+### func (\*TableOf[T, K]) Items
 
 ```go
 func (t *TableOf[T, K]) Items() []T
@@ -22730,7 +24120,7 @@ func (t *TableOf[T, K]) Items() []T
 Items returns a copy of the items shown, in the order of the rows.
 
 <a name="TableOf[T, K].Refresh"></a>
-### func (\*TableOf[T, K]) [Refresh](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L133>)
+### func (\*TableOf[T, K]) Refresh
 
 ```go
 func (t *TableOf[T, K]) Refresh()
@@ -22739,7 +24129,7 @@ func (t *TableOf[T, K]) Refresh()
 Refresh filters and sorts the items again, and redraws the cells: call it after changing Filter, Compare or, if T is a pointer, items in place.
 
 <a name="TableOf[T, K].RowOf"></a>
-### func (\*TableOf[T, K]) [RowOf](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L157>)
+### func (\*TableOf[T, K]) RowOf
 
 ```go
 func (t *TableOf[T, K]) RowOf(key K) int
@@ -22748,7 +24138,7 @@ func (t *TableOf[T, K]) RowOf(key K) int
 RowOf returns the row that shows the item with the key, or \-1 if there is none or Filter leaves it out. List().Select(RowOf(key)) selects it.
 
 <a name="TableOf[T, K].SelectedItem"></a>
-### func (\*TableOf[T, K]) [SelectedItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L168>)
+### func (\*TableOf[T, K]) SelectedItem
 
 ```go
 func (t *TableOf[T, K]) SelectedItem() (T, bool)
@@ -22757,7 +24147,7 @@ func (t *TableOf[T, K]) SelectedItem() (T, bool)
 SelectedItem returns the first selected item and true, or the zero T and false when no row is selected.
 
 <a name="TableOf[T, K].SelectedItems"></a>
-### func (\*TableOf[T, K]) [SelectedItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L174>)
+### func (\*TableOf[T, K]) SelectedItems
 
 ```go
 func (t *TableOf[T, K]) SelectedItems() []T
@@ -22766,7 +24156,7 @@ func (t *TableOf[T, K]) SelectedItems() []T
 SelectedItems returns the selected items in the order of the rows.
 
 <a name="TableOf[T, K].SetItems"></a>
-### func (\*TableOf[T, K]) [SetItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L98>)
+### func (\*TableOf[T, K]) SetItems
 
 ```go
 func (t *TableOf[T, K]) SetItems(items []T)
@@ -22775,7 +24165,7 @@ func (t *TableOf[T, K]) SetItems(items []T)
 SetItems replaces the items (items is copied), in the order they have when no column sorts them, and sorts and filters them. What is selected stays selected by its key, without calling OnSelect, and the view stays where it is. An open cell editor goes with its item, and closes without OnEdit if that is gone.
 
 <a name="TableOf[T, K].SetSortColumn"></a>
-### func (\*TableOf[T, K]) [SetSortColumn](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L187>)
+### func (\*TableOf[T, K]) SetSortColumn
 
 ```go
 func (t *TableOf[T, K]) SetSortColumn(col int, ascending bool)
@@ -22784,7 +24174,7 @@ func (t *TableOf[T, K]) SetSortColumn(col int, ascending bool)
 SetSortColumn sorts the items by a column and shows its arrow, as a click on its header does; col \-1 puts them back in the order of SetItems. Unlike Table.SetSortColumn it does sort.
 
 <a name="TableOf[T, K].TextFilter"></a>
-### func (\*TableOf[T, K]) [TextFilter](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L197>)
+### func (\*TableOf[T, K]) TextFilter
 
 ```go
 func (t *TableOf[T, K]) TextFilter(query string) func(item T) bool
@@ -22801,9 +24191,17 @@ search.OnChange = func(q string) { files.Filter = files.TextFilter(q); files.Ref
 
 Tabs shows one of several pages, chosen by a row of tabs. Ctrl\+Tab and Ctrl\+Shift\+Tab, or Ctrl\+Page Down and Ctrl\+Page Up, switch to the next and previous page from anywhere inside (Control on every platform); Left and Right do while the tab row has focus. In a right\-to\-left subtree (Base.SetDirection) the first tab is at the right and Left moves to the next one. Make one with NewTabs.
 
+Side moves the tabs from above the pages to below them or to a side. At a side they are a column of titles, and Up and Down switch instead of Left and Right.
+
 ```go
 type Tabs struct {
     Base
+    // Side is where the tabs are: TabsTop, the zero value, TabsBottom,
+    // TabsStart or TabsEnd. Set it before the Tabs is shown, or call
+    // Relayout after.
+    //
+    // Experimental: new in 1.5, may change in a minor release.
+    Side TabSide
 
     // OnChange, if set, is called with the page the user switches to
     // (a click on its tab, keys, assistive technology). Select does not
@@ -22812,6 +24210,38 @@ type Tabs struct {
     // contains filtered or unexported fields
 }
 ```
+
+<details><summary>Example (Side)</summary>
+<p>
+
+A settings window with its sections at the side.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	tabs := widget.NewTabs().
+		AddTab("General", widget.NewLabel("…")).
+		AddTab("Keyboard", widget.NewLabel("…"))
+	tabs.Side = widget.TabsStart // at the left, or the right in Arabic
+	fmt.Println(tabs.Len())
+}
+```
+
+#### Output
+
+```
+2
+```
+
+</p>
+</details>
 
 <a name="NewTabs"></a>
 ### func NewTabs
@@ -24113,7 +25543,7 @@ The field of a SpinBox is the spin button itself: it is what takes the focus, so
 func (f *TextField) AccessRequest(key int, r a11y.Request) bool
 ```
 
-AccessRequest carries out an assistive technology request on part key of the TextField (AccessActor): the field itself (key \-1), or the clear or reveal button inside it.
+AccessRequest carries out an assistive technology request on part key of the TextField (AccessActor): the field itself (key \-1), or the clear, reveal or calendar button inside it.
 
 <a name="TextField.Arrange"></a>
 ### func (\*TextField) Arrange
@@ -25176,8 +26606,6 @@ type TitleBar struct {
     // stand as is usual at their end of the bar, side by side. Nil has those
     // of ButtonSide, and an empty slice none. SetWindowButtons overrides it.
     // Set it before the bar is shown, or call Relayout after.
-    //
-    // Experimental: new in 1.3.
     Buttons []window.TitleButton
     // contains filtered or unexported fields
 }
@@ -25978,7 +27406,7 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 NewTree returns a tree with the given top\-level nodes.
 
 <a name="Tree[N].Access"></a>
-### func (\*Tree[N]) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1219>)
+### func (\*Tree[N]) Access
 
 ```go
 func (t *Tree[N]) Access(c *AccessContext)
@@ -25987,7 +27415,7 @@ func (t *Tree[N]) Access(c *AccessContext)
 Access describes the Tree to assistive technology (Accessible).
 
 <a name="Tree[N].AccessRequest"></a>
-### func (\*Tree[N]) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1265>)
+### func (\*Tree[N]) AccessRequest
 
 ```go
 func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool
@@ -25996,7 +27424,7 @@ func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the Tree (AccessActor).
 
 <a name="Tree[N].Attached"></a>
-### func (\*Tree[N]) [Attached](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L609>)
+### func (\*Tree[N]) Attached
 
 ```go
 func (t *Tree[N]) Attached()
@@ -26005,7 +27433,7 @@ func (t *Tree[N]) Attached()
 Attached builds the rows once a theme is known.
 
 <a name="Tree[N].CheckState"></a>
-### func (\*Tree[N]) [CheckState](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treecheck.go#L143>)
+### func (\*Tree[N]) CheckState
 
 ```go
 func (t *Tree[N]) CheckState(n N) (CheckState, bool)
@@ -26014,7 +27442,7 @@ func (t *Tree[N]) CheckState(n N) (CheckState, bool)
 CheckState returns the state of n's check box, and whether n is on a shown row (see Node); for a node that is not, it returns CheckOff and false.
 
 <a name="Tree[N].CheckedNodes"></a>
-### func (\*Tree[N]) [CheckedNodes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treecheck.go#L179>)
+### func (\*Tree[N]) CheckedNodes
 
 ```go
 func (t *Tree[N]) CheckedNodes() []N
@@ -26068,7 +27496,7 @@ func main() {
 </details>
 
 <a name="Tree[N].ClearChecks"></a>
-### func (\*Tree[N]) [ClearChecks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treecheck.go#L168>)
+### func (\*Tree[N]) ClearChecks
 
 ```go
 func (t *Tree[N]) ClearChecks()
@@ -26077,7 +27505,7 @@ func (t *Tree[N]) ClearChecks()
 ClearChecks unchecks every node.
 
 <a name="Tree[N].DropPlace"></a>
-### func (\*Tree[N]) [DropPlace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L536>)
+### func (\*Tree[N]) DropPlace
 
 ```go
 func (t *Tree[N]) DropPlace(at DropAt) (parent N, top bool, index int)
@@ -26131,7 +27559,7 @@ func main() {
 </details>
 
 <a name="Tree[N].Event"></a>
-### func (\*Tree[N]) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L700>)
+### func (\*Tree[N]) Event
 
 ```go
 func (t *Tree[N]) Event(e Event) bool
@@ -26140,7 +27568,7 @@ func (t *Tree[N]) Event(e Event) bool
 Event handles an input event for the Tree and reports whether it used it (Widget).
 
 <a name="Tree[N].Expanded"></a>
-### func (\*Tree[N]) [Expanded](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L560>)
+### func (\*Tree[N]) Expanded
 
 ```go
 func (t *Tree[N]) Expanded(n N) bool
@@ -26149,7 +27577,7 @@ func (t *Tree[N]) Expanded(n N) bool
 Expanded reports whether n is expanded.
 
 <a name="Tree[N].Node"></a>
-### func (\*Tree[N]) [Node](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L507>)
+### func (\*Tree[N]) Node
 
 ```go
 func (t *Tree[N]) Node(i int) N
@@ -26158,7 +27586,7 @@ func (t *Tree[N]) Node(i int) N
 Node returns the node shown on row i.
 
 <a name="Tree[N].Refresh"></a>
-### func (\*Tree[N]) [Refresh](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L215>)
+### func (\*Tree[N]) Refresh
 
 ```go
 func (t *Tree[N]) Refresh()
@@ -26167,7 +27595,7 @@ func (t *Tree[N]) Refresh()
 Refresh rebuilds the visible rows after the hierarchy changed, keeping expansion and, where the nodes still exist, the selection, the keyboard cursor and the anchor of a Shift range. A cursor whose node is gone goes to the first selected row, else to row 0. The view does not scroll.
 
 <a name="Tree[N].SelectNode"></a>
-### func (\*Tree[N]) [SelectNode](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L150>)
+### func (\*Tree[N]) SelectNode
 
 ```go
 func (t *Tree[N]) SelectNode(n N) bool
@@ -26176,7 +27604,7 @@ func (t *Tree[N]) SelectNode(n N) bool
 SelectNode selects n alone and scrolls it into view, reporting whether it was found among the visible rows (expand its ancestors first with SetExpanded). OnSelect is not called.
 
 <a name="Tree[N].SelectedNodes"></a>
-### func (\*Tree[N]) [SelectedNodes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L510>)
+### func (\*Tree[N]) SelectedNodes
 
 ```go
 func (t *Tree[N]) SelectedNodes() []N
@@ -26185,7 +27613,7 @@ func (t *Tree[N]) SelectedNodes() []N
 SelectedNodes returns the selected nodes.
 
 <a name="Tree[N].SetChecked"></a>
-### func (\*Tree[N]) [SetChecked](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treecheck.go#L157>)
+### func (\*Tree[N]) SetChecked
 
 ```go
 func (t *Tree[N]) SetChecked(n N, on bool) bool
@@ -26194,7 +27622,7 @@ func (t *Tree[N]) SetChecked(n N, on bool) bool
 SetChecked checks or unchecks n and everything inside it, as a click on its check box does but without calling OnCheck, and reports whether n was found among the shown rows (expand its ancestors first with SetExpanded). The rows above n become checked or unchecked when all their children now agree, and mixed otherwise.
 
 <a name="Tree[N].SetExpanded"></a>
-### func (\*Tree[N]) [SetExpanded](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L565>)
+### func (\*Tree[N]) SetExpanded
 
 ```go
 func (t *Tree[N]) SetExpanded(n N, open bool)
@@ -26203,7 +27631,7 @@ func (t *Tree[N]) SetExpanded(n N, open bool)
 SetExpanded expands or collapses n, keeping the keyboard cursor on the same node. Unlike most setters it calls OnExpand, when the state changes. For many nodes at once use SetExpandedNodes.
 
 <a name="Tree[N].SetExpandedNodes"></a>
-### func (\*Tree[N]) [SetExpandedNodes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L575>)
+### func (\*Tree[N]) SetExpandedNodes
 
 ```go
 func (t *Tree[N]) SetExpandedNodes(nodes []N, open bool)
@@ -26214,7 +27642,7 @@ SetExpandedNodes is SetExpanded for many nodes, as an "Expand All" or "Collapse 
 Experimental: new in 0.7.
 
 <a name="Tree[N].SetRoots"></a>
-### func (\*Tree[N]) [SetRoots](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L162>)
+### func (\*Tree[N]) SetRoots
 
 ```go
 func (t *Tree[N]) SetRoots(roots []N)
@@ -26335,7 +27763,7 @@ func NewTreeTable[N comparable](cols []TableColumn, roots []N, children func(N) 
 NewTreeTable returns a tree table with the given columns and top\-level nodes. children returns a node's children (Tree.Children) and cell the text of a node's cell in column col; both must be set.
 
 <a name="TreeTable[N].Refresh"></a>
-### func (\*TreeTable[N]) [Refresh](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treetable.go#L89>)
+### func (\*TreeTable[N]) Refresh
 
 ```go
 func (tt *TreeTable[N]) Refresh()
@@ -26344,7 +27772,7 @@ func (tt *TreeTable[N]) Refresh()
 Refresh rebuilds the rows after the hierarchy or its data changed, keeping what Tree.Refresh keeps: expansion and, where the nodes still exist, the selection and the keyboard cursor.
 
 <a name="TreeTable[N].Tree"></a>
-### func (\*TreeTable[N]) [Tree](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treetable.go#L84>)
+### func (\*TreeTable[N]) Tree
 
 ```go
 func (tt *TreeTable[N]) Tree() *Tree[N]
@@ -26545,7 +27973,7 @@ func NewValueFunc[T any](x T, equal func(a, b T) bool) *Value[T]
 NewValueFunc returns a Value holding x, whose Set does nothing when equal(old, new) reports true. A nil equal makes every Set notify, which suits slices and structs that are replaced, not changed in place (slices.Equal is a good equal for a []T of comparable T).
 
 <a name="Value[T].Get"></a>
-### func (\*Value[T]) [Get](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L82>)
+### func (\*Value[T]) Get
 
 ```go
 func (v *Value[T]) Get() T
@@ -26554,7 +27982,7 @@ func (v *Value[T]) Get() T
 Get returns the value.
 
 <a name="Value[T].PostSet"></a>
-### func (\*Value[T]) [PostSet](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L182>)
+### func (\*Value[T]) PostSet
 
 ```go
 func (v *Value[T]) PostSet(p Poster, x T)
@@ -26619,7 +28047,7 @@ func main() {
 </details>
 
 <a name="Value[T].Set"></a>
-### func (\*Value[T]) [Set](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L98>)
+### func (\*Value[T]) Set
 
 ```go
 func (v *Value[T]) Set(x T)
@@ -26630,7 +28058,7 @@ Set stores x and, unless it equals the current value, calls every subscriber wit
 Subscribers that keep changing the value back and forth would never end: after 1000 rounds for one Set, Set panics.
 
 <a name="Value[T].Subscribe"></a>
-### func (\*Value[T]) [Subscribe](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L147>)
+### func (\*Value[T]) Subscribe
 
 ```go
 func (v *Value[T]) Subscribe(fn func(T)) (cancel func())

@@ -104,4 +104,50 @@ func TestLauncherUnitySignal(t *testing.T) {
 		t.Fatal(err)
 	}
 	next(all(0, -1, false)) // Close clears the entry
+
+	// Two Entries of one ID: the launcher has one icon, so each signal
+	// holds what both set.
+	opt := &Options{DesktopID: "org.example.Chat"}
+	mail, err := New(ctx, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	load, err := New(ctx, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mail.SetCount(2)
+	next(all(2, -1, false))
+	load.SetProgress(0.5)
+	next(all(2, 0.5, false))
+	mail.SetUrgent(true)
+	next(all(2, 0.5, true))
+	load.SetUrgent(false) // the last to set it
+	next(all(2, 0.5, false))
+	load.SetUrgent(true)
+	next(all(2, 0.5, true))
+	// Closing takes away only what that one set last: not mail's
+	// count, and not the urgency load set after it.
+	if err := mail.Close(); err != nil {
+		t.Fatal(err)
+	}
+	next(all(0, 0.5, true))
+	// A new Entry joins the icon as it is.
+	again, err := New(ctx, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.SetCount(7)
+	next(all(7, 0.5, true))
+	if err := load.Close(); err != nil {
+		t.Fatal(err)
+	}
+	next(all(7, -1, false))
+	if err := again.Close(); err != nil {
+		t.Fatal(err)
+	}
+	next(all(0, -1, false))
+	if n := len(unityIcons.m); n != 0 {
+		t.Errorf("%d icons left", n)
+	}
 }

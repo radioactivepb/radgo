@@ -18,6 +18,7 @@ const (
 	maxSegments   = 100000
 	maxVariants   = 1000
 	maxRenditions = 1000
+	maxAddresses  = 64 << 20 // bytes of a playlist's addresses made absolute
 )
 
 // Variant is one of the versions of a stream that a master playlist offers,
@@ -154,7 +155,19 @@ func parsePlaylist(r io.Reader, base *url.URL) (*playlist, error) {
 		rangeOff = int64(-1)
 		rangeLen = int64(-1)
 		nextByte = map[string]int64{}
+		left     = maxAddresses
 	)
+	// A playlist's own address can be very long, and every segment gets it.
+	resolve := func(ref string) (string, error) {
+		u, err := resolve(base, ref)
+		if err != nil {
+			return "", err
+		}
+		if left -= len(u); left < 0 {
+			return "", fmt.Errorf("%w: addresses", ErrTooLarge)
+		}
+		return u, nil
+	}
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if first {
@@ -169,7 +182,7 @@ func parsePlaylist(r io.Reader, base *url.URL) (*playlist, error) {
 			continue
 		}
 		if !strings.HasPrefix(line, "#") {
-			u, err := resolve(base, line)
+			u, err := resolve(line)
 			if err != nil {
 				return nil, err
 			}
@@ -234,7 +247,7 @@ func parsePlaylist(r io.Reader, base *url.URL) (*playlist, error) {
 			case method == "NONE":
 				key = nil
 			case method == "AES-128" && (a["KEYFORMAT"] == "" || a["KEYFORMAT"] == "identity"):
-				u, err := resolve(base, a["URI"])
+				u, err := resolve(a["URI"])
 				if err != nil {
 					return nil, err
 				}
@@ -251,7 +264,7 @@ func parsePlaylist(r io.Reader, base *url.URL) (*playlist, error) {
 			}
 		case "#EXT-X-MAP":
 			a := attributes(value)
-			u, err := resolve(base, a["URI"])
+			u, err := resolve(a["URI"])
 			if err != nil {
 				return nil, err
 			}
@@ -283,7 +296,7 @@ func parsePlaylist(r io.Reader, base *url.URL) (*playlist, error) {
 				Default: a["DEFAULT"] == "YES", Autoselect: a["AUTOSELECT"] == "YES", Forced: a["FORCED"] == "YES",
 			}
 			if a["URI"] != "" {
-				u, err := resolve(base, a["URI"])
+				u, err := resolve(a["URI"])
 				if err != nil {
 					return nil, err
 				}

@@ -113,7 +113,7 @@ func TestMaxListHuge(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	lines, err := c.List(context.Background(), "")
+	lines, err := c.ListLines(context.Background(), "")
 	if err != nil || len(lines) != 2 {
 		t.Errorf("lines=%q err=%v, want 2 lines", lines, err)
 	}

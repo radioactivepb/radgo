@@ -94,10 +94,27 @@ func TestWinPrintSetupMapping(t *testing.T) {
 		t.Errorf("copies %d, want the cap", p.copies)
 	}
 
-	// A printer name too long for dmDeviceName is left to DEVNAMES.
-	long := strings.Repeat("x", devmodeDeviceNameChars)
-	if got := parseDevmode(devPrefs{printer: long}.devmode()).printer; got != "" {
-		t.Errorf("long name in DEVMODE: %q", got)
+}
+
+// TestWinPrintLongPrinterName: dmDeviceName holds 31 characters and a
+// NUL. A longer name is cut there, as printer drivers cut it, and not
+// through a surrogate pair.
+func TestWinPrintLongPrinterName(t *testing.T) {
+	x := func(n int) string { return strings.Repeat("x", n) }
+	for _, c := range []struct{ name, want string }{
+		{x(31), x(31)},
+		{x(32), x(31)},
+		{x(200), x(31)},
+		{x(29) + "\U0001F5A8y", x(29) + "\U0001F5A8"},
+		{x(30) + "\U0001F5A8", x(30)},
+	} {
+		b := devPrefs{printer: c.name}.devmode()
+		if got := parseDevmode(b).printer; got != c.want {
+			t.Errorf("%q in DEVMODE: %q, want %q", c.name, got, c.want)
+		}
+		if b[2*devmodeDeviceNameChars-2] != 0 || b[2*devmodeDeviceNameChars-1] != 0 {
+			t.Errorf("%q: dmDeviceName has no NUL", c.name)
+		}
 	}
 }
 

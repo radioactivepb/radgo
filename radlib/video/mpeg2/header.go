@@ -107,7 +107,7 @@ func (d *Decoder) decode(data []byte, tag int64) error {
 		}
 	}
 	p := &d.parser
-	p.seqPacket = false
+	p.seqPacket, d.started = false, 0
 	at := bytes.Index(data, startCode)
 	if at < 0 {
 		return invalid("no start code in the packet")

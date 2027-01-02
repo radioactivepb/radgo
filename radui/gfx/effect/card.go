@@ -2,6 +2,7 @@ package effect
 
 import (
 	"image"
+	"slices"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -18,10 +19,14 @@ type card struct {
 	after   time.Time     // when to try again after the card had no room
 	wait    time.Duration // the last time that it had none, or 0
 
-	shown  shade.Picture // of the last layer, or nil
-	images map[string]*cardImage
-	black  shade.Picture // for a sampler2D that isn't set, or nil
-	pace   pace
+	shown   shade.Picture // of the last layer, or nil
+	images  map[string]*cardImage
+	black   shade.Picture // for a sampler2D that isn't set, or nil
+	pace    pace
+	counted bool          // a program has a ration
+	part    float64       // of the time of a frame, that each program with a ration has
+	again   time.Time     // not before this is another frame drawn
+	pause   time.Duration // the last one of an effect that was too much, or 0
 
 	// For use again.
 	block    []uint32
@@ -34,31 +39,14 @@ type cardLayer struct {
 	last    shade.Picture // or nil
 	spare   shade.Picture // for the next one if a program still reads the last, or nil
 	cost    cardCost
+	said    shade.Took
+	work    shade.Work
 }
 
 type cardImage struct {
 	picture shade.Picture
 	kind    shade.PictureKind
 	change  int
-}
-
-// cardCost is as cost, of what the card says now and then.
-type cardCost struct {
-	cost float64
-	said float64 // the last time
-}
-
-func (c *cardCost) took(said float64) {
-	if said == 0 || said == c.said {
-		return
-	}
-	// One that suddenly takes longer is to be made smaller at once: the
-	// whole desktop waits for the card.
-	if c.said = said; c.cost == 0 || said > c.cost {
-		c.cost = said
-	} else {
-		c.cost += (said - c.cost) / 4
-	}
 }
 
 // An effect stays with the processor for noRoom when the card had no memory for
@@ -71,12 +59,25 @@ const (
 
 func (e *Effect) newCard(shop shade.Shop) *card {
 	c := &card{shop: shop, images: map[string]*cardImage{}}
+	var programs []*shade.Program
+	var kinds []shade.PictureKind
+	counted := 0
 	for _, l := range e.layers {
 		k := shade.Bytes
 		if l.Float {
 			k = shade.Floats
 		}
-		c.layers = append(c.layers, cardLayer{program: shop.NewProgram(l.program, k), kind: k})
+		programs, kinds = append(programs, l.program), append(kinds, k)
+		w := l.program.Work()
+		if w.Counted {
+			counted++
+		}
+		c.layers = append(c.layers, cardLayer{kind: k, work: w})
+	}
+	c.counted = counted > 0
+	c.part = 1 / float64(max(counted, 1))
+	for i, m := range shop.NewPrograms(programs, kinds) {
+		c.layers[i].program = m
 	}
 	return c
 }
@@ -128,6 +129,11 @@ func (c *card) ready() bool {
 	return ready && time.Now().After(c.after)
 }
 
+// busy reports whether the effect had better stay as it is for now.
+func (c *card) busy() bool {
+	return time.Now().Before(c.again) || slices.ContainsFunc(c.layers, func(l cardLayer) bool { return l.program.Behind() })
+}
+
 // leaveCard has the processor draw the effect, which begins anew if the card
 // has drawn it: its pictures can't be had back in time.
 func (e *Effect) leaveCard() {
@@ -155,12 +161,16 @@ func (e *Effect) drawByCard(s shade.Stage, size image.Point, dst gfx.Rect) bool 
 	}
 	c := e.card
 	if !c.ready() {
+		e.leaveCard() // it can have to wait for others
 		return false
 	}
 	if !e.due && !c.on && e.shown != nil {
 		return false // it rests, with the processor's picture
 	}
-	if e.due || c.shown == nil || !s.Good(c.shown) {
+	if !c.on && c.counted && !s.Measure() {
+		return false
+	}
+	if good := c.shown != nil && s.Good(c.shown); !good || e.due && !c.busy() {
 		if err := e.renderByCard(s, size); err != nil {
 			e.leaveCard()    // where it was the card's
 			c.freePictures() // where the processor goes on with its own
@@ -198,21 +208,25 @@ func (e *Effect) dropPictures() {
 // no use. Those of the processor stay until the card has all of its own.
 func (e *Effect) renderByCard(s shade.Stage, size image.Point) error {
 	c := e.card
+	now, speed := time.Now(), c.shop.Speed()
 	for i := range c.layers {
 		l := &c.layers[i]
-		l.cost.took(l.program.Cost())
+		l.said = l.program.Took()
+		l.cost.speed = speed
+		l.cost.took(l.said, l.work, c.part, now)
 	}
 	size = c.pace.size(size, e.pixels, func(size image.Point) time.Duration {
 		t := 0.0
 		for i, l := range e.layers {
-			k, n := c.layers[i].cost.cost, l.sizeOf(size)
-			if k == 0 {
+			k, n := &c.layers[i].cost, l.sizeOf(size)
+			if k.cost == 0 {
 				return 0
 			}
-			t += k * float64(n.X*n.Y)
+			t += k.takes(n.X*n.Y, c.part)
 		}
 		return max(1, time.Duration(t*float64(time.Second)))
 	})
+	c.rest(e, size, now)
 	if !c.on {
 		if err := e.takeOver(s); err != nil {
 			return err
@@ -222,7 +236,7 @@ func (e *Effect) renderByCard(s shade.Stage, size image.Point) error {
 		e.frame = 0
 	}
 	for i, l := range e.layers {
-		if err := c.resize(s, i, l.sizeOf(size), l.past); err != nil {
+		if err := c.resize(s, i, l.sizeOf(size), l.past || c.layers[i].work.Counted); err != nil {
 			return err
 		}
 	}
@@ -262,7 +276,7 @@ func sized(p shade.Picture, w, h int) bool {
 func (e *Effect) takeOver(s shade.Stage) error {
 	c := e.card
 	for i, l := range e.layers {
-		if l.last == nil || !l.past {
+		if l.last == nil || !l.past && !c.layers[i].work.Counted {
 			continue
 		}
 		p, err := c.shop.NewPicture(l.last.W, l.last.H, c.layers[i].kind)
@@ -290,8 +304,9 @@ func (c *card) whole(s shade.Stage, layers []*layer) bool {
 	return true
 }
 
-// resize gives a layer another size. What it shows is scaled.
-func (c *card) resize(s shade.Stage, i int, size image.Point, past bool) error {
+// resize gives a layer another size. What it shows is scaled if that is seen
+// afterwards.
+func (c *card) resize(s shade.Stage, i int, size image.Point, seen bool) error {
 	l := &c.layers[i]
 	old := l.last
 	if old != nil && sized(old, size.X, size.Y) {
@@ -306,7 +321,7 @@ func (c *card) resize(s shade.Stage, i int, size image.Point, past bool) error {
 		s.ClearPicture(p)
 		return nil
 	}
-	if past {
+	if seen {
 		s.ScalePicture(p, old)
 	}
 	old.Free()
@@ -341,6 +356,12 @@ func (e *Effect) drawLayer(s shade.Stage, i int, l *layer) error {
 	}
 	e.setLayer(w, h)
 	c.block = l.program.Block(c.block[:0], &e.set, w, h)
+	if x.work.Counted {
+		shade.Limit(c.block, x.cost.ration(x.work, w*h, c.part))
+		if l.past && !s.Good(*to) && s.Good(x.last) {
+			s.ScalePicture(*to, x.last) // for the pixels that don't get done
+		}
+	}
 	s.RunProgram(x.program, *to, c.textures, repeat, c.block)
 	if l.past {
 		x.last, x.spare = x.spare, x.last

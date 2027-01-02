@@ -4,6 +4,7 @@ import (
 	"errors"
 	"image/color"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -281,7 +282,7 @@ func TestDecoder(t *testing.T) {
 		t.Error(c)
 	}
 
-	for _, codec := range []string{media.CodecPGS, media.CodecVobSub, "stpp", ""} {
+	for _, codec := range []string{media.CodecPGS, media.CodecVobSub, "images", ""} {
 		if _, err := NewDecoder(media.Track{Codec: codec, Timescale: 1000}); !errors.Is(err, media.ErrUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
 			t.Errorf("%q: %v", codec, err)
 		}
@@ -359,5 +360,22 @@ func TestASSSizeBounded(t *testing.T) {
 				t.Errorf("PlayResY %s: size %v", resY, r.Size)
 			}
 		}
+	}
+}
+
+// Styles stay with their letters when most of a text is blanks that go.
+func TestStylesBetweenBlanks(t *testing.T) {
+	blanks := strings.Repeat(" ", 1000)
+	d, err := NewDecoder(media.Track{Kind: media.KindSubtitle, Codec: media.CodecText, Timescale: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cues, err := d.Decode(media.Packet{Duration: 1000, Data: []byte("<i>" + blanks + "</i>" + blanks + "a<b>b</b><font face=F>c" + blanks + "</font><u>" + blanks + "</u>")})
+	if err != nil || len(cues) != 1 {
+		t.Fatal(cues, err)
+	}
+	want := []Run{{Text: "a"}, {"b", Style{Bold: true}}, {"c", Style{Font: "F"}}}
+	if c := cues[0]; c.Text != "abc" || !slices.Equal(c.Runs, want) {
+		t.Errorf("%q %v", c.Text, c.Runs)
 	}
 }

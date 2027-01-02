@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/media/ogg"
 ```
 
-Package ogg reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings.
+Package ogg reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings, and reads Speex ones.
 
 The page layer (Page, PageReader, PageWriter) works with any Ogg stream; Reader and Writer add packets, codec headers and timestamps on top and implement media.Demuxer and media.Muxer.
 
@@ -103,7 +103,7 @@ var (
 func Comments(t media.Track, commentHeader []byte) []string
 ```
 
-Comments returns the Vorbis comments (KEY=value) of an Opus or Vorbis track, parsed from commentHeader, the track's comment header packet (for Opus "OpusTags", for Vorbis the second header). It returns nil for other codecs or a header of the wrong kind.
+Comments returns the Vorbis comments (KEY=value) of an Opus, Vorbis or Speex track, parsed from commentHeader, the track's comment header packet (for Opus "OpusTags", for Vorbis and Speex the second header). It returns nil for other codecs or a header of the wrong kind.
 
 <a name="OpusPacketSamples"></a>
 ## func OpusPacketSamples
@@ -376,7 +376,7 @@ ReadPacket returns the next data packet. Header packets are not returned; they a
 func (rd *Reader) Seek(track int, t time.Duration) error
 ```
 
-Seek positions the reader so that the next packet of the given track (0 means the first audio or video track) is the first one that ends after t minus the track's seek pre\-roll. Times are presentation times: for Opus, pre\-skip is added. A t less than 0 reaches packets from before the start, which a cut file can have. Other tracks resume at their next page.
+Seek positions the reader so that the next packet of the given track (0 means the first audio or video track) is the first one that ends after t minus the track's seek pre\-roll. Times are presentation times: for Opus, pre\-skip is added. For Theora it is the last key frame at or before t, or one a page further back. A t less than 0 reaches packets from before the start, which a cut file can have. Other tracks resume at their next page.
 
 In a chained file whose groups use the same serial number, Seek and the durations stay in the track's group. A group that was not read yet is looked for with a few short reads, which can miss it when its page sizes differ much from those before it.
 

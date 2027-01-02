@@ -1,6 +1,7 @@
 // Package subtitle reads subtitles and gives them as timed cues: SubRip
-// (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as
-// tracks of video files. It draws nothing: a program shows the cues that are
+// (.srt), WebVTT (.vtt), Advanced SubStation (.ass, .ssa) and TTML (.ttml,
+// .dfxp), as files and as tracks of video files, and the captions and teletext
+// of television. It draws nothing: a program shows the cues that are
 // due over its picture.
 //
 // Parse reads a subtitle file:
@@ -22,8 +23,9 @@
 //
 // The text of a cue is plain: the markup of the file is in Cue.Runs. What is
 // read of the styling is bold, italic, underline, strike-out, colours, font,
-// size, alignment and position. Animations, karaoke timing, vector drawings
-// and fonts attached to a script are left out.
+// size, alignment and position. An ASS script can say much more: it can move,
+// turn and blur text, time it to a song and draw shapes. Package subtitle/ass
+// draws all of that, from Cue.ASS.
 //
 // Subtitles of Blu-ray discs (PGS), DVDs (VobSub) and DVB television are
 // pictures, not text. A PictureDecoder turns their tracks' packets into Screens, SUPReader reads
@@ -50,6 +52,36 @@
 //
 // Of DVB subtitles (ETSI EN 300 743), those made of character codes and the
 // alternative color tables of ultra high definition are left out.
+//
+// Of TTML the text profile of IMSC 1 and EBU-TT-D are read, which streaming
+// services and European broadcasters use. Pictures, animations, vertical text,
+// padding and line heights are left out, and ruby leaves only its base. Text
+// without a region goes to the bottom, as players do and the standard doesn't.
+// TTML is a Recommendation of the W3C, whose members license what their patents
+// have on it free of charge.
+//
+// Television has two more kinds of text. Closed captions, CEA-608 and
+// CEA-708, are inside the pictures of North American broadcasts and DVDs
+// (MPEG-2, H.264, H.265) or in caption tracks of MP4 files; a CaptionDecoder
+// reads them. Teletext subtitles (ETSI EN 300 706), as European broadcasts
+// have them, are tracks of transport streams; a TeletextDecoder reads them.
+// Both give a TextScreen each time the words on the screen change:
+//
+//	d, err := subtitle.NewTeletextDecoder(track)
+//	...
+//	screens, err := d.Decode(packet)
+//	for _, s := range screens {
+//		show(s.Start, s.Cues) // until the next one
+//	}
+//
+// Arabic teletext sends shaped letters; they are given as plain letters, in
+// the order of reading, for the renderer to shape. The block graphics of
+// teletext are not shown, captions carried the older SCTE 20 way are not read, and AVI files do not
+// say when a picture is shown, so their captions can come out of order.
+//
+// Teletext is from the 1970s, CEA-608 from the 1980s and CEA-708 from the
+// 1990s, all longer ago than a patent lasts, and a search in January 2027
+// found no licence that is asked for reading them.
 //
 // Files are hostile input: ReadOptions bounds what one may take.
 //
@@ -91,6 +123,10 @@ const (
 	// them; Sidecar.Load does.
 	SUP
 	IDX
+	// TTML is the W3C's Timed Text Markup Language, in XML.
+	//
+	// Experimental: new in 1.5.
+	TTML
 )
 
 // String returns the format's name.
@@ -106,6 +142,8 @@ func (f Format) String() string {
 		return "SUP"
 	case IDX:
 		return "IDX"
+	case TTML:
+		return "TTML"
 	}
 	return "unknown"
 }
@@ -159,7 +197,8 @@ type Cue struct {
 	// screen from Start up to, not including, End.
 	Start, End time.Duration
 
-	// Text is the text without markup, its lines separated by "\n".
+	// Text is the text without markup, its lines separated by "\n". It is
+	// empty where an ASS script only draws shapes.
 	Text string
 	// Runs is Text cut into pieces of one style each. It is nil when none
 	// of the text has a style.
@@ -176,7 +215,17 @@ type Cue struct {
 	// Layer orders cues that are on screen together: higher ones are
 	// drawn over lower ones.
 	Layer int
+
+	// ASS is the line of the script that the cue comes from, for package
+	// subtitle/ass, which draws what the fields above can't say. It is nil
+	// for other formats.
+	//
+	// Experimental: new in 1.5.
+	ASS *ASSEvent
 }
+
+// drawn is whether the cue has shapes, which are drawn in place of text.
+func (c *Cue) drawn() bool { return c.ASS != nil && strings.Contains(c.ASS.Text, `\p`) }
 
 // Script is a subtitle file.
 type Script struct {
@@ -285,8 +334,12 @@ func ParseOptions(r io.Reader, opt *ReadOptions) (*Script, error) {
 	case ASS:
 		h := p.ass(text)
 		s.Title = h.title
+	case TTML:
+		if s.Title, err = p.ttml(text); err != nil {
+			return nil, err
+		}
 	default:
-		return nil, fmt.Errorf("%w: not an SRT, WebVTT or ASS file", ErrFormat)
+		return nil, fmt.Errorf("%w: not an SRT, WebVTT, ASS or TTML file", ErrFormat)
 	}
 	if p.err != nil {
 		return nil, p.err
@@ -333,6 +386,9 @@ func sniff(text string) Format {
 			return WebVTT
 		}
 	}
+	if strings.HasPrefix(t, "<") && ttmlRoot(t) {
+		return TTML
+	}
 	// A script starts with a section, after comments at most; SRT has its
 	// first timing line near the start.
 	for n := 0; t != "" && n < 100; n++ {
@@ -351,6 +407,32 @@ func sniff(text string) Format {
 	return FormatUnknown
 }
 
+// ttmlRoot reports whether the first element of an XML file is TTML's.
+func ttmlRoot(t string) bool {
+	for range 100 {
+		end := ">"
+		switch {
+		case strings.HasPrefix(t, "<!--"):
+			end = "-->"
+		case strings.HasPrefix(t, "<?"), strings.HasPrefix(t, "<!"):
+		case strings.HasPrefix(t, "<"):
+			name := t[1:]
+			if n := strings.IndexAny(name, " \t\n>/"); n >= 0 {
+				name = name[:n]
+			}
+			return name == "tt" || strings.HasSuffix(name, ":tt")
+		default:
+			return false
+		}
+		_, rest, ok := strings.Cut(t, end)
+		if !ok {
+			return false
+		}
+		t = strings.TrimLeft(rest, " \t\n")
+	}
+	return false
+}
+
 // parser collects the cues of a file.
 type parser struct {
 	cues     []Cue
@@ -359,10 +441,10 @@ type parser struct {
 	err      error
 }
 
-// add appends a cue that has text and a time on screen. It reports false
+// add appends a cue that has something to show and a time on screen. It reports false
 // when the file has more cues than it may.
 func (p *parser) add(c Cue) bool {
-	if c.Text == "" || c.End <= c.Start {
+	if c.Text == "" && !c.drawn() || c.End <= c.Start {
 		return true
 	}
 	if p.maxCues >= 0 && len(p.cues) >= p.maxCues {

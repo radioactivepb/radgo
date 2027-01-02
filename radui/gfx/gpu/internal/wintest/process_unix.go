@@ -3,32 +3,28 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"log"
 	"os"
-	"os/exec"
-	"strconv"
-	"strings"
 	"syscall"
+
+	"git.radon.win/radon/radgo/radlib/sys/proc"
 )
 
-// boxed is whether Apple's App Sandbox is on, which forbids to run ps.
-var boxed = os.Getenv("APP_SANDBOX_CONTAINER_ID") != ""
-
-// helpers returns the ids of this process's children, if it can know.
+// helpers returns the ids of this process's children, if it can know. It
+// starts no ps: Apple's App Sandbox forbids that. The sandbox also refuses
+// to list processes, so that none are found there.
 func helpers() []int {
-	if boxed {
+	list, err := proc.List(context.Background())
+	if err != nil {
+		log.Print("the helper can't be found: ", err)
 		return nil
 	}
 	var pids []int
-	cmd := exec.Command("ps", "-A", "-o", "pid=,ppid=")
-	out, _ := cmd.Output()
-	for l := range strings.Lines(string(out)) {
-		f := strings.Fields(l)
-		if len(f) != 2 || f[1] != strconv.Itoa(os.Getpid()) {
-			continue
-		}
-		if pid, err := strconv.Atoi(f[0]); err == nil && pid != cmd.Process.Pid {
-			pids = append(pids, pid)
+	for _, p := range list {
+		if p.PPID == os.Getpid() && !p.Zombie {
+			pids = append(pids, p.PID)
 		}
 	}
 	return pids
@@ -39,13 +35,9 @@ func suspend(pid int) error { return syscall.Kill(pid, syscall.SIGSTOP) }
 
 // memory returns what a process has in use.
 func memory(pid int) string {
-	if boxed {
+	p, err := proc.Find(pid)
+	if err != nil || p.RSS == 0 {
 		return "?"
 	}
-	out, err := exec.Command("ps", "-o", "rss=", "-p", strconv.Itoa(pid)).Output()
-	kb, err2 := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil || err2 != nil {
-		return "?"
-	}
-	return fmt.Sprintf("%.1f MB", float64(kb)/1024)
+	return fmt.Sprintf("%.1f MB", float64(p.RSS)/(1<<20))
 }

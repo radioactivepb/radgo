@@ -54,8 +54,6 @@ type Options struct {
 	// parts that are not read, such as images with NoImages, don't
 	// count. A flat XML file counts as one part. A document past it fails
 	// with an error wrapping ErrTooLarge and ErrFormat.
-	//
-	// Experimental: new in 1.2.
 	MaxTotalSize int64
 	// NoImages skips loading image data.
 	NoImages bool

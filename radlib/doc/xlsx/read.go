@@ -54,8 +54,6 @@ type Options struct {
 	// NoImages, don't count. Open and the call that passes the limit give
 	// an error wrapping ErrTooLarge, and so do later calls that need more
 	// of the file.
-	//
-	// Experimental: new in 1.2.
 	MaxTotalSize int64
 	// NoImages makes Sheet.Images and Sheet.CellImages skip loading image
 	// data (Image.Data and CellImage.Data stay nil).

@@ -57,6 +57,7 @@ The API is the same as RadLib and RadUI v2 apart from the import paths. Apps tha
 
 ## Where to read next
 
+- [docs/tour](docs/tour/README.md): a tour of RadUI, from a first window to a small finished app.
 - [docs/desktop-tasks.md](docs/desktop-tasks.md): what a desktop app gets ready-made, by task: build an editor, show searchable data, keep settings, run background work, test without a screen.
 - [docs/cookbook.md](docs/cookbook.md): start here to find how to do something; tasks and their other names, mapped to packages and runnable examples.
 - [radlib/docs/PACKAGES.md](radlib/docs/PACKAGES.md) and [radui/docs/PACKAGES.md](radui/docs/PACKAGES.md): one line per package.

@@ -94,6 +94,7 @@ type Decoder struct {
 	before, last *decoded // the reference frames, the older one first
 	held         *decoded // last while it waits to be shown
 	broken       int      // see startFrame
+	started      int      // frames of the packet at work
 
 	pools   pools
 	work    []<-chan struct{} // frames that may still be in work
@@ -141,10 +142,7 @@ func invalid(format string, args ...any) error {
 //
 // Corrupt or hostile data gives an error, never a panic.
 func (d *Decoder) Decode(data []byte) ([]*Frame, error) {
-	if err := d.decode(data, 0); err != nil {
-		return nil, err
-	}
-	return d.ready(true)
+	return d.ready(true, d.decode(data, 0))
 }
 
 // Push decodes a packet: one frame, or one field, with the headers before it.
@@ -159,20 +157,18 @@ func (d *Decoder) Decode(data []byte) ([]*Frame, error) {
 // stamp. Release them when they were shown.
 //
 // The stream has to start with a key frame. After it, B pictures that need
-// frames from before the start are left out without an error. After an error
-// the decoder can go on with the next key frame.
+// frames from before the start are left out without an error. Frames of this
+// and earlier calls may come with an error. After it the decoder can go on with
+// the next key frame.
 func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error) {
-	if err := d.decode(data, tag); err != nil {
-		return nil, err
-	}
-	return d.ready(false)
+	return d.ready(false, d.decode(data, tag))
 }
 
 // Drain waits for the frames that are left and returns them.
 func (d *Decoder) Drain() ([]*Frame, error) {
 	d.launch()
 	d.show()
-	return d.ready(true)
+	return d.ready(true, nil)
 }
 
 // asError returns what decoding failed with as an error. Other panics than

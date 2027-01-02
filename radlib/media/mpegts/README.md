@@ -10,7 +10,7 @@ Package mpegts reads MPEG transport streams (ISO/IEC 13818\-1): .ts files, the .
 
 Reader implements media.Demuxer and media.Seeker. It reads the streams of one program. It gives what MP4 and Matroska readers give: H.264 and H.265 pictures as NAL units with their lengths before them, with an avcC or hvcC record in the track; AAC frames without their ADTS headers, with an AudioSpecificConfig; and one packet for each frame of MPEG audio, AC\-3 and E\-AC\-3. Subtitles of transport streams are pictures or teletext pages: their packets are as the file has them, except that those of DVB subtitles are the segments alone, as Matroska has them.
 
-A DVB subtitle stream can carry several services, such as two languages. Each is a track with its own setup; the first has the PID as its ID, the others IDs above 65535, and all of them get the stream's packets.
+A DVB subtitle stream can carry several services, such as two languages, and a teletext stream several pages of subtitles. Each is a track with its own setup; the first has the PID as its ID, the others IDs above 65535, and all of them get the stream's packets.
 
 A transport stream has no index. Seek searches the file for the time, which takes a few reads, and goes back to a picture that decoding can begin with. It assumes that the times only go forward.
 
@@ -185,7 +185,7 @@ Experimental: new in 1.3.
 func (rd *Reader) Tracks() []media.Track
 ```
 
-Tracks returns the program's streams; their IDs are the PIDs, but for the further services of a DVB subtitle stream. Do not change the slice.
+Tracks returns the program's streams; their IDs are the PIDs, but for the further services of a DVB subtitle stream and further subtitle pages of a teletext stream. Do not change the slice.
 
 <a name="ReaderOptions"></a>
 ## type ReaderOptions

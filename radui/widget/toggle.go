@@ -22,6 +22,7 @@ type toggle struct {
 	kind    toggleKind
 	text    string
 	checked bool
+	mixed   bool // a partly checked Checkbox (SetState); checked is false
 	lay     *text.Layout
 	onClick func()
 }
@@ -104,7 +105,9 @@ func (t *toggle) Paint(p *Painter) {
 	}
 	switch t.kind {
 	case kindCheck:
-		if t.checked {
+		if t.mixed {
+			paintCheck(p, box, CheckMixed, dis)
+		} else if t.checked {
 			p.FillRound(box, 3, accent)
 			p.Check(box.Inset(1), 2, th.AccentText)
 		} else {
@@ -179,8 +182,10 @@ func (t *toggle) Event(e Event) bool {
 	return false
 }
 
-// Checkbox is a box that toggles between checked and unchecked. Make
-// one with NewCheckbox; the zero Checkbox is not usable.
+// Checkbox is a box that toggles between checked and unchecked. The
+// app can also show it partly checked (SetState), as the box over a
+// list of which only some are chosen. Make one with NewCheckbox; the
+// zero Checkbox is not usable.
 type Checkbox struct {
 	toggle
 	// OnChange, if set, is called when the user toggles the box (click,
@@ -206,14 +211,49 @@ func (c *Checkbox) notify() {
 	})
 }
 
-// Checked reports the state.
+// Checked reports whether the box is checked. A partly checked box
+// is not (see State).
 func (c *Checkbox) Checked() bool { return c.checked }
 
-// SetChecked sets the state without calling OnChange.
+// SetChecked checks or unchecks the box without calling OnChange.
 func (c *Checkbox) SetChecked(v bool) {
-	if v != c.checked {
-		c.checked = v
+	if v != c.checked || c.mixed {
+		c.checked, c.mixed = v, false
 		c.Invalidate()
+	}
+}
+
+// State returns CheckOff, CheckOn or, for a partly checked box,
+// CheckMixed.
+//
+// Experimental: new in 1.5, may change in a minor release.
+func (c *Checkbox) State() CheckState {
+	switch {
+	case c.mixed:
+		return CheckMixed
+	case c.checked:
+		return CheckOn
+	}
+	return CheckOff
+}
+
+// SetState sets the box to CheckOff, CheckOn or CheckMixed without
+// calling OnChange; another value is ignored. Only the app makes a box
+// partly checked: the user's click on one checks it, as in a checkable
+// Tree, and OnChange hears true. A Value bound with BindChecked holds
+// only checked or not, so SetState leaves it as it is, and its next
+// change replaces the state.
+//
+// Experimental: new in 1.5, may change in a minor release.
+func (c *Checkbox) SetState(s CheckState) {
+	switch s {
+	case CheckOff, CheckOn:
+		c.SetChecked(s == CheckOn)
+	case CheckMixed:
+		if !c.mixed {
+			c.checked, c.mixed = false, true
+			c.Invalidate()
+		}
 	}
 }
 

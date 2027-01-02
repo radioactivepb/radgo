@@ -132,6 +132,7 @@ func (d *dpb) add(p, next *picture) (ok bool, err error) {
 		x := Ref{
 			Slot: r.slot, Fields: r.short | r.long, CodedFields: r.codedFields, LongTerm: r.long != 0,
 			NonExisting: r.nonExisting, FrameNum: uint16(r.frameNum), POC: r.poc,
+			Long: r.long, ShortNum: uint16(r.frameNum),
 		}
 		if x.LongTerm {
 			x.FrameNum = uint16(r.longIdx)

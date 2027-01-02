@@ -24,7 +24,8 @@ import (
 // FindReplaced, TasksRunning, SaturationBrightnessValue) are ICU
 // MessageFormat patterns, formatted by intl/message in the Root's
 // locale, so they can choose plural forms and show numbers in the
-// locale's digits; each names its arguments. A pattern that does not
+// locale's digits; each names its arguments. They hold no dates, amounts
+// of money or units, so a pattern can't either. A pattern that does not
 // parse or format falls back to English.
 //
 // Labels an app passes in (a Dialog button, a Toast action, a
@@ -50,6 +51,14 @@ type Strings struct {
 	Minimize string // "Minimize"
 	Maximize string // "Maximize"
 	Restore  string // "Restore"
+
+	// What a screen reader is told when a key maximizes an InnerWindow or
+	// puts it back.
+	//
+	// Experimental: new in 1.5, may change in a minor release.
+	Maximized string // "Maximized"
+	// Experimental: new in 1.5, may change in a minor release.
+	Restored string // "Restored"
 
 	// More is the accessible name of a Toolbar's overflow button and of
 	// a Breadcrumb's more button (when its MoreLabel is empty).
@@ -129,6 +138,10 @@ type Strings struct {
 	SortedAscending  string // "sorted ascending"
 	SortedDescending string // "sorted descending"
 	Modified         string // "modified"
+	// NewTab is the name of a TabBar's "+" button.
+	//
+	// Experimental: new in 1.5.
+	NewTab string // "New tab"
 
 	// CommandPalette: its accessible name (when its Label is empty),
 	// the search field's placeholder and name, the result list's name,
@@ -164,6 +177,13 @@ type Strings struct {
 
 	// PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
 	PickADate string // "Pick a date"
+
+	// The messages under a DateField: for text that is not a date, and
+	// for a day its calendar does not allow.
+	//
+	// Experimental: new in 1.5.
+	NotADate       string // "Not a date"
+	DateNotAllowed string // "This date cannot be chosen". Experimental.
 
 	// LoadingImage names the task an AsyncImage runs to load its
 	// picture (TaskOptions.Name), which a TaskView may show.
@@ -209,6 +229,11 @@ type Strings struct {
 	Subtitles        string // "Subtitles"
 	Chapters         string // "Chapters"
 	Off              string // "Off"
+
+	// VideoPlayer is the accessible name of a playerview.PlayerView.
+	//
+	// Experimental: new in 1.5.
+	VideoPlayer string // "Video player"
 
 	// DiffView: its accessible name (when its Label is empty) and the
 	// accessible descriptions of its added and removed lines.
@@ -296,12 +321,11 @@ type Strings struct {
 	RichNotCode          string // "Not code"
 	// RichEditor: the levels of heading its actions do not set, and a
 	// checklist item ticked or unticked from the keyboard.
-	// Experimental.
-	RichHeading4       string // "Heading 4". Experimental.
-	RichHeading5       string // "Heading 5". Experimental.
-	RichHeading6       string // "Heading 6". Experimental.
-	RichTaskChecked    string // "Checked". Experimental.
-	RichTaskNotChecked string // "Not checked". Experimental.
+	RichHeading4       string // "Heading 4"
+	RichHeading5       string // "Heading 5"
+	RichHeading6       string // "Heading 6"
+	RichTaskChecked    string // "Checked"
+	RichTaskNotChecked string // "Not checked"
 }
 
 // englishStrings is the default table.
@@ -313,6 +337,8 @@ var englishStrings = Strings{
 	Minimize:                  "Minimize",
 	Maximize:                  "Maximize",
 	Restore:                   "Restore",
+	Maximized:                 "Maximized",
+	Restored:                  "Restored",
 	Remove:                    "Remove",
 	BannerInformation:         "Information",
 	BannerWarning:             "Warning",
@@ -349,6 +375,7 @@ var englishStrings = Strings{
 	SortedAscending:           "sorted ascending",
 	SortedDescending:          "sorted descending",
 	Modified:                  "modified",
+	NewTab:                    "New tab",
 	CommandPalette:            "Command palette",
 	CommandPlaceholder:        "Type a command",
 	Command:                   "Command",
@@ -366,6 +393,8 @@ var englishStrings = Strings{
 	LoadingImage:              "Loading image",
 	Done:                      "Done",
 	PickADate:                 "Pick a date",
+	NotADate:                  "Not a date",
+	DateNotAllowed:            "This date cannot be chosen",
 	StatusOnline:              "Online",
 	StatusAway:                "Away",
 	StatusBusy:                "Busy",
@@ -387,6 +416,7 @@ var englishStrings = Strings{
 	Subtitles:                 "Subtitles",
 	Chapters:                  "Chapters",
 	Off:                       "Off",
+	VideoPlayer:               "Video player",
 	SearchSettings:            "Search settings",
 	SettingsCategories:        "Categories",
 	FilterShortcuts:           "Filter",
@@ -598,9 +628,9 @@ func messageFormatter(tag string) *message.Formatter {
 	if f := msgFmts[tag]; f != nil {
 		return f
 	}
-	f, err := message.New(tag, message.Options{})
+	f, err := plainMessage(tag, message.Options{})
 	if err != nil {
-		if f, err = message.New("en", message.Options{}); err != nil {
+		if f, err = plainMessage("en", message.Options{}); err != nil {
 			panic("widget: no en message formatter: " + err.Error())
 		}
 	}

@@ -183,7 +183,7 @@ Push doesn't wait for the frame. While that is still in work, on other goroutine
 
 The Tag of the frames is the tag of the call they came with, such as a time stamp. Release them when they were shown.
 
-The stream has to start with a key frame. After it, B pictures that need frames from before the start are left out without an error. After an error the decoder can go on with the next key frame.
+The stream has to start with a key frame. After it, B pictures that need frames from before the start are left out without an error. Frames of this and earlier calls may come with an error. After it the decoder can go on with the next key frame.
 
 <a name="Frame"></a>
 ## type Frame

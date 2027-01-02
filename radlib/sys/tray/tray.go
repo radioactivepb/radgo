@@ -270,8 +270,6 @@ type Options struct {
 	// another goroutine (on macOS it does not wait, and must be on the
 	// main thread). On Linux and the BSDs, New does not wait for a
 	// session bus: without one it returns ErrUnavailable at once.
-	//
-	// Experimental: new in 0.7.
 	WaitForHost bool
 }
 

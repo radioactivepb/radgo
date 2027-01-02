@@ -287,6 +287,15 @@ func (t *Theme) WithFonts(style FontStyle, fonts []*text.Font) *Theme {
 	return &n
 }
 
+// zoomed returns a copy of t whose text is z times as large, with faces
+// of its own, which go when it does.
+func (t *Theme) zoomed(z float64) *Theme {
+	n := *t
+	n.FontSize *= z
+	n.faces = map[faceKey]*text.Face{}
+	return &n
+}
+
 // Body returns the regular face at FontSize.
 func (t *Theme) Body() *text.Face { return t.Face(Regular, 0) }
 

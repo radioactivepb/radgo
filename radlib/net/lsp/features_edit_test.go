@@ -242,13 +242,14 @@ func TestEditRequests(t *testing.T) {
 			Context struct {
 				Diagnostics []Diagnostic
 				Only        []string
+				TriggerKind CodeActionTriggerKind
 			}
 		}
 		json.Unmarshal(p, &o)
-		if strings.Contains(string(p), `"diagnostics":[]`) {
+		if strings.Contains(string(p), `"diagnostics":[]`) && o.Context.TriggerKind == CodeActionAutomatic {
 			return []any{}, nil
 		}
-		if len(o.Context.Diagnostics) != 1 || fmt.Sprint(o.Context.Only) != "[quickfix]" {
+		if d := o.Context.Diagnostics; len(d) != 1 || d[0].CodeDescription == nil || d[0].CodeDescription.Href != "https://x.test/m" || o.Context.TriggerKind != CodeActionInvoked || fmt.Sprint(o.Context.Only) != "[quickfix]" {
 			return nil, fmt.Errorf("context %s", p)
 		}
 		return []any{
@@ -268,7 +269,7 @@ func TestEditRequests(t *testing.T) {
 		o["edit"] = map[string]any{"changes": map[URI]any{docURI: []any{map[string]any{"range": Range{Position{0, 0}, Position{0, 0}}, "newText": "// x\n"}}}}
 		return o, nil
 	})
-	pa := d.CodeActions(15, 16, []Diagnostic{{Message: "m"}}, []string{"quickfix"})
+	pa := d.CodeActions(15, 16, CodeActionContext{Diagnostics: []Diagnostic{{Message: "m", CodeDescription: &CodeDescription{Href: "https://x.test/m"}}}, Only: []string{"quickfix"}})
 	as, err := pa.Wait(testCtx(t))
 	if err != nil || len(as) != 4 {
 		t.Fatalf("actions %+v %v", as, err)
@@ -286,7 +287,7 @@ func TestEditRequests(t *testing.T) {
 	if r, err := pr0.Wait(testCtx(t)); err != nil || r.Title != "fix" || pr0.Version() != pa.Version() {
 		t.Errorf("resolve of a full action: %+v %v version %d", r, err, pr0.Version())
 	}
-	if as, err := d.CodeActions(0, 0, nil, nil).Wait(testCtx(t)); err != nil || len(as) != 0 {
+	if as, err := d.CodeActions(0, 0, CodeActionContext{TriggerKind: CodeActionAutomatic}).Wait(testCtx(t)); err != nil || len(as) != 0 {
 		t.Errorf("no diagnostics: %v %v", as, err)
 	}
 	if r, err := d.ResolveCodeAction(&as[1]).Wait(testCtx(t)); err != nil || r.Command == nil {

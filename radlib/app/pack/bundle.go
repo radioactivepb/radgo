@@ -104,8 +104,6 @@ type App struct {
 	// It covers a program and files in Contents/Resources only. Bundle
 	// returns an error for Programs, for .lproj folders in Resources and
 	// for resource names that hold '<', '>', '&' or control characters.
-	//
-	// Experimental: new in 0.7.
 	AdHocSign bool
 	// Plist holds extra Info.plist keys; they override the generated ones
 	// (for example NSMicrophoneUsageDescription).

@@ -9,8 +9,10 @@ import (
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radlib/video/av1"
+	"git.radon.win/radon/radgo/radlib/video/mjpeg"
 	"git.radon.win/radon/radgo/radlib/video/mpeg2"
 	"git.radon.win/radon/radgo/radlib/video/mpeg4"
+	"git.radon.win/radon/radgo/radlib/video/theora"
 	"git.radon.win/radon/radgo/radlib/video/vp8"
 	"git.radon.win/radon/radgo/radlib/video/vp9"
 )
@@ -30,6 +32,10 @@ func openOwn(t media.Track, maxPixels int) backend {
 		name, make = "radgo MPEG-2", func() pusher { return newMPEG2(t.CodecPrivate, maxPixels) }
 	case media.CodecMPEG4:
 		name, make = "radgo MPEG-4", func() pusher { return newMPEG4(t.CodecPrivate, maxPixels) }
+	case media.CodecTheora:
+		name, make = "radgo Theora", func() pusher { return newTheora(t.CodecPrivate, maxPixels) }
+	case media.CodecMJPEG:
+		name, make = "radgo Motion JPEG", func() pusher { return newMJPEG(t, maxPixels) }
 	default:
 		return nil
 	}
@@ -88,8 +94,8 @@ func (s *own) drain() ([]*video.Frame, error) {
 	var out []*video.Frame
 	var errs error
 	for {
-		// An error comes alone, after the frames before it and before those
-		// that follow the damaged packet.
+		// After an error there may be more: some decoders give it alone, before
+		// the frames that follow the damaged packet.
 		fs, err := s.d.drain()
 		if out = append(out, s.finish(fs)...); err == nil && len(fs) == 0 {
 			break
@@ -152,7 +158,7 @@ func ownError(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, av1.ErrTooLarge), errors.Is(err, vp9.ErrTooLarge), errors.Is(err, vp8.ErrTooLarge), errors.Is(err, mpeg2.ErrTooLarge),
-		errors.Is(err, mpeg4.ErrTooLarge):
+		errors.Is(err, mpeg4.ErrTooLarge), errors.Is(err, theora.ErrTooLarge), errors.Is(err, mjpeg.ErrTooLarge):
 		return fmt.Errorf("%w: %w", ErrTooLarge, err)
 	case errors.Is(err, errors.ErrUnsupported):
 		return fmt.Errorf("%w: %w", ErrLost, err)
@@ -338,6 +344,78 @@ func framesOfMPEG4(fs []*mpeg4.Frame) []ownFrame {
 		out[i] = ownFrame{&video.Frame{
 			Width: f.Width, Height: f.Height, RenderWidth: f.RenderWidth, RenderHeight: f.RenderHeight,
 			Format: video.I420, Planes: f.Planes, Stride: f.Strides, Color: f.Color, Key: f.Key,
+			Interlaced: f.Interlaced, TopFirst: f.TopFirst,
+			OnRelease: func(*video.Frame) { f.Release() },
+		}, f.Tag}
+	}
+	return out
+}
+
+type ownTheora struct {
+	d   theora.Decoder
+	err error // what is wrong with the file's headers
+}
+
+func newTheora(private []byte, maxPixels int) *ownTheora {
+	s := &ownTheora{d: theora.Decoder{MaxPixels: maxPixels}}
+	s.err = s.d.SetHeaders(private)
+	return s
+}
+
+func (s *ownTheora) push(data []byte, tag int64) ([]ownFrame, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	fs, err := s.d.Push(data, tag)
+	return framesOfTheora(fs), err
+}
+
+func (s *ownTheora) drain() ([]ownFrame, error) {
+	fs, err := s.d.Drain()
+	return framesOfTheora(fs), err
+}
+
+func framesOfTheora(fs []*theora.Frame) []ownFrame {
+	out := make([]ownFrame, len(fs))
+	for i, f := range fs {
+		out[i] = ownFrame{&video.Frame{
+			Width: f.Width, Height: f.Height, RenderWidth: f.RenderWidth, RenderHeight: f.RenderHeight,
+			Format: ownFormat(8, f.SubsamplingX, f.SubsamplingY, false, false),
+			Planes: f.Planes, Stride: f.Strides, Color: f.Color, Chroma: video.ChromaCenter,
+			OnRelease: func(*video.Frame) { f.Release() },
+		}, f.Tag}
+	}
+	return out
+}
+
+type ownMJPEG struct{ d mjpeg.Decoder }
+
+// newMJPEG returns a decoder that knows what the file says of fields.
+func newMJPEG(t media.Track, maxPixels int) *ownMJPEG {
+	s := &ownMJPEG{mjpeg.Decoder{MaxPixels: maxPixels, Height: t.Height}}
+	if f := t.CodecPrivate; len(f) == 2 && f[0] == 2 {
+		s.d.FieldOrder = int(f[1])
+	}
+	return s
+}
+
+func (s *ownMJPEG) push(data []byte, tag int64) ([]ownFrame, error) {
+	fs, err := s.d.Push(data, tag)
+	return framesOfMJPEG(fs), err
+}
+
+func (s *ownMJPEG) drain() ([]ownFrame, error) {
+	fs, err := s.d.Drain()
+	return framesOfMJPEG(fs), err
+}
+
+func framesOfMJPEG(fs []*mjpeg.Frame) []ownFrame {
+	out := make([]ownFrame, len(fs))
+	for i, f := range fs {
+		out[i] = ownFrame{&video.Frame{
+			Width: f.Width, Height: f.Height, RenderWidth: f.RenderWidth, RenderHeight: f.RenderHeight,
+			Format: ownFormat(8, f.SubsamplingX, f.SubsamplingY, f.Gray, f.RGB),
+			Planes: f.Planes, Stride: f.Strides, Color: f.Color, Chroma: video.ChromaCenter,
 			Interlaced: f.Interlaced, TopFirst: f.TopFirst,
 			OnRelease: func(*video.Frame) { f.Release() },
 		}, f.Tag}

@@ -12,3 +12,7 @@ import (
 func TestPrograms(t *testing.T) {
 	devicetest.Programs(t, func(t testing.TB) device.Device { return open(t).(*noRead).Device })
 }
+
+func TestRations(t *testing.T) {
+	devicetest.Rations(t, func(t testing.TB) device.Device { return open(t).(*noRead).Device })
+}

@@ -30,6 +30,10 @@ type scrollState struct {
 	// area, if set, is the part of the owner (its coordinates) whose
 	// pixels move rigidly with the offset, so scrolling can copy them.
 	area func() gfx.Rect
+	// pinned, if set, returns the part of the owner that something is
+	// drawn in which stays while the rest moves, such as the header of
+	// the section at the top, or an empty rectangle.
+	pinned func() gfx.Rect
 	// repaint, if set, is called instead of invalidating the owner when
 	// the offset or the look of a bar changed: the owner works out
 	// itself which part to repaint (the terminal, through termhook).
@@ -138,6 +142,10 @@ func (s *scrollState) setOffset(p gfx.Point) bool {
 	if s.fromRight() {
 		d.X = -d.X // the pixels move the other way
 	}
+	var pinned gfx.Rect
+	if s.pinned != nil {
+		pinned = s.pinned()
+	}
 	s.off = p
 	s.owner.accessChanged() // the children's bounds moved
 	if r := s.owner.root; r != nil {
@@ -148,6 +156,17 @@ func (s *scrollState) setOffset(p gfx.Point) bool {
 		wr := s.owner.WindowRect()
 		r.damage(s.vbarStrip(wr))
 		r.damage(gfx.Rect{X: wr.X, Y: wr.Y + wr.H - barWide - barGap, W: wr.W, H: barWide + barGap})
+		if s.pinned != nil {
+			// The copy takes along what was pinned.
+			for _, x := range [2]gfx.Rect{{X: pinned.X - d.X, Y: pinned.Y - d.Y, W: pinned.W, H: pinned.H}, s.pinned()} {
+				if x.Empty() {
+					continue
+				}
+				if x = x.Inset(-overflowMargin).Intersect(s.owner.Bounds()); !x.Empty() {
+					r.damage(gfx.Rect{X: wr.X + x.X, Y: wr.Y + x.Y, W: x.W, H: x.H})
+				}
+			}
+		}
 	} else {
 		s.invalidate()
 	}

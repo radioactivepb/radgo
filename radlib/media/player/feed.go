@@ -17,7 +17,14 @@ const (
 	readAhead = 2 * time.Second // that a feed keeps of each track, if not told otherwise
 	softBytes = 48 << 20        // at which it stops reading ahead
 	hardBytes = 128 << 20       // at which it gives up finding a track's next packet
+
+	// itemBytes is about what a packet takes beside its data. A file can have
+	// millions of empty ones at the same time.
+	itemBytes = 256
 )
+
+// weight is what p counts toward softBytes and hardBytes.
+func weight(p media.Packet) int { return itemBytes + len(p.Data) + len(p.Additional) }
 
 var (
 	// errHalted ends a wait for a packet, for a seek.
@@ -37,13 +44,18 @@ type feed struct {
 	texts []int
 	text  func(media.Packet)
 
-	io sync.Mutex // held while d is used; taken before mu
+	// captions, if not nil, reads captions and teletext, which need every
+	// packet in order: only the feed that reads for the picture has it.
+	captions *capturing
+
+	io  sync.Mutex           // held while d is used; taken before mu
+	now map[int]*media.Track // the formats of tracks that have changed theirs; for who holds io
 
 	mu     sync.Mutex
 	need   sync.Cond // the feed's goroutine waits for a reason to read
 	have   sync.Cond // the lanes' readers wait for a packet
 	lanes  []*lane
-	bytes  int
+	bytes  int   // that the packets of the lanes weigh
 	err    error // of d, for good: io.EOF at the end
 	halted bool
 	closed bool
@@ -54,20 +66,29 @@ type feed struct {
 	apart func(*lane)
 }
 
+// capturing is what a feed tells the reader of captions and teletext.
+type capturing struct {
+	decode func(media.Packet)
+	moved  func()            // the feed goes on at another place
+	ended  func()            // it has reached the end
+	turned func(media.Track) // a track goes on in another format
+}
+
 // lane is the media.Demuxer and media.Seeker of one track.
 type lane struct {
 	f       *feed
 	track   media.Track
 	items   []item
 	waiting bool
-	from    int64 // packets that lie before this in the file are left out
-	first   int64 // the time of the first packet that was read
-	begun   bool  // first is set
-	moved   bool  // seek was called
-	told    bool  // apart was called
-	count   int   // packets that ReadPacket returned
-	time    int64 // PTS of the last one
-	err     error // for good, unlike that of the feed
+	from    int64        // packets that lie before this in the file are left out
+	first   int64        // the time of the first packet that was read
+	begun   bool         // first is set
+	moved   bool         // seek was called
+	told    bool         // apart was called
+	count   int          // packets that ReadPacket returned
+	time    int64        // PTS of the last one
+	err     error        // for good, unlike that of the feed
+	format  *media.Track // of the packets that ReadPacket returned
 
 	// seek is what Seek does; nil for a file that can't seek.
 	seek func(t time.Duration) error
@@ -75,7 +96,8 @@ type lane struct {
 
 type item struct {
 	p   media.Packet
-	err error // a *matroska.TrackError, in place of a packet
+	err error        // a *matroska.TrackError, in place of a packet
+	as  *media.Track // the format, or nil for that of the lane's track
 }
 
 // newFeed returns a feed that is halted, so that lanes can be added before it
@@ -106,7 +128,7 @@ func (f *feed) remove(l *lane) {
 // clear drops the packets. f.mu is held.
 func (l *lane) clear() {
 	for _, it := range l.items {
-		l.f.bytes -= len(it.p.Data)
+		l.f.bytes -= weight(it.p)
 	}
 	clear(l.items)
 	l.items = l.items[:0]
@@ -144,12 +166,31 @@ func (f *feed) wants() bool {
 }
 
 // read reads a packet. io is held.
-func (f *feed) read() (media.Packet, error) {
+func (f *feed) read() (item, error) {
 	p, err := f.d.ReadPacket()
+	var change *media.FormatChange
+	for errors.As(err, &change) {
+		if f.now == nil {
+			f.now = map[int]*media.Track{}
+		}
+		f.now[change.Track.ID] = &change.Track
+		if f.captions != nil {
+			f.captions.turned(change.Track)
+		}
+		p, err = f.d.ReadPacket()
+	}
 	if err == nil && slices.Contains(f.texts, p.Track) {
 		f.text(p)
 	}
-	return p, err
+	if f.captions != nil {
+		switch err {
+		case nil:
+			f.captions.decode(p)
+		case io.EOF:
+			f.captions.ended()
+		}
+	}
+	return item{p: p, as: f.now[p.Track]}, err
 }
 
 func (f *feed) run() {
@@ -169,19 +210,23 @@ func (f *feed) run() {
 		ok := !f.closed && f.wants() // a seek may have come first
 		f.mu.Unlock()
 		if ok {
-			p, err := f.read()
+			it, err := f.read()
 			f.mu.Lock()
-			f.put(p, err)
+			f.put(it, err)
 			f.mu.Unlock()
 		}
 		f.io.Unlock()
 	}
 }
 
-// put sorts in what ReadPacket returned. mu is held.
-func (f *feed) put(p media.Packet, err error) {
+// put sorts in what read returned. mu is held.
+func (f *feed) put(it item, err error) {
+	p := it.p
 	if err != nil {
 		var te *matroska.TrackError
+		if errors.Is(err, media.ErrInterrupted) {
+			return // for a seek
+		}
 		if !errors.As(err, &te) {
 			f.err = err
 			f.have.Broadcast()
@@ -200,8 +245,8 @@ func (f *feed) put(p media.Packet, err error) {
 			last := l.items[len(l.items)-1].p
 			p.PTS, p.DTS = last.PTS, last.DTS
 		}
-		l.items = append(l.items, item{p, err})
-		f.bytes += len(p.Data)
+		l.items = append(l.items, item{p, err, it.as})
+		f.bytes += weight(p)
 		if l.waiting {
 			f.have.Broadcast()
 		}
@@ -256,7 +301,7 @@ type goal struct {
 
 // probe moves the demuxer for g and returns what it read up to the first
 // packet of the lane. io is held.
-func (f *feed) probe(g *goal) ([]media.Packet, error) {
+func (f *feed) probe(g *goal) ([]item, error) {
 	sk, ok := f.d.(media.Seeker)
 	if !ok {
 		return nil, errNoSeek
@@ -264,10 +309,14 @@ func (f *feed) probe(g *goal) ([]media.Packet, error) {
 	if err := sk.Seek(g.l.track.ID, g.t); err != nil {
 		return nil, err
 	}
+	if f.captions != nil {
+		f.captions.moved()
+	}
 	g.known, g.start, g.key, g.pts = true, -1, -1, 0
-	var read []media.Packet
+	var read []item
 	for size := 0; size < hardBytes; {
-		p, err := f.read()
+		it, err := f.read()
+		p := it.p
 		var te *matroska.TrackError
 		if errors.As(err, &te) {
 			continue
@@ -287,8 +336,8 @@ func (f *feed) probe(g *goal) ([]media.Packet, error) {
 		if len(read) == 0 {
 			g.start = p.Pos
 		}
-		read = append(read, p)
-		size += len(p.Data)
+		read = append(read, it)
+		size += weight(p)
 		if p.Track == g.l.track.ID {
 			g.key, g.pts = p.Pos, p.PTS
 			break
@@ -305,6 +354,9 @@ func (f *feed) seek(goals ...*goal) error {
 	if f.forward(goals) {
 		return nil
 	}
+	if d, ok := f.d.(interface{ Interrupt() }); ok {
+		d.Interrupt() // the feed's goroutine holds io while it waits
+	}
 	f.io.Lock()
 	defer f.io.Unlock()
 	f.mu.Lock()
@@ -314,7 +366,7 @@ func (f *feed) seek(goals ...*goal) error {
 	}
 	f.err = nil
 	f.mu.Unlock()
-	var read []media.Packet
+	var read []item
 	var at, first *goal // where the demuxer is, and where it should be
 	for _, g := range goals {
 		if at != nil && at.start < 0 && len(read) > 0 {
@@ -348,8 +400,8 @@ func (f *feed) seek(goals ...*goal) error {
 		}
 	}
 	f.halted = false
-	for _, p := range read {
-		f.put(p, nil)
+	for _, it := range read {
+		f.put(it, nil)
 	}
 	f.need.Signal()
 	return nil
@@ -400,7 +452,8 @@ func (f *feed) forward(goals []*goal) bool {
 // Tracks implements media.Demuxer.
 func (l *lane) Tracks() []media.Track { return []media.Track{l.track} }
 
-// ReadPacket implements media.Demuxer.
+// ReadPacket implements media.Demuxer. Before the first packet of another
+// format it returns a *media.FormatChange.
 func (l *lane) ReadPacket() (media.Packet, error) {
 	f := l.f
 	f.mu.Lock()
@@ -423,9 +476,20 @@ func (l *lane) ReadPacket() (media.Packet, error) {
 		return media.Packet{}, errHalted
 	}
 	it := l.items[0]
+	as := it.as
+	if as == nil {
+		as = &l.track
+	}
+	if l.format == nil {
+		l.format = &l.track
+	}
+	if same := sameFormat(l.format, as); it.err == nil && !same {
+		l.format = as
+		return media.Packet{}, &media.FormatChange{Track: *as}
+	}
 	l.items[0] = item{}
 	l.items = l.items[1:]
-	f.bytes -= len(it.p.Data)
+	f.bytes -= weight(it.p)
 	f.need.Signal()
 	if it.err == nil {
 		l.count, l.time = l.count+1, it.p.PTS
@@ -487,7 +551,7 @@ func (l *lane) skip(t time.Duration) int {
 // drop drops the first n packets. f.mu is held.
 func (l *lane) drop(n int) {
 	for i := range n {
-		l.f.bytes -= len(l.items[i].p.Data)
+		l.f.bytes -= weight(l.items[i].p)
 		l.items[i] = item{}
 	}
 	l.items = l.items[n:]

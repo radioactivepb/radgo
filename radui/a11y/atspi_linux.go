@@ -867,6 +867,12 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 			if n.States&se.s != 0 {
 				on = 1
 			}
+			// Clients change the states they hold by these events, so
+			// collapsed is told too, and before expanded, which Orca
+			// speaks: with both it says collapsed.
+			if se.s == Expanded && n.States&Expandable != 0 {
+				a.emit(path, evObject, "StateChanged", "collapsed", 1-on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+			}
 			a.emit(path, evObject, "StateChanged", se.name, on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 		}
 		if n.States&Disabled != o.States&Disabled {
@@ -877,7 +883,10 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 			a.emit(path, evObject, "StateChanged", "enabled", on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 			a.emit(path, evObject, "StateChanged", "sensitive", on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 		}
-		if n.States&Offscreen != o.States&Offscreen {
+		a.gridEvents(path, o.Grid, n.Grid)
+		// Not for cells: a sideways scroll would tell of every cell in
+		// view, and Orca asks for a cell's state when it gets to it.
+		if n.States&Offscreen != o.States&Offscreen && n.Role != RoleTableCell {
 			on := int32(1)
 			if n.States&Offscreen != 0 {
 				on = 0
@@ -896,7 +905,7 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 				}
 			}
 		}
-		if n.Value != nil && o.Value != nil && n.Value.Now != o.Value.Now {
+		if n.Value != nil && o.Value != nil && !n.Value.Quiet && n.Value.Now != o.Value.Now {
 			a.emit(path, evObject, "PropertyChange", "accessible-value", 0, 0, dbus.Variant{Sig: "d", Value: n.Value.Now})
 		}
 		// The text of a node that just got the focus is read with the
@@ -1082,6 +1091,12 @@ func (a *Adapter) interfaces(t target) []string {
 	if _, _, ok := a.linkOf(t); ok {
 		out = append(out, ifLink)
 	}
+	if t.n.Grid != nil {
+		out = append(out, ifTable)
+	}
+	if c := t.n.Cell; c != nil && t.n.Role == RoleTableCell && c.Row >= 0 && t.tableOf() != nil {
+		out = append(out, ifTableCell)
+	}
 	return out
 }
 
@@ -1158,6 +1173,12 @@ func (a *Adapter) answer(t target, iface, member string, vs []any) (sig string, 
 	case ifLink:
 		sig, out, ok := a.hyperlink(t, member, vs)
 		return sig, out, nil, ok
+	case ifTable:
+		sig, out, ok := a.table(t, member, vs)
+		return sig, out, nil, ok
+	case ifTableCell:
+		sig, out, ok := a.tableCell(t, member)
+		return sig, out, nil, ok
 	}
 	return "", nil, nil, false
 }
@@ -1169,11 +1190,20 @@ var propertyNames = map[string][]string{
 	ifLink:   {"NAnchors", "StartIndex", "EndIndex"},
 	ifValue:  {"MinimumValue", "MaximumValue", "MinimumIncrement", "CurrentValue", "Text"},
 	ifText:   {"CharacterCount", "CaretOffset"},
+	ifTable: {"NRows", "NColumns", "Caption", "Summary", "NSelectedRows",
+		"NSelectedColumns"},
+	ifTableCell: {"ColumnSpan", "RowSpan", "Position", "Table"},
 }
 
 func (a *Adapter) property(t target, iface, name string) (any, bool) {
 	if !a.implements(t, iface) {
 		return nil, false
+	}
+	switch iface {
+	case ifTable:
+		return a.tableProperty(t, name)
+	case ifTableCell:
+		return a.tableCellProperty(t, name)
 	}
 	switch iface + "." + name {
 	case ifAcc + ".Name":
@@ -1232,13 +1262,33 @@ func (a *Adapter) property(t target, iface, name string) (any, bool) {
 	case ifValue + ".CurrentValue":
 		return t.n.Value.Now, true
 	case ifValue + ".Text":
-		return t.n.Value.Text, true
+		return valueText(t.n), true
 	case ifText + ".CharacterCount":
 		return int32(utf8.RuneCountInString(t.n.Text.Value)), true
 	case ifText + ".CaretOffset":
 		return int32(runes(t.n.Text.Value, t.n.Text.Caret)), true
 	}
 	return nil, false
+}
+
+// valueText is a value in words: the node's own, or, for a slider that
+// steps by parts of one, the number with the step's decimals. Orca says a
+// value of 1 or more without text as a whole number, so 3.1 and 3.2 both
+// as 3.
+func valueText(n *Node) string {
+	v := n.Value
+	if v.Text != "" || n.Role != RoleSlider || !(v.Step > 0 && v.Step < 1) {
+		return v.Text
+	}
+	p := 10.0
+	for p < 1e4 && math.Abs(v.Step*p-math.Round(v.Step*p)) > 1e-6 {
+		p *= 10
+	}
+	x := math.Round(v.Now*p) / p
+	if math.IsNaN(x) || math.IsInf(x, 0) {
+		return ""
+	}
+	return strconv.FormatFloat(x, 'f', -1, 64)
 }
 
 func locale() string {

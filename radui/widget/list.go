@@ -85,6 +85,8 @@ type List struct {
 	// the rows blank.
 	Text func(i int) string
 	// PaintRow, if set, draws row i inside r (list content coordinates).
+	// It is called for the rows in the part of the list that is painted
+	// again, which while it scrolls is mostly what came into view.
 	PaintRow func(p *Painter, i int, r gfx.Rect, st RowState)
 	// Row, if set, returns the widget for row i. reuse is a widget made
 	// earlier for another row (or nil): update and return it to recycle.
@@ -229,7 +231,8 @@ func NewList(n int, label func(i int) string) *List {
 	l.rename.slowRow = -1
 	l.dnd.spring = -1
 	l.s.owner = &l.Base
-	l.s.area = func() gfx.Rect { return fieldScrollArea(&l.Base) }
+	l.s.area = l.scrollArea
+	l.s.pinned = func() gfx.Rect { _, r := l.stickyRow(); return r }
 	l.s.v = true
 	l.s.onScroll = l.scrolled
 	l.SetFocusable(true)
@@ -513,8 +516,6 @@ func (l *List) Select(i int) {
 // give the row the cursor belongs on first. Rows outside the list and
 // section headers are passed over, and a list without Multi takes only
 // the first. No rows clears the selection.
-//
-// Experimental: new in 0.7.
 func (l *List) SetSelected(rows []int) {
 	clear(l.selected)
 	first := -1
@@ -761,9 +762,13 @@ func (l *List) Paint(p *Painter) {
 	defer p.Restore()
 	first, last := l.visible()
 	face := t.Body()
+	view := p.view()
 	for i := first; i < last; i++ {
 		y, h := l.rowSpan(i)
 		r := gfx.Rect{X: 0, Y: y - l.s.off.Y, W: l.rect.W, H: h}
+		if !touches(view, r, overflowMargin) {
+			continue
+		}
 		st := RowState{Selected: l.selected[i], Hovered: i == l.hoverRow && !l.IsSectionHeader(i), Cursor: focused && i == l.cursor}
 		row := r.Inset(1)
 		switch {
@@ -834,6 +839,15 @@ func (l *List) PaintOver(p *Painter) {
 	}
 	l.s.paintBars(p)
 	p.StrokeRound(l.Bounds(), p.Theme.Radius, 1, p.Theme.Border)
+}
+
+// scrollArea is the part that moves rigidly when the rows scroll: none
+// while PaintOver shows where a drop would go, which is kept in view.
+func (l *List) scrollArea() gfx.Rect {
+	if _, drop := l.dnd.held.shown(l.root, l.dnd.at, l.dnd.show); drop || l.dragging {
+		return gfx.Rect{}
+	}
+	return fieldScrollArea(&l.Base)
 }
 
 // Overflows reports that the List draws outside its rectangle (Overflower).

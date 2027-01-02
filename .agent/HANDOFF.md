@@ -1,25 +1,29 @@
 # Checkpoint
 
-2027-01-01 12:30 AM CT · lead of the sprint · branch `v1.4`
+2027-01-01 11:00 PM CT · lead of the sprint · branches `v1.4`, `v1.5`
 
-**Where.** The lead alone pushes `main`, `v1.4`, tags and the changelog.
-Everything named here is pushed.
+**Where.** The lead alone pushes `main`, `v1.4`, `v1.5`, tags and the
+changelog. Everything named here is pushed.
 
-**What changed.** All 20 pull requests were merged or closed, about 210
-finished branches deleted, and all pieces for 1.4.0 merged into `v1.4`.
+**What changed.** 1.4.0 is released (`main` 8d30af01a, tested as ab6ad55a9).
+`v1.4` now collects 1.4.1: files and network answers made to fill the memory,
+a ghost of a pinned list title, a retry in the Windows installer. `v1.5`
+collects 1.5.0; see "Unreleased" in its changelog.
 
-**What was checked.** On Linux: build, vet, apicompat, docs checks, and the
-tests of each merged area. Earlier GitHub runs of the pieces passed on
-Windows and Mac. A full run of the merged `v1.4` is still pending.
+**What was checked.** 1.4.0: Forgejo run 6695 (all but its race jobs, which
+ran out of memory) and GitHub run 53236147368 with race tests, all 20 jobs,
+two of them on a second attempt. 1.4.1: local tests of the changed packages
+only.
 
 **What comes next.**
 
-1. 1.3.4: take the bash 5.3 fix, test it on a real Fedora 45, run both CIs,
-   merge into main, tag, release, close #784, merge main into v1.4.
-2. 1.4.0: merge the reviews, get Forgejo `ci.yml` (dispatched, so that the
-   race jobs run) and GitHub `ci-desktop` green on one commit, hear AirPlay,
-   release, close its issues with commit and version.
-3. Then the issues that need real machines.
+1. 1.4.1: take `v1.4.1-list-titles` and the installer's retry, run GitHub's
+   `ci-desktop` and Forgejo's `ci.yml` on `v1.4`, then merge into main, tag,
+   release page, merge `v1.4` into `v1.5`, delete `v1.4`.
+2. 1.5.0: threads hand over `v1.5-*` branches. Each reader of strangers'
+   files gets a security review first. The three `v1.5-hdr-*` branches wait
+   until Josh has seen HDR films on a real screen.
+3. Issues that need real machines: #76, #77, #508, #721, #735, #737.
 
 Not to be done without Josh: deleting the protected `v0.*` branches and
-closing issues that aren't finished.
+closing issues that aren't finished (#463, #510, #689, #719, #727).

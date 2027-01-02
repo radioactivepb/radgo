@@ -138,7 +138,7 @@ field List.Ordered bool
 field List.Start int
 type Options struct
 field Options.MaxPartSize int64
-field Options.MaxTotalSize int64  (experimental)
+field Options.MaxTotalSize int64
 field Options.NoImages bool
 type Origin string
 type PageBorders struct
@@ -452,7 +452,7 @@ field CellStyle.VAlign VAlign
 field CellStyle.Wrap bool
 type Options struct
 field Options.MaxPartSize int64
-field Options.MaxTotalSize int64  (experimental)
+field Options.MaxTotalSize int64
 field Options.NoImages bool
 type Sheet struct
 field Sheet.Hidden bool
@@ -867,7 +867,7 @@ field Marker.Row int
 type Operator string
 type Options struct
 field Options.MaxPartSize int64
-field Options.MaxTotalSize int64  (experimental)
+field Options.MaxTotalSize int64
 field Options.NoImages bool
 type Post struct
 field Post.Author string
@@ -972,8 +972,8 @@ field Validation.Formula1 string
 field Validation.Formula2 string
 field Validation.List []string
 field Validation.NoDropdown bool
-field Validation.NoErrorMessage bool  (experimental)
-field Validation.NoInputMessage bool  (experimental)
+field Validation.NoErrorMessage bool
+field Validation.NoInputMessage bool
 field Validation.Operator Operator
 field Validation.Prompt string
 field Validation.PromptTitle string

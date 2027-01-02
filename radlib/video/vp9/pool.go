@@ -136,18 +136,23 @@ func (d *Decoder) recycle(p *picture) {
 // decoded is a frame that may still be in work: a reference frame of later
 // ones, or one to output.
 type decoded struct {
-	done  chan struct{} // closed when pic or err is set
+	done  chan struct{} // closed when no one works on it any more
 	pic   *picture
-	err   any // what decoding failed with
-	users int // see retain
+	job   *codec.Job
+	rows  codec.Progress // the rows of superblocks that are final, see waitRow
+	err   any            // what decoding failed with
+	users int            // see retain
 
 	width, height int
 	color         hdr.ColorConfig
 }
 
-// wait waits until the frame is decoded.
+// wait waits until the frame is decoded. It returns nil if that failed.
 func (f *decoded) wait() *picture {
 	<-f.done
+	if f.err != nil {
+		return nil
+	}
 	return f.pic
 }
 

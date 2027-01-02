@@ -81,10 +81,9 @@
 //     burst (see below);
 //   - a file written under another name and renamed over its final name
 //     (the "write a temporary file, then rename" save) is one Write for the
-//     final name, and nothing for the temporary name. That is also what a
-//     file created and renamed within the interval looks like, and a new
-//     file saved this way, which did not exist before, is reported as Write
-//     too: the backends cannot tell it from a replaced one.
+//     final name, and nothing for the temporary name. A new file saved
+//     this way, which did not exist before, is one Create, as is any file
+//     created and renamed within the interval.
 //
 // So a debounced Write can mean that the file at that path was replaced by
 // another one: a reader that keeps the file open, such as one that tails a
@@ -95,7 +94,10 @@
 // through other names in the burst (a to b to c gives Rename a and Create c
 // from a; a to b and back to a is one Write for a). A directory that
 // is replaced, or a file replaced by a directory or the other way round, is
-// reported as the removal and the Create. Events for different paths are
+// reported as the removal and the Create. Files that traded names, such as
+// two swapped through a temporary name, are reported as a Rename for each
+// old name and then a Create with From for each new one, all together when
+// the first of them is quiet. Events for different paths are
 // delivered in the order in which those paths became quiet. At most 16384
 // paths are held; past that, the longest-held is delivered early. Close
 // discards events still held.
@@ -293,7 +295,8 @@ type Watcher struct {
 	done   chan struct{}
 	be     backend
 
-	deb *debouncer // nil without Options.Debounce
+	deb    *debouncer // nil without Options.Debounce
+	merges bool       // Options.Debounce is set; known before the backend is made
 
 	mu        sync.Mutex
 	closed    bool
@@ -325,6 +328,7 @@ func New(o *Options) (*Watcher, error) {
 		recursive: map[string]bool{},
 		roots:     map[string]bool{},
 		suppress:  map[string]time.Time{},
+		merges:    o.Debounce > 0,
 	}
 	w.Events, w.Errors = w.events, w.errors
 	var err error
@@ -489,7 +493,10 @@ func (w *Watcher) Close() error {
 // emit delivers an event from a backend, first extending recursive watches
 // when a directory appears under one. It applies Suppress and Ignore and
 // hands the event to the debouncer, if there is one.
-func (w *Watcher) emit(ev Event) {
+func (w *Watcher) emit(ev Event) { w.emitOver(ev, overNothing) }
+
+// emitOver is emit for a Create that replaced what had its name.
+func (w *Watcher) emitOver(ev Event, o over) {
 	if ev.Op&Create != 0 && ev.IsDir && w.underRecursive(ev.Name) && !w.skipDir(ev.Name) {
 		w.adopt(ev.Name)
 	}
@@ -499,7 +506,7 @@ func (w *Watcher) emit(ev Event) {
 	ign := w.ignored(ev.Name, ev.IsDir)
 	fromIgn := ev.From != "" && w.ignored(ev.From, ev.IsDir)
 	if w.deb != nil {
-		w.deb.add(ev, ign, fromIgn)
+		w.deb.add(ev, o, ign, fromIgn)
 		return
 	}
 	if ign {

@@ -40,19 +40,41 @@ func NewGrid(cols int, children ...Widget) *Grid {
 	return g
 }
 
+// Help is a line of help in a Form, under the field before it: what the
+// field is for, or what it takes. It is smaller and muted, and screen
+// readers read it as the field's description.
+//
+//	widget.Form("Email", email, widget.Help("We never share it."))
+//
+// Experimental: new in 1.5, may change in a minor release.
+type Help string
+
 // Form returns a two-column grid of labels and fields: pass a label and
 // its widget, then the next pair. Strings become labels, which also
 // name the widget after them for screen readers unless its Label does
 // (a field's placeholder then becomes its description; a widget with
 // text of its own, such as a checkbox, keeps it). An empty string names
-// nothing. Arguments of other types are ignored. The field column takes
-// the spare width.
+// nothing. A Help goes under the field before it. Arguments of other
+// types are ignored. The field column takes the spare width.
 func Form(pairs ...any) *Grid {
 	g := NewGrid(2)
 	g.ColGrow = []float64{0, 1}
 	label := ""
+	var field *Base // the widget a Help is about
 	for _, p := range pairs {
 		switch v := p.(type) {
+		case Help:
+			if field == nil || v == "" {
+				continue
+			}
+			if field.formDesc == "" {
+				field.formDesc, field.formHelp = string(v), true
+			}
+			line := NewParagraph(string(v))
+			line.Muted, line.Role = true, TypeSmall
+			line.Margin.Top = -4 // closer to its field than the next row
+			g.Add(NewSpacer(), line)
+			field = nil
 		case string:
 			g.Add(NewLabel(v))
 			label = v
@@ -62,7 +84,7 @@ func Form(pairs ...any) *Grid {
 				b.formLabel = label
 			}
 			g.Add(v)
-			label = ""
+			label, field = "", v.WidgetBase()
 		}
 	}
 	return g

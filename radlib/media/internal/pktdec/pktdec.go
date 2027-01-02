@@ -47,6 +47,11 @@ type Config struct {
 	Size     int // frames of a full packet
 	// Preroll is how many packets have to be decoded before one is right.
 	Preroll int
+	// Fill says that a packet whose time makes it longer than what it
+	// decodes to, by Size at most, has silence behind it.
+	Fill bool
+	// Side, when set, gets the Additional of a packet before it is decoded.
+	Side func(additional []byte)
 	// Damaged and NotSeekable are the errors of the package that match those
 	// of media/audio.
 	Damaged, NotSeekable error
@@ -87,6 +92,7 @@ func Open(d media.Demuxer, t media.Track) (*Reader, error) {
 		err := r.fetch()
 		if err == nil && len(r.held.Data) > 0 {
 			r.held.Data = bytes.Clone(r.held.Data) // good until the next read only
+			r.held.Additional = bytes.Clone(r.held.Additional)
 			r.zero0 = r.held.PTS
 			return r, nil
 		}
@@ -99,6 +105,9 @@ func Open(d media.Demuxer, t media.Track) (*Reader, error) {
 
 // First is the first packet.
 func (r *Reader) First() []byte { return r.held.Data }
+
+// FirstAdditional is the Additional of the first packet.
+func (r *Reader) FirstAdditional() []byte { return r.held.Additional }
 
 // Start sets the Reader to the start of the track.
 func (r *Reader) Start(c Codec, cfg Config) {
@@ -235,6 +244,9 @@ func (r *Reader) Next() (lo, hi int, silent bool, err error) {
 			r.codec.Reset(r.pos == 0)
 			r.jumped = false
 		}
+		if r.Side != nil {
+			r.Side(p.Additional)
+		}
 		n, err := r.codec.Decode(p.Data)
 		if err != nil {
 			if span <= 0 || span > r.size {
@@ -252,6 +264,9 @@ func (r *Reader) Next() (lo, hi int, silent bool, err error) {
 			n -= int(min(media.FromDuration(min(p.Padding, time.Hour)+time.Second/time.Duration(2*r.Rate), int64(r.Rate)), int64(n)))
 		} else if span > 0 && span < int64(n)-r.tick {
 			n = int(span)
+		}
+		if r.Fill && span > int64(n)+r.tick && span-int64(n) <= r.size {
+			r.silence = span - int64(n)
 		}
 		if lo, hi = r.clip(n); lo < hi {
 			return lo, hi, false, nil

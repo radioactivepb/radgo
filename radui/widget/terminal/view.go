@@ -52,8 +52,9 @@ var isMac = runtime.GOOS == "darwin"
 // is left for a widget.FindBar around the View, and on macOS other
 // Command shortcuts are left to the app. While the program takes the
 // mouse, Shift+drag still selects. The middle button pastes the primary
-// selection where there is one. On macOS, Option types characters (as
-// Terminal.app's default does); there is no "Option as Alt" setting.
+// selection where there is one. On macOS, Option types characters, as in
+// Terminal.app, unless the window has it act as Alt
+// (window.Window.SetOptionAsAlt).
 //
 // Keys are encoded through package vt/keys from the logical key: a
 // layout whose letters are not Latin may send nothing for Ctrl+letter
@@ -341,22 +342,24 @@ func (v *View) Close() error {
 }
 
 // Send writes raw bytes to the program. It never blocks: a goroutine
-// writes them, and past 4 MiB waiting, more is dropped. Nothing is sent
-// before Start or Attach.
-func (v *View) Send(p []byte) {
-	if v.out != nil && len(p) > 0 {
-		v.out.send(p)
-	}
+// writes them. It reports whether it took p: not before Start or Attach,
+// not once the program has gone or after Close, and not when more than
+// 4 MiB would then wait, in which case none of p is sent. It does not keep
+// p.
+func (v *View) Send(p []byte) bool {
+	return v.out != nil && v.out.send(p)
 }
 
 // Paste sends s as a paste: line breaks become carriage returns,
 // control characters other than tab are removed (so a paste cannot
 // carry escape sequences or end bracketed paste early), and when the
 // program asked for bracketed paste it is wrapped in ESC [200~ and
-// ESC [201~.
-func (v *View) Paste(s string) {
+// ESC [201~. It reports whether it was taken, as Send does: a paste too
+// long for what may wait is not sent at all. An empty s does nothing and
+// gives true.
+func (v *View) Paste(s string) bool {
 	if s == "" {
-		return
+		return true
 	}
 	s = strings.ReplaceAll(s, "\r\n", "\r")
 	s = strings.ReplaceAll(s, "\n", "\r")
@@ -366,7 +369,7 @@ func (v *View) Paste(s string) {
 	}
 	v.input()
 	v.c.typed.Key() // readers don't echo it
-	v.Send([]byte(s))
+	return v.Send([]byte(s))
 }
 
 // pasteSafe removes the control characters other than tab and carriage
@@ -674,7 +677,7 @@ func (v *View) key(e *widget.KeyEvent) bool {
 		v.Copy()
 		return true
 	case e.Shortcut(pasteMods, window.KeyV):
-		clipwait.PasteText(v, false, v.Paste)
+		clipwait.PasteText(v, false, func(s string) { v.Paste(s) })
 		return true
 	case nav.Shortcut(window.ModShift, window.KeyPageUp):
 		v.c.scrollLines(-page)
@@ -789,13 +792,16 @@ func newSender(w io.Writer) *sender {
 	return s
 }
 
-func (s *sender) send(p []byte) {
+// send queues p whole, or reports false.
+func (s *sender) send(p []byte) bool {
 	s.mu.Lock()
-	if !s.closed && len(s.buf)+len(p) <= maxInput {
-		s.buf = append(s.buf, p...)
-		s.cond.Signal()
+	defer s.mu.Unlock()
+	if s.closed || len(s.buf)+len(p) > maxInput {
+		return false
 	}
-	s.mu.Unlock()
+	s.buf = append(s.buf, p...)
+	s.cond.Signal()
+	return true
 }
 
 func (s *sender) close() {

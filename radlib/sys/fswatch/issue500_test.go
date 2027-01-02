@@ -130,44 +130,62 @@ func TestDebounceMerge(t *testing.T) {
 		name string
 		in   []Event
 		want []Event
+		over string // the name a rename onto which replaced a file, as inotify says
 	}{
 		{"writes", []Event{E("a", Write), E("a", Write), E("a", Chmod), E("a", Write)},
-			[]Event{E("a", Write|Chmod)}},
+			[]Event{E("a", Write|Chmod)}, ""},
 		{"create then writes", []Event{E("a", Create), E("a", Write), E("a", Write)},
-			[]Event{E("a", Create)}},
-		{"transient", []Event{E("a", Create), E("a", Write), E("a", Remove)}, nil},
-		{"write then remove", []Event{E("a", Write), E("a", Remove)}, []Event{E("a", Remove)}},
-		{"replaced", []Event{E("a", Remove), E("a", Create), E("a", Write)}, []Event{E("a", Write)}},
+			[]Event{E("a", Create)}, ""},
+		{"transient", []Event{E("a", Create), E("a", Write), E("a", Remove)}, nil, ""},
+		{"write then remove", []Event{E("a", Write), E("a", Remove)}, []Event{E("a", Remove)}, ""},
+		{"replaced", []Event{E("a", Remove), E("a", Create), E("a", Write)}, []Event{E("a", Write)}, ""},
 		{"atomic save inotify", []Event{E(".a.tmp", Create), E(".a.tmp", Write), E(".a.tmp", Rename), From("a", ".a.tmp")},
-			[]Event{E("a", Write)}},
+			[]Event{E("a", Write)}, "a"},
 		{"atomic save poll", []Event{E(".a.tmp", Create), E(".a.tmp", Rename), E("a", Remove), From("a", ".a.tmp")},
-			[]Event{E("a", Write)}},
+			[]Event{E("a", Write)}, ""},
 		{"real rename keeps pair", []Event{E("a", Rename), From("b", "a")},
-			[]Event{E("a", Rename), From("b", "a")}},
+			[]Event{E("a", Rename), From("b", "a")}, ""},
 		{"rename then write", []Event{E("a", Rename), From("b", "a"), E("b", Write)},
-			[]Event{E("a", Rename), From("b", "a")}},
+			[]Event{E("a", Rename), From("b", "a")}, ""},
 		// #569: a rename through a name born in the burst keeps its pair.
 		{"rename twice", []Event{E("a", Rename), From("b", "a"), E("b", Rename), From("c", "b")},
-			[]Event{E("a", Rename), From("c", "a")}},
+			[]Event{E("a", Rename), From("c", "a")}, ""},
 		{"rename three times", []Event{E("a", Rename), From("b", "a"), E("b", Rename), From("c", "b"), E("c", Rename), From("d", "c")},
-			[]Event{E("a", Rename), From("d", "a")}},
+			[]Event{E("a", Rename), From("d", "a")}, ""},
 		{"rename and back", []Event{E("a", Rename), From("b", "a"), E("b", Rename), From("a", "b")},
-			[]Event{E("a", Write)}},
+			[]Event{E("a", Write)}, ""},
 		{"rename twice from ignored", []Event{From("b", "x~"), E("b", Rename), From("c", "b")},
-			[]Event{E("c", Create)}},
+			[]Event{E("c", Create)}, ""},
 		{"rename over existing", []Event{E("a", Rename), E("b", Remove), From("b", "a")},
-			[]Event{E("a", Rename), From("b", "a")}},
+			[]Event{E("a", Rename), From("b", "a")}, ""},
 		{"dir replaced", []Event{Dir(E("d", Remove)), Dir(E("d", Create))},
-			[]Event{Dir(E("d", Remove)), Dir(E("d", Create))}},
+			[]Event{Dir(E("d", Remove)), Dir(E("d", Create))}, ""},
 		{"file to dir", []Event{E("d", Remove), Dir(E("d", Create))},
-			[]Event{E("d", Remove), Dir(E("d", Create))}},
+			[]Event{E("d", Remove), Dir(E("d", Create))}, ""},
 		{"dir via temp", []Event{Dir(E("t", Create)), Dir(E("t", Rename)), Dir(From("d", "t"))},
-			[]Event{Dir(E("d", Create))}},
-		{"created twice", []Event{E("a", Create), E("a", Remove), E("a", Create)}, []Event{E("a", Create)}},
+			[]Event{Dir(E("d", Create))}, ""},
+		{"created twice", []Event{E("a", Create), E("a", Remove), E("a", Create)}, []Event{E("a", Create)}, ""},
 		{"ignored temp", []Event{E("a~", Create), E("a~", Write), E("a~", Rename), From("a", "a~")},
-			[]Event{E("a", Write)}},
-		{"from ignored", []Event{From("a", "x~")}, []Event{E("a", Create)}},
-		{"ignored only", []Event{E("b~", Write)}, nil},
+			[]Event{E("a", Write)}, "a"},
+		{"from ignored", []Event{From("a", "x~")}, []Event{E("a", Create)}, ""},
+		{"ignored only", []Event{E("b~", Write)}, nil, ""},
+		{"new file saved through a temporary name", []Event{E(".a.tmp", Create), E(".a.tmp", Write), E(".a.tmp", Rename), From("a", ".a.tmp")},
+			[]Event{E("a", Create)}, ""},
+		{"permissions changed, then saved over", []Event{E("a", Chmod), E(".t", Create), E(".t", Rename), From("a", ".t")},
+			[]Event{E("a", Write)}, "a"},
+		{"saved over, then removed", []Event{E(".t", Create), E(".t", Rename), From("a", ".t"), E("a", Remove)},
+			[]Event{E("a", Remove)}, "a"},
+		{"swap through a temporary name",
+			[]Event{E("a", Rename), From("t", "a"), E("b", Rename), From("a", "b"), E("t", Rename), From("b", "t")},
+			[]Event{E("a", Rename), E("b", Rename), From("a", "b"), From("b", "a")}, ""},
+		{"swap as the comparing backends see it", []Event{E("b", Rename), E("a", Rename), From("a", "b"), From("b", "a")},
+			[]Event{E("a", Rename), E("b", Rename), From("a", "b"), From("b", "a")}, ""},
+		{"three trade places",
+			[]Event{E("a", Rename), From("t", "a"), E("c", Rename), From("a", "c"), E("b", Rename), From("c", "b"), E("t", Rename), From("b", "t")},
+			[]Event{E("a", Rename), E("c", Rename), E("b", Rename), From("a", "c"), From("c", "b"), From("b", "a")}, ""},
+		{"directories swapped",
+			[]Event{Dir(E("a", Rename)), Dir(From("t", "a")), Dir(E("b", Rename)), Dir(From("a", "b")), Dir(E("t", Rename)), Dir(From("b", "t"))},
+			[]Event{Dir(E("a", Rename)), Dir(E("b", Rename)), Dir(From("a", "b")), Dir(From("b", "a"))}, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -175,6 +193,10 @@ func TestDebounceMerge(t *testing.T) {
 			// Long enough that a slow machine does not split the burst.
 			w := fakeW(t, &Options{Debounce: 300 * time.Millisecond}, r, "*~")
 			for _, ev := range c.in {
+				if c.over != "" && ev.From != "" && ev.Name == p(c.over) {
+					w.emitOver(ev, overFile)
+					continue
+				}
 				w.emit(ev)
 			}
 			// Paths are delivered in the order they were last touched, so

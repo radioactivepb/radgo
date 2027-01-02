@@ -3,7 +3,8 @@
 //
 // Reader implements media.Demuxer and media.Seeker. It gives H.264 and H.265
 // as MP4 and Matroska readers do, with lengths before the NAL units and an
-// avcC or hvcC record, and splits MPEG audio and AC-3 into their frames.
+// avcC or hvcC record, and splits MPEG audio and AC-3 into their frames, and
+// ADPCM into its blocks.
 // Seeking uses the file's index, or without one reads through the file once
 // to make it.
 //
@@ -30,6 +31,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/internal/adpcm"
 	"git.radon.win/radon/radgo/radlib/media/internal/annexb"
 	"git.radon.win/radon/radgo/radlib/media/internal/frames"
 	"git.radon.win/radon/radgo/radlib/media/internal/seekat"
@@ -69,6 +71,7 @@ const (
 	kindHEVC
 	kindMPEG // MPEG audio
 	kindAC3
+	kindADPCM
 	kindSkip // not listed as a track
 )
 
@@ -82,6 +85,8 @@ type stream struct {
 	sampleSize  uint32 // bytes of a unit, or 0: a chunk is a unit
 	blockAlign  uint32
 	avgBytes    uint32
+	// Frames of a whole block of ADPCM.
+	blockSamples int
 
 	// The index of the stream's chunks, by offset.
 	index []entry
@@ -412,7 +417,7 @@ func (rd *Reader) addStream(b []byte) {
 		s.kind = kindChunk
 		t.Codec = strings.TrimRight(string(strh[:4]), " \x00")
 	}
-	t.Duration = media.FromDuration(s.time(int64(s.start)+int64(s.length)), t.Timescale)
+	t.Duration = s.ticks(int64(s.start)+int64(s.length), t.Timescale)
 	t.Default = !slices.ContainsFunc(rd.tracks, func(o media.Track) bool { return o.Kind == t.Kind })
 	s.track = len(rd.tracks)
 	rd.tracks = append(rd.tracks, t)
@@ -486,6 +491,18 @@ func audioFormat(s *stream, t *media.Track, f []byte) {
 		t.Codec, s.kind = media.CodecAC3, kindAC3
 	case 0x2001:
 		t.Codec = media.CodecDTS
+	case 0x0002, 0x0011:
+		// ADPCM: a packet is a block, and decodes alone.
+		t.Codec = fmt.Sprintf("wave:0x%04x", tag)
+		t.CodecPrivate = slices.Clone(extra)
+		kind := adpcm.IMA
+		if tag == 2 {
+			kind = adpcm.MS
+		}
+		align := int(s.blockAlign)
+		if d, err := adpcm.New(kind, t.Channels, align, extra); err == nil && align > 0 && t.SampleRate > 0 {
+			s.kind, s.blockSamples = kindADPCM, d.Frames(align)
+		}
 	case 0x0161:
 		t.Codec = "wmav2"
 		t.CodecPrivate = slices.Clone(extra)
@@ -494,7 +511,7 @@ func audioFormat(s *stream, t *media.Track, f []byte) {
 		t.CodecPrivate = slices.Clone(extra)
 	}
 	// Split streams count samples; their times are exact in the rate.
-	if (s.kind == kindMPEG || s.kind == kindAC3) && t.SampleRate > 0 {
+	if (s.kind == kindMPEG || s.kind == kindAC3 || s.kind == kindADPCM) && t.SampleRate > 0 {
 		t.Timescale = int64(t.SampleRate)
 	}
 }
@@ -523,6 +540,13 @@ func (rd *Reader) Duration() time.Duration {
 
 func (s *stream) time(units int64) time.Duration {
 	return media.ToDuration(units*int64(s.scale), int64(s.rate))
+}
+
+// ticks is time in a track's time base, to the nearest tick. By way of a
+// time.Duration a sample would be lost to the rounding.
+func (s *stream) ticks(units, timescale int64) int64 {
+	v, rate := max(units*int64(s.scale), 0), int64(s.rate)
+	return v/rate*timescale + int64((uint64(v%rate)*uint64(timescale)+uint64(rate)/2)/uint64(rate))
 }
 
 // unitsOf returns how far a chunk of n bytes moves its stream on.
@@ -658,6 +682,9 @@ func (rd *Reader) step() error {
 	case kindAC3:
 		rd.sounds(s, frames.AC3, p)
 		return nil
+	case kindADPCM:
+		rd.sounds(s, s.block, p)
+		return nil
 	case kindAVC, kindHEVC:
 		out, key := s.annex.Convert(data)
 		p.Data, p.Key = out, key
@@ -669,8 +696,9 @@ func (rd *Reader) step() error {
 			p.Key = keyPicture(t.Codec, data)
 		}
 	}
-	// The index knows better than the bytes what is a key.
-	if i, ok := slices.BinarySearchFunc(s.index, at, func(e entry, at int64) int { return int(min(max(e.off-at, -1), 1)) }); ok && t.Kind == media.KindVideo {
+	// The index knows better than the bytes what is a key. (But not of Motion
+	// JPEG, which has nothing else.)
+	if i, ok := slices.BinarySearchFunc(s.index, at, func(e entry, at int64) int { return int(min(max(e.off-at, -1), 1)) }); ok && t.Kind == media.KindVideo && t.Codec != media.CodecMJPEG {
 		p.Key = s.index[i].key
 	}
 	p.DTS = p.PTS
@@ -686,7 +714,7 @@ func (rd *Reader) step() error {
 // keyPicture reports whether a picture of a codec needs no other.
 func keyPicture(codec string, d []byte) bool {
 	switch codec {
-	case "mjpeg", "rawvideo":
+	case media.CodecMJPEG, "rawvideo":
 		return true
 	case media.CodecVP8:
 		return len(d) > 0 && d[0]&1 == 0
@@ -696,12 +724,21 @@ func keyPicture(codec string, d []byte) bool {
 	return false
 }
 
-// sounds cuts a chunk of MPEG audio or AC-3 into its frames.
+// block is the frames.Parser of a stream of ADPCM: its blocks have one size.
+func (s *stream) block(b []byte) (f frames.Frame, more, ok bool) {
+	if len(b) < int(s.blockAlign) {
+		return f, true, false
+	}
+	// Rate 0 says that Samples count in the track's time base.
+	return frames.Frame{Size: int(s.blockAlign), Samples: s.blockSamples}, false, true
+}
+
+// sounds cuts a chunk of MPEG audio, AC-3 or ADPCM into its frames.
 func (rd *Reader) sounds(s *stream, parse frames.Parser, chunk media.Packet) {
 	t := &rd.tracks[s.track]
 	if !s.synced {
 		// The chunk's place in time starts the count of samples.
-		s.since, s.samples, s.synced = media.FromDuration(media.ToDuration(chunk.PTS, int64(s.rate)), t.Timescale), 0, true
+		s.since, s.samples, s.synced = s.ticks(chunk.PTS/int64(s.scale), t.Timescale), 0, true
 		s.rest = nil
 	}
 	buf := chunk.Data

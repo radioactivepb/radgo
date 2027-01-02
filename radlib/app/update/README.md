@@ -205,14 +205,10 @@ var (
     // status, 408, 429, or GitHub's 403 for too many requests). An app
     // can stay quiet about it and try again later. It is not matched when
     // the caller cancelled. The error's text says what happened.
-    //
-    // Experimental: new in 1.2.
     ErrUnavailable = errors.New("update: the server is unavailable")
     // ErrNoRelease is matched by an error of [Forge.Check] when the
     // server answers 404: there is no release yet, or the repository does
     // not exist or is not public, which servers answer the same way.
-    //
-    // Experimental: new in 1.2.
     ErrNoRelease = errors.New("update: the server has no release")
 )
 ```

@@ -318,8 +318,10 @@ func (s *Server) frame(r *Reader) (device.Ticket, error) {
 		return nil, err
 	}
 	t, err := s.dev.Submit(f)
-	if d, ok := s.dev.(interface{ Scheduled(device.Ticket) error }); ok && err == nil {
-		err = d.Scheduled(t) // Metal only then has the frame
+	if d, ok := s.dev.(interface {
+		Taken(device.Ticket, time.Duration) error
+	}); ok && err == nil {
+		err = d.Taken(t, 0) // Metal only then has the frame. The app decides how long is too long
 	}
 	return t, err
 }

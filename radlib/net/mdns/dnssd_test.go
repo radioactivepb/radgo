@@ -106,7 +106,7 @@ func dnssdCtx(t *testing.T, d time.Duration) context.Context {
 
 func dnssdResponder(t *testing.T, n *dnssdNet, ip string) *Responder {
 	t.Helper()
-	r, err := NewResponderWith(n.opts(ip))
+	r, err := NewResponder(n.opts(ip))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -716,7 +716,7 @@ func TestDNSSDGoodbyeSharedHost(t *testing.T) {
 		}
 		return false
 	}
-	r, err := NewResponderWith(n.opts("192.0.2.1"))
+	r, err := NewResponder(n.opts("192.0.2.1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -832,5 +832,25 @@ func TestDNSSDHostPublisherGoneBeforePublish(t *testing.T) {
 	r.mu.Unlock()
 	if !slices.Equal(published, mine) || !own || !slices.Equal(b.svc.Addrs, mine) {
 		t.Fatalf("published %v, Two owns host %v, Addrs %v; want %v owned", published, own, b.svc.Addrs, mine)
+	}
+}
+
+// Resolve asks over Options.PacketConn and closes it, as Browse does.
+func TestResolvePacketConn(t *testing.T) {
+	n := &dnssdNet{}
+	want := netip.MustParseAddr("192.0.2.33")
+	dnssdResponder(t, n, "192.0.2.1").Register("printer.local", want)
+	pc := n.join("192.0.2.2")
+	got, err := Resolve(dnssdCtx(t, 5*time.Second), "Printer.local.", &Options{PacketConn: pc})
+	if err != nil || got != want {
+		t.Fatalf("Resolve = %v, %v, want %v", got, err, want)
+	}
+	select {
+	case <-pc.closed:
+	default:
+		t.Error("Resolve left its PacketConn open")
+	}
+	if _, err := Resolve(context.Background(), "printer.local", &Options{Network: "udp"}); err != errNetwork {
+		t.Errorf("Resolve with Network udp: %v, want %v", err, errNetwork)
 	}
 }

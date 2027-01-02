@@ -70,8 +70,8 @@ type wlBackend struct {
 
 	// Keyboard.
 	keymap      *xkb.Keymap
-	compose     *compose.State // nil without a Compose table
-	xmods       uint32         // real modifiers from wl_keyboard.modifiers
+	compose     composer
+	xmods       uint32 // real modifiers from wl_keyboard.modifiers
 	xgroup      uint32
 	kbFocus     *wlWindow
 	kbSurface   uint32 // that has the keyboard: kbFocus's, or a popup's with a quiet grab
@@ -1166,11 +1166,7 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 			return
 		}
 		b.keymap = km
-		if b.compose == nil {
-			if t, err := compose.Load(); err == nil {
-				b.compose = t.NewState()
-			}
-		}
+		b.compose.load()
 	}
 	k.OnEnter = func(serial, surf uint32, _ []uint32) {
 		b.serial = serial

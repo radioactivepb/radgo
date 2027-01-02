@@ -37,6 +37,22 @@ func missing(t testing.TB, what any) {
 	t.Skip(what)
 }
 
+// falseAlarm reports whether a message of the validation layer is that an image
+// in a layout from outside can't be used for what it is used for. The layer
+// takes what the software driver can do with such a layout for nothing. It is
+// in the driver's list, where canBorrow and findLayouts look for it.
+func falseAlarm(s string) bool {
+	if !strings.Contains(s, "VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT") {
+		return false
+	}
+	for _, id := range []string{"VkImageViewCreateInfo-None-02273", "vkCmdCopyImage-dstImage-01996", "vkCmdCopyImageToBuffer-srcImage-01998"} {
+		if strings.Contains(s, id) {
+			return true
+		}
+	}
+	return false
+}
+
 // open opens the best card, or the software driver. Messages from the
 // validation layer, which is on where it is installed, are errors.
 func open(t testing.TB) *Device {
@@ -72,6 +88,9 @@ func open(t testing.TB) *Device {
 		mu.Lock()
 		defer mu.Unlock()
 		for _, s := range log {
+			if falseAlarm(s) {
+				continue
+			}
 			if strings.Contains(s, "VUID") || strings.Contains(s, "Validation") {
 				t.Error(s)
 			}

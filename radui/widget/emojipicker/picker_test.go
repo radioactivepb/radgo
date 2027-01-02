@@ -242,8 +242,8 @@ func TestEmptyStateAndRestore(t *testing.T) {
 	if !p.grid.Hidden() || p.empty.Hidden() {
 		t.Fatal("no empty state")
 	}
-	if len(h.FindAll(a11y.RoleLabel, "No emoji found")) == 0 && len(h.FindAll(0, "No emoji found")) == 0 {
-		t.Log("empty state text not found by role; checked Hidden instead")
+	if got := p.empty.Title(); got != english.NoResults {
+		t.Fatalf("empty state says %q, want %q", got, english.NoResults)
 	}
 	p.SetQuery("")
 	h.Frame()
@@ -455,6 +455,15 @@ func TestDefaultShowHidesUndrawable(t *testing.T) {
 	if len(p.items) != 0 || !p.grid.Hidden() || p.empty.Hidden() {
 		t.Fatalf("%d emoji offered", len(p.items))
 	}
+	// It says that the font is missing, with a search too, not that the
+	// search found nothing.
+	for _, q := range []string{"", "cat", ""} {
+		p.SetQuery(q)
+		h.Frame()
+		if got := p.empty.Title(); got != english.NoFont {
+			t.Errorf("query %q: %q, want %q", q, got, english.NoFont)
+		}
+	}
 }
 
 func TestRTL(t *testing.T) {
@@ -482,7 +491,7 @@ func TestSetAnnotationsAndStrings(t *testing.T) {
 		t.Fatal("Strings")
 	}
 	p.SetAnnotations(nil)
-	if p.ann != emoji.English() {
+	if p.names() != emoji.English() || p.annLocale() != p.names().Locale() {
 		t.Fatal("nil annotations")
 	}
 }
@@ -772,5 +781,16 @@ func TestCompositePartSwapped(t *testing.T) {
 	h.Press(window.KeyEnter, 0)
 	if w.field.Text() == "" || h.Focused().Widget() != widget.Widget(w.field) {
 		t.Fatalf("text %q, focus on %q", w.field.Text(), focusedName(h))
+	}
+}
+
+// TestNamesLater: a picker that nobody opens doesn't read the names.
+func TestNamesLater(t *testing.T) {
+	p := New(nil)
+	if p.ann != nil {
+		t.Error("New took the English names")
+	}
+	if p.str != New(&Options{Annotations: emoji.English()}).str {
+		t.Error("the texts differ from those with the English names")
 	}
 }

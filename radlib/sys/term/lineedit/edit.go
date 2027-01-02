@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -376,12 +377,12 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 	e.mu.Lock()
 	ask := "\x1b[?2027$p\x1b[c"
 	if e.opt.LiveResize {
-		ask = "\x1b[18t" + ask
+		ask = "\x1b[18t\x1b[>c" + ask
 	}
 	io.WriteString(e.out, ask)
 	e.mu.Unlock()
 	deadline := time.Now().Add(queryWait)
-	gotDA := false
+	gotDA, apple := false, appleTerminal()
 	buf := make([]byte, 256)
 	for !gotDA {
 		qctx, cancel := context.WithDeadline(ctx, deadline)
@@ -393,6 +394,8 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 				emit(in)
 			case isSizeReply(in.Reply):
 				e.carry.live = e.opt.LiveResize
+			case strings.HasPrefix(r, "\x1b[>1;95;"):
+				apple = true
 			case strings.HasPrefix(r, "\x1b[?2027;") && strings.HasSuffix(r, "$y"):
 				e.carry.state = int(r[len("\x1b[?2027;")] - '0')
 			case strings.HasPrefix(r, "\x1b[?") && strings.HasSuffix(r, "c"):
@@ -408,6 +411,7 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 	// replies, which no key handles. A 2027 answer is kept in carry: the
 	// DA1 that ends the next query may be this one's, come late.
 	e.carry.queried = gotDA || ctx.Err() == nil
+	e.carry.live = e.carry.live && !apple
 	switch e.carry.state {
 	case 1, 3:
 		return ansi.Clusters
@@ -416,6 +420,16 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 		return ansi.Clusters
 	}
 	return ansi.Runes
+}
+
+// appleTerminal reports whether the program runs in Apple's Terminal and not in a
+// multiplexer there, by what Terminal sets. Through ssh that does not come along, but
+// Terminal alone answers "CSI > c" with "CSI > 1 ; 95 ; 0 c".
+//
+// LiveResize waits there: with macOS 27.3 each of many draws in a drag left a copy of
+// the prompt and a screen of blank rows in the scrollback. It is not known why.
+func appleTerminal() bool {
+	return os.Getenv("TERM_PROGRAM") == "Apple_Terminal" && os.Getenv("TMUX") == "" && os.Getenv("STY") == "" && os.Getenv("ZELLIJ") == ""
 }
 
 // newRegion returns a live region for a terminal of cols by rows cells.
@@ -505,7 +519,7 @@ func (e *Editor) render() {
 		rows = append(rows, cut...)
 	}
 	for _, p := range before {
-		add(ansi.Cut(p, cols, m))
+		add(ansi.Rows(p, cols, m))
 	}
 	text := e.buf.text
 	li := strings.Count(text[:e.buf.pos], "\n")
@@ -516,9 +530,9 @@ func (e *Editor) render() {
 		if i > 0 {
 			pre = cont
 		}
-		r := ansi.Cut(pre+l, cols, m)
+		r := ansi.Rows(pre+l, cols, m)
 		if i == li {
-			c := ansi.Cut(pre+l[:off], cols, m)
+			c := ansi.Rows(pre+l[:off], cols, m)
 			crow, ccol = len(rows)+len(c)-1, ansi.Width(c[len(c)-1], m)
 			if ccol >= cols {
 				crow, ccol = crow+1, 0

@@ -56,7 +56,7 @@ field Types.Schemes []string
 var ErrNotRegular = errors.New("atomicfile: target is not a regular file")
 func Create(name string, o *Options) (*File, error)
 func Rename(src, name string, o *Options) error
-func RenameNoReplace(ctx context.Context, src, dst string) error  (experimental)
+func RenameNoReplace(ctx context.Context, src, dst string) error
 func WriteFile(name string, data []byte, o *Options) error
 type File struct
 func (f *File) Abort() error
@@ -437,7 +437,7 @@ field StubReply.Stret bool  [darwin]
 == radlib/sys/ffi/dynlink (experimental)
 var Verified = []string{"go1.24", "go1.25", "go1.26", "go1.27"}  [linux/amd64 linux/arm64 linux/386]
 
-== radlib/sys/fileop (experimental)
+== radlib/sys/fileop
 const Cancel Resolution
 const DefaultBufferSize = 1 << 20
 const KeepBoth Resolution
@@ -1068,7 +1068,7 @@ var ErrClosed = errs.Kind("proc: group closed", os.ErrClosed)
 var ErrNotFound = errs.Kind("proc: no such process", fs.ErrNotExist)
 var ErrUnsupported = errs.Unsupported("proc: not supported on this system")
 func Ancestors(list []Process, pid int) []Process  (experimental)
-func CleanEnviron(env []string) []string  (experimental)
+func CleanEnviron(env []string) []string
 func Cwd(pid int) (string, error)
 func Descendants(list []Process, pid int) []Process
 func End(ctx context.Context, p Process, grace time.Duration) error  (experimental)
@@ -1715,7 +1715,7 @@ field Options.Status Status  (experimental)
 field Options.Template bool
 field Options.Title string
 field Options.Tooltip string
-field Options.WaitForHost bool  (experimental)
+field Options.WaitForHost bool
 type Status string  (experimental)
 type Tray struct
 func (t *Tray) Close() error

@@ -1,16 +1,17 @@
 // Package wav reads and writes WAVE audio files (.wav).
 //
 // Reader decodes PCM of 8, 16, 24 and 32 bits, floating point of 32 and
-// 64 bits, A-law and mu-law, with the plain and the extensible header,
-// from RIFF files and from the 64-bit forms RF64 and BW64 (EBU Tech 3306,
-// ITU-R BS.2088). Writer makes PCM and floating-point files.
+// 64 bits, A-law and mu-law (G.711), and IMA and Microsoft ADPCM, with the
+// plain and the extensible header, from RIFF files and from the 64-bit forms
+// RF64 and BW64 (EBU Tech 3306, ITU-R BS.2088). Writer makes PCM and
+// floating-point files.
 //
 // Both use the types of media/audio: a Reader is an audio.Decoder, so
 // everything that takes an audio.Source can play or convert it. For tags
 // and other metadata this package does nothing: it skips those chunks.
 //
-// NewTrackReader reads uncompressed sound, A-law and mu-law from a track of
-// a Matroska, MP4, MOV or CAF file the same way.
+// NewTrackReader reads uncompressed sound, A-law, mu-law and ADPCM from a
+// track of a Matroska, MP4, MOV, CAF or AVI file the same way.
 //
 // # Quick start
 //
@@ -51,11 +52,44 @@
 // not audio cannot be told apart from it. Options.IgnoreSize does the
 // same for a header whose size looks right but is not.
 //
+// # Telephone recordings
+//
+// G.722 (16 kHz in 64 kbit/s) and G.726 of 2 to 5 bits a sample (with
+// G.721, its 32 kbit/s) are decoded into 16-bit samples, one channel only.
+// Each sample depends on all before it: a Reader keeps the decoder's state
+// at places it has passed, so that a seek is exact, and a first seek far
+// ahead decodes its way there.
+//
+// WAVE files pack the codes of G.726 in two ways, and only the format tag
+// tells them apart: 0x45 and 0x64 fill a byte from the top, as FFmpeg
+// writes them, and 0x40 (G.721, as libsndfile writes it) from the bottom.
+//
+// G.726 follows the Recommendation, as Sun's reference code does. FFmpeg's
+// decoder gives slightly different samples at 24 and 32 kbit/s, and very
+// different ones at 40 kbit/s: a 40 kbit/s file that FFmpeg encoded sounds
+// distorted here.
+//
 // # Not supported
 //
-// Compressed codecs other than A-law and mu-law (ADPCM, MP3 in WAVE),
-// big-endian RIFX files and Sony Wave64 files give an error that matches
-// ErrUnsupported or ErrFormat.
+// Other compressed codecs (MP3 in WAVE, and the other ADPCM of telephones,
+// G.723.1, G.727 and Antex's G.723), big-endian RIFX files and Sony Wave64
+// files give an error that matches ErrUnsupported or ErrFormat.
+//
+// # ADPCM
+//
+// ADPCM stores 4 bits a sample in blocks that each decode alone; samples
+// come as 16 bits. The last block of a file is decoded whole, so that a few
+// frames of padding can follow the sound, as other decoders give it too.
+// FFmpeg and this package round IMA ADPCM of WAVE files alike; SoX and
+// libsndfile differ from both by a few units. QuickTime's "ima4" is decoded
+// as they do, from the start of each block, which FFmpeg does a little
+// differently.
+//
+// # Patents
+//
+// G.711 (A-law and mu-law) dates from 1972, G.722 from 1988, G.726 from 1990,
+// and IMA and Microsoft ADPCM from the early 1990s: patents on them have run
+// out. This is no legal advice.
 //
 // # Status
 //
@@ -73,6 +107,8 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/internal/adpcm"
+	"git.radon.win/radon/radgo/radlib/media/internal/g72x"
 )
 
 // Errors returned, possibly wrapped.
@@ -104,9 +140,15 @@ const (
 // Format tags in the fmt chunk.
 const (
 	tagPCM        = 1
+	tagMSADPCM    = 2
 	tagFloat      = 3
+	tagIMAADPCM   = 0x11
 	tagALaw       = 6
 	tagMuLaw      = 7
+	tagG721       = 0x40
+	tagG726       = 0x45
+	tagG726APICOM = 0x64
+	tagG722       = 0x28f
 	tagExtensible = 0xFFFE
 )
 
@@ -158,6 +200,22 @@ type Reader struct {
 	err      error // returned once buf holds no whole frame
 
 	track *track // nil for a WAVE file
+
+	// ADPCM in a WAVE file: r is blocks, which reads the file's input.
+	blocks      *adpcm.Stream
+	input       io.Reader
+	blockAlign  int
+	blockFrames int
+	data        int64 // bytes of blocks, or -1
+	adpcmKind   adpcm.Kind
+	extra       []byte // behind the fmt chunk's 18 bytes
+
+	// G.722 and G.726: r is phone, which reads the file's input, of which
+	// data bytes are codes. codeBits is 0 for G.722.
+	phone    *g72x.Stream
+	codeBits int
+	packing  g72x.Packing
+	isPhone  bool
 }
 
 var (
@@ -203,7 +261,31 @@ func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 			data = rest
 		}
 	}
-	if data >= 0 {
+	switch {
+	case d.isPhone:
+		stream, ok := g72x.New(r, d.codeBits, d.packing, data)
+		if !ok {
+			return nil, fmt.Errorf("%w: codes of %d bits", ErrUnsupported, d.codeBits)
+		}
+		d.data, d.phone = data, stream
+		d.input, d.r = r, stream
+		if data >= 0 {
+			d.frames = g72x.Frames(d.codeBits, data)
+		}
+	case d.blockAlign > 0:
+		dec, err := adpcm.New(d.adpcmKind, d.f.Channels, d.blockAlign, d.extra)
+		if err != nil {
+			return nil, fmt.Errorf("%w: ADPCM blocks of %d bytes", ErrFormat, d.blockAlign)
+		}
+		d.data, d.blockFrames = data, dec.Frames(d.blockAlign)
+		d.blocks = adpcm.NewStream(r, dec, data)
+		d.input, d.r = r, d.blocks
+		// A length that does not fit in an int64 is no length.
+		if data >= 0 && data/int64(d.blockAlign) < math.MaxInt64/int64(d.blockFrames) {
+			n := data / int64(d.blockAlign)
+			d.frames = n*int64(d.blockFrames) + int64(dec.Frames(int(data%int64(d.blockAlign))))
+		}
+	case data >= 0:
 		d.frames = data / int64(d.align)
 		d.left = d.frames * int64(d.align)
 	}
@@ -304,12 +386,13 @@ func (h *header) read(d *Reader) (int64, error) {
 			if size < 14 {
 				return 0, fmt.Errorf("%w: short fmt chunk", ErrFormat)
 			}
-			used = int(min(size, uint32(len(b))))
-			if err := h.full(b[:used]); err != nil {
+			var fmtBody [maxFormat]byte
+			used = int(min(size, maxFormat))
+			if err := h.full(fmtBody[:used]); err != nil {
 				return 0, err
 			}
 			if !haveFmt { // a second one has no meaning
-				if err := d.setFormat(b[:used]); err != nil {
+				if err := d.setFormat(fmtBody[:used]); err != nil {
 					return 0, err
 				}
 				haveFmt = true
@@ -322,7 +405,11 @@ func (h *header) read(d *Reader) (int64, error) {
 	return 0, fmt.Errorf("%w: more than %d chunks before the samples", ErrTooLarge, maxChunks)
 }
 
-// setFormat reads the body of the fmt chunk, 14 to 40 bytes.
+// maxFormat is the most of a fmt chunk that is read: Microsoft's ADPCM with
+// the largest table of predictors.
+const maxFormat = 22 + 4*256
+
+// setFormat reads the body of the fmt chunk, 14 to maxFormat bytes.
 func (d *Reader) setFormat(b []byte) error {
 	le := binary.LittleEndian
 	tag := le.Uint16(b)
@@ -362,6 +449,12 @@ func (d *Reader) setFormat(b []byte) error {
 		width = w
 	}
 	d.f = audio.Format{SampleRate: int(rate), Channels: channels, Layout: layout, BitsPerSample: width * 8}
+	switch tag {
+	case tagMSADPCM, tagIMAADPCM:
+		return d.setADPCM(tag, bits, align, b)
+	case tagG721, tagG726, tagG726APICOM, tagG722:
+		return d.setPhone(tag, bits, le.Uint32(b[8:]))
+	}
 	switch {
 	case bits == 0:
 		return fmt.Errorf("%w: no sample size", ErrFormat)
@@ -384,9 +477,64 @@ func (d *Reader) setFormat(b []byte) error {
 	return nil
 }
 
+// setADPCM finishes setFormat for ADPCM, whose blocks become 16-bit samples.
+func (d *Reader) setADPCM(tag uint16, bits, align int, b []byte) error {
+	d.adpcmKind = adpcm.IMA
+	if tag == tagMSADPCM {
+		d.adpcmKind = adpcm.MS
+	}
+	switch {
+	case bits != 4:
+		// IMA also has 3 bits a sample, which nothing writes.
+		return fmt.Errorf("%w: ADPCM of %d bits", ErrUnsupported, bits)
+	case d.f.Channels > adpcm.MaxChannels:
+		return fmt.Errorf("%w: ADPCM with %d channels", ErrUnsupported, d.f.Channels)
+	case align < 7*d.f.Channels:
+		return fmt.Errorf("%w: ADPCM blocks of %d bytes", ErrFormat, align)
+	}
+	if len(b) > 18 {
+		n := int(binary.LittleEndian.Uint16(b[16:]))
+		d.extra = append([]byte(nil), b[18:min(len(b), 18+n)]...)
+	}
+	d.blockAlign, d.align = align, 2*d.f.Channels
+	d.enc, d.f.BitsPerSample = encS16, 16
+	return nil
+}
+
+// setPhone finishes setFormat for G.722 and G.726, whose codes become 16-bit
+// samples. byteRate is what the header says of the bytes of a second.
+func (d *Reader) setPhone(tag uint16, bits int, byteRate uint32) error {
+	if d.f.Channels != 1 {
+		// How codecs of telephones share a file between channels is not
+		// written down anywhere that is known.
+		return fmt.Errorf("%w: G.72x with %d channels", ErrUnsupported, d.f.Channels)
+	}
+	switch tag {
+	case tagG722:
+		// Telephone protocols count G.722 as 8000 Hz; it is 16000.
+		if d.f.SampleRate == 8000 {
+			d.f.SampleRate = 16000
+		}
+	case tagG721:
+		d.codeBits = 4
+	default:
+		if bits == 0 {
+			bits = int((uint64(byteRate)*8 + uint64(d.f.SampleRate)/2) / uint64(d.f.SampleRate))
+		}
+		if bits < 2 || bits > 5 {
+			return fmt.Errorf("%w: G.726 of %d bits", ErrUnsupported, bits)
+		}
+		d.codeBits, d.packing = bits, g72x.HighFirst
+	}
+	d.isPhone, d.align = true, 2
+	d.enc, d.f.BitsPerSample = encS16, 16
+	return nil
+}
+
 // Format describes the samples. BitsPerSample is the size a sample is
 // stored in: 24 for a file that says it has 20 valid bits in 3 bytes.
-// A-law and mu-law count as 16 bits, which holds them exactly.
+// A-law, mu-law, ADPCM, G.722 and G.726 count as 16 bits, which holds them
+// exactly.
 func (d *Reader) Format() audio.Format { return d.f }
 
 // Length returns the number of frames, or -1 when the header does not
@@ -409,11 +557,37 @@ func (d *Reader) SeekFrame(frame int64) error {
 	}
 	frame = min(frame, d.frames)
 	d.off, d.end = 0, 0
+	if d.blocks != nil {
+		return d.seekBlock(frame)
+	}
+	if d.phone != nil {
+		// The decoder says from which byte on it has to go again.
+		at := d.phone.Rewind(frame, d.data)
+		if _, err := d.rs.Seek(d.start+at, io.SeekStart); err != nil {
+			d.err = fmt.Errorf("wav: %w", err)
+			return d.err
+		}
+		d.err = nil
+		return nil
+	}
 	if _, err := d.rs.Seek(d.start+frame*int64(d.align), io.SeekStart); err != nil {
 		d.err = fmt.Errorf("wav: %w", err)
 		return d.err
 	}
 	d.left = (d.frames - frame) * int64(d.align)
+	d.err = nil
+	return nil
+}
+
+// seekBlock goes to the block that holds a frame.
+func (d *Reader) seekBlock(frame int64) error {
+	n := frame / int64(d.blockFrames)
+	at := min(n*int64(d.blockAlign), d.data)
+	if _, err := d.input.(io.Seeker).Seek(d.start+at, io.SeekStart); err != nil {
+		d.err = fmt.Errorf("wav: %w", err)
+		return d.err
+	}
+	d.blocks.Reset(d.data-at, int(frame-n*int64(d.blockFrames)))
 	d.err = nil
 	return nil
 }

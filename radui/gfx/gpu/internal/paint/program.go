@@ -29,14 +29,18 @@ type programs struct {
 	scale  [3]*making // for each shade.PictureKind, one that copies a picture of any size
 	all    map[*made]struct{}
 	plates map[*plate]struct{}
+	speed  speed
 	runs   []runs // of frames that the card may not have drawn yet
 }
 
 // made is a program of the card. The making that belongs to it is what
 // others hold, so that the garbage collector sees when nobody does.
 type made struct {
-	p    *Painter
-	hash uint64 // of its code, and 0 before there is any
+	p      *Painter
+	hash   uint64 // of its code, and 0 before there is any
+	work   int    // of a pixel at most
+	counts bool   // it can get out of hand, and has a ration
+	party  *party // that it belongs to
 
 	// Guarded by p.mu.
 	program device.Program // nil until the driver has been asked
@@ -47,13 +51,24 @@ type made struct {
 
 type making struct{ *made }
 
-// NewProgram implements shade.Shop.
-func (p *Painter) NewProgram(s *shade.Program, k shade.PictureKind) shade.Making {
-	return p.newProgram(s, k)
+// party is what the programs of one effect have in common.
+type party struct {
+	hashes []uint64 // guarded by blameMu
+	began  time.Time
+	asked  time.Time
 }
 
-func (p *Painter) newProgram(s *shade.Program, k shade.PictureKind) *making {
-	m := &made{p: p}
+// NewPrograms implements shade.Shop.
+func (p *Painter) NewPrograms(s []*shade.Program, k []shade.PictureKind) (ms []shade.Making) {
+	e := &party{}
+	for i, s := range s {
+		ms = append(ms, p.newProgram(e, s, k[i]))
+	}
+	return ms
+}
+
+func (p *Painter) newProgram(e *party, s *shade.Program, k shade.PictureKind) *making {
+	m := &made{p: p, party: e, work: s.Work().Most, counts: s.Work().Counted}
 	p.mu.Lock()
 	if p.programs.all == nil {
 		p.programs.all = map[*made]struct{}{}
@@ -84,8 +99,9 @@ func (m *made) make(s *shade.Program, k shade.PictureKind) error {
 	}
 	hash := maphash.Bytes(blameSeed, code)
 	if bad(hash) {
-		return errors.New("gpu: the graphics card was lost twice while it drew or made this program")
+		return errors.New("gpu: the graphics card was lost again and again while it drew or made this program")
 	}
+	m.party.has(hash)
 	p.mu.Lock()
 	freed := m.freed
 	p.mu.Unlock()
@@ -116,7 +132,7 @@ func formatOf(k shade.PictureKind) device.Format {
 func (m *made) Ready() bool {
 	m.p.mu.Lock()
 	defer m.p.mu.Unlock()
-	return m.done && m.err == nil && !m.freed
+	return m.done && m.err == nil && !m.freed && m.party.mayDraw()
 }
 
 func (m *made) Err() error {
@@ -125,18 +141,27 @@ func (m *made) Err() error {
 	return m.err
 }
 
-func (m *made) Cost() float64 {
+func (m *made) Took() shade.Took {
 	m.p.mu.Lock()
 	x := m.program
 	m.p.mu.Unlock()
 	if x == nil {
-		return 0
+		return shade.Took{}
 	}
-	took, pixels := x.Took()
-	if pixels == 0 {
-		return 0
+	return x.Took()
+}
+
+func (m *made) Behind() bool {
+	m.p.mu.Lock()
+	defer m.p.mu.Unlock()
+	n, late := 0, false
+	for _, r := range m.p.programs.runs {
+		if r.ticket != nil && slices.Contains(r.made, m) && !r.ticket.Done() {
+			n++
+			late = late || time.Since(r.at) > 50*time.Millisecond
+		}
 	}
-	return took.Seconds() / float64(pixels)
+	return late && n >= 2
 }
 
 func (m *made) Free() {
@@ -211,8 +236,19 @@ func (p *Painter) Ready() bool {
 			if err != nil {
 				panic(err) // a mistake in this file
 			}
-			s.scale[k] = p.newProgram(x, shade.PictureKind(k))
+			m := p.newProgram(&party{}, x, shade.PictureKind(k))
+			p.mu.Lock() // another window's frame may look for suspects
+			s.scale[k] = m
+			p.mu.Unlock()
 		}
+		x, err := shade.Compile(working)
+		if err != nil {
+			panic(err)
+		}
+		m := p.newProgram(&party{}, x, shade.Bytes)
+		p.mu.Lock()
+		s.speed.by = m
+		p.mu.Unlock()
 	})
 	for _, m := range s.scale {
 		if !m.Ready() {
@@ -345,7 +381,15 @@ func (c *Canvas) RunProgram(m shade.Making, to shade.Picture, textures []shade.P
 		return
 	}
 	x := m.(*making).made
-	r := device.Run{Repeat: repeat, Size: 4 * len(block)}
+	r := device.Run{Repeat: repeat, Size: 4 * len(block), Load: device.Discard}
+	if n := shade.Ration(block); x.counts && n <= x.work {
+		// The pixels that it isn't enough for stay as they were. In a new
+		// texture that would be what other programs have left there.
+		r.Ration, r.Load = max(n, 1), device.Clear
+		if c.Good(to) {
+			r.Load = device.Keep
+		}
+	}
 	for _, t := range textures {
 		r.Textures = append(r.Textures, c.read(t))
 	}
@@ -384,6 +428,120 @@ func (c *Canvas) ShowPicture(p shade.Picture, dst gfx.Rect) {
 	})
 }
 
+// speed finds out how fast the card is, by having it draw a picture of which the
+// work is known. What an effect may do in a frame depends on that.
+type speed struct {
+	by    *making
+	on    shade.Picture
+	size  int // of the picture, in both directions
+	runs  int
+	began time.Time // the last run
+	waits bool      // for the time of that one
+	known int       // the runs that the card has said the time of
+	count int       // of the last of them
+	unit  float64   // seconds for a unit of work
+}
+
+const (
+	// speedRuns is how many times are wanted. The first ones a card may still be
+	// waking up.
+	speedRuns = 4
+	// A run shorter than speedLong says more about how the card gets started than
+	// about how fast it is, so the picture grows, up to speedLarge.
+	speedLong  = 2 * time.Millisecond
+	speedSmall = 128
+	speedLarge = 1024
+	// speedMost is how often it is tried, if the card doesn't say a time.
+	speedMost = 60
+)
+
+const working = `void mainImage(out vec4 c, in vec2 p) {
+	float v = p.x * 0.01 + p.y;
+	for (int i = 0; i < 3000; i++) v = fract(v * 1.37 + 0.11);
+	c = vec4(v);
+}`
+
+// Measure implements shade.Stage.
+func (c *Canvas) Measure() bool {
+	p := c.p
+	p.Speed() // takes in what is new
+	s := &p.programs.speed
+	p.mu.Lock()
+	by, on, runs, known, wait := s.by, s.on, s.runs, s.known, s.waits && time.Since(s.began) < time.Second/10
+	p.mu.Unlock()
+	if by == nil {
+		return false
+	}
+	if known >= speedRuns || runs >= speedMost || by.Err() != nil {
+		p.mu.Lock()
+		on, s.on = s.on, nil
+		p.mu.Unlock()
+		if on != nil {
+			on.Free()
+		}
+		return true
+	}
+	// One after the other, or the card would only say the time of some.
+	if !by.Ready() || !c.ready() || wait {
+		return false
+	}
+	p.mu.Lock()
+	s.began, s.waits = time.Now(), true
+	s.runs++
+	s.size = max(s.size, speedSmall)
+	size := s.size
+	p.mu.Unlock()
+	if on != nil {
+		if w, _ := on.Size(); w != size {
+			on.Free()
+			on = nil
+		}
+	}
+	if on == nil {
+		var err error
+		if on, err = p.NewPicture(size, size, shade.Bytes); err != nil {
+			p.mu.Lock()
+			s.on = nil
+			p.mu.Unlock()
+			return false // there is no room now
+		}
+		p.mu.Lock()
+		s.on = on
+		p.mu.Unlock()
+	}
+	w, h := on.Size()
+	// As many numbers as by has: its text uses none. With a ration it is
+	// timed each time, and this one is just enough.
+	c.RunProgram(by, on, nil, 0, []uint32{bits(float64(w)), bits(float64(h)), uint32(by.work), 0})
+	return false
+}
+
+// Speed implements shade.Shop.
+func (p *Painter) Speed() float64 {
+	p.mu.Lock()
+	by := p.programs.speed.by
+	p.mu.Unlock()
+	if by == nil {
+		return 0
+	}
+	t := by.Took()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := &p.programs.speed
+	if t.Count != s.count && t.Pixels > 0 {
+		s.count, s.waits = t.Count, false
+		if s.known++; t.Time < speedLong && s.size < speedLarge {
+			s.known = 0
+			s.size *= 2
+		}
+		unit := t.Time.Seconds() / (float64(t.Pixels) * float64(by.work))
+		if s.unit == 0 || unit < s.unit {
+			s.unit = unit
+		}
+	}
+	return s.unit
+}
+
 // settlePrograms is a part of settle.
 func (p *Painter) settlePrograms(c *Canvas, ok bool) {
 	for _, x := range c.plates {
@@ -396,37 +554,116 @@ func (p *Painter) settlePrograms(c *Canvas, ok bool) {
 }
 
 // A program can make the driver hang or crash, and with it goes what all
-// windows of the app have on the card. One that did so twice within a while
-// isn't given to a card again.
+// windows of the app have on the card. But a card can also be lost for a reason
+// that has nothing to do with effects, and then all those that it was drawing
+// are suspects, as they are if one of them did it. So afterwards the suspects are
+// on trial: they draw one after the other, while the processor draws those that
+// wait. One that the card is lost over again while it is on trial isn't given
+// to a card any more, and neither is one that it was lost over three times
+// within a while: that is before the Renderer leaves the card alone.
 var (
 	blameSeed = maphash.MakeSeed()
 	blameMu   sync.Mutex
-	blamed    = map[uint64][]time.Time{}
+	blamed    = map[uint64]*blame{} // by the hash of a program
+	onTrial   *party                // or nil
 )
+
+// blame is what is held against a program.
+type blame struct {
+	times []time.Time   // of the losses
+	by    device.Device // the last card: several Painters can share one
+	trial bool          // it has yet to show that it was another one's fault
+	bad   bool
+}
 
 const (
 	blameWhile = 5 * time.Minute
-	blameMost  = 2
+	blameMost  = 3
+	// An effect that draws for trialTime is good. One that doesn't draw for
+	// trialRest lets the next one have its turn.
+	trialTime = 5 * time.Second
+	trialRest = time.Second
 )
 
 func bad(hash uint64) bool {
 	blameMu.Lock()
 	defer blameMu.Unlock()
-	return len(blamed[hash]) >= blameMost
+	b := blamed[hash]
+	return b != nil && b.bad
 }
 
-func blame(hash uint64) {
+func accused(hash uint64, d device.Device, now time.Time) {
 	blameMu.Lock()
 	defer blameMu.Unlock()
-	if b := blamed[hash]; len(b) < blameMost {
-		b = slices.DeleteFunc(b, func(t time.Time) bool { return time.Since(t) > blameWhile })
-		blamed[hash] = append(b, time.Now())
+	b := blamed[hash]
+	if b == nil {
+		b = &blame{}
+		blamed[hash] = b
+	}
+	if b.by == d {
+		return
+	}
+	b.by, onTrial = d, nil // what the lost card drew is over
+	b.times = slices.DeleteFunc(b.times, func(t time.Time) bool { return now.Sub(t) > blameWhile })
+	b.bad = b.bad || b.trial && len(b.times) > 0 || len(b.times)+1 >= blameMost
+	b.trial = true
+	b.times = append(b.times, now)
+}
+
+// has notes a program of the effect.
+func (e *party) has(hash uint64) {
+	blameMu.Lock()
+	defer blameMu.Unlock()
+	e.hashes = append(e.hashes, hash)
+}
+
+// suspect reports whether the effect has to be on trial to draw. blameMu is
+// held.
+func (e *party) suspect() bool {
+	return slices.ContainsFunc(e.hashes, func(h uint64) bool { b := blamed[h]; return b != nil && b.trial })
+}
+
+// mayDraw reports whether the effect is good, or on trial from now on.
+func (e *party) mayDraw() bool {
+	blameMu.Lock()
+	defer blameMu.Unlock()
+	if !e.suspect() {
+		return true
+	}
+	now := time.Now()
+	if onTrial != e {
+		if onTrial != nil && now.Sub(onTrial.asked) < trialRest {
+			return false
+		}
+		onTrial, e.began = e, time.Time{}
+	}
+	e.asked = now
+	return true
+}
+
+// drew notes that the card has drawn a frame with the effect, which it got at
+// a time.
+func (e *party) drew(at time.Time) {
+	blameMu.Lock()
+	defer blameMu.Unlock()
+	switch {
+	case onTrial != e:
+	case e.began.IsZero():
+		e.began = at
+	case at.Sub(e.began) >= trialTime:
+		for _, h := range e.hashes {
+			if b := blamed[h]; b != nil {
+				b.trial = false
+			}
+		}
+		onTrial = nil
 	}
 }
 
 // runs are the programs that a frame uses.
 type runs struct {
 	ticket device.Ticket // nil if the card failed when it got the frame
+	at     time.Time
 	made   []*made
 }
 
@@ -440,12 +677,24 @@ func (p *Painter) watch(c *Canvas, t device.Ticket) {
 	if len(ran) == 0 && len(p.programs.runs) == 0 {
 		return
 	}
-	left := slices.DeleteFunc(slices.Clone(p.programs.runs), func(r runs) bool { return r.ticket != nil && r.ticket.Done() })
+	var left, done []runs
+	for _, r := range p.programs.runs {
+		if r.ticket != nil && r.ticket.Done() {
+			done = append(done, r)
+		} else {
+			left = append(left, r)
+		}
+	}
 	if p.dev.Err() == nil { // afterwards all count as done
 		p.programs.runs = left
+		for _, r := range done {
+			for _, m := range r.made {
+				m.party.drew(r.at)
+			}
+		}
 	}
 	if len(ran) > 0 && (t != nil || p.dev.Err() != nil) {
-		p.programs.runs = append(p.programs.runs, runs{t, ran})
+		p.programs.runs = append(p.programs.runs, runs{t, time.Now(), ran})
 	}
 	p.accuse()
 }
@@ -468,13 +717,14 @@ func (p *Painter) accuse() {
 			suspects[m.hash] = true
 		}
 	}
-	for _, m := range p.programs.scale { // ours are good
+	for _, m := range append(p.programs.scale[:], p.programs.speed.by) { // ours are good
 		if m != nil {
 			delete(suspects, m.hash)
 		}
 	}
+	now := time.Now()
 	for h := range suspects {
-		blame(h)
+		accused(h, p.dev, now)
 	}
 	p.programs.runs = nil
 }

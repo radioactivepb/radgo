@@ -53,7 +53,7 @@ func completionSnippet(t *testing.T, ctx context.Context, d *Document, off int, 
 			if err != nil {
 				t.Fatal(err)
 			}
-			return s, it.InsertTextFormat
+			return s, int(it.InsertTextFormat)
 		}
 	}
 	t.Fatalf("no %s among %d items", label, len(l.Items))

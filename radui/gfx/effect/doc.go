@@ -105,11 +105,12 @@
 //
 // A program that a user has loaded from somewhere can't read memory or files,
 // can't run on without an end, and nothing of its text gets to the driver, only
-// what radgo has understood and written anew. Three things are left to the app. Such a program can
-// still be heavy, and take power. A fault in a driver can have it stop the
-// graphics card for a moment: after two times radgo draws that program with the
-// processor until the app ends. And it can flash, which is dangerous for some
-// people: let the user stop it easily.
+// what radgo has understood and written anew. Nor can it hold up the graphics
+// card for long, whatever it asks for. Three things are left to the app. Such a
+// program can still be heavy, and take power. A fault in a driver can have it stop
+// the graphics card for a moment: after two or three times radgo draws that
+// program with the processor until the app ends. And it can flash, which is
+// dangerous for some people: let the user stop it easily.
 //
 // # Status
 //

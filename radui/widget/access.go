@@ -299,9 +299,7 @@ func (r *Root) describeAccess(w Widget, wr, clip gfx.Rect, id uint64) (*a11y.Nod
 		if n.Description == "" && b.Tooltip != "" && b.Tooltip != n.Name {
 			n.Description = b.Tooltip
 		}
-		if n.Description == "" && b.formDesc != "" && n.Role != a11y.RoleNone {
-			n.Description = b.formDesc
-		}
+		b.formDescribe(n)
 	}
 	// A field's validation message goes ahead of its description, after
 	// the label and tooltip have had their say, and a field showing an
@@ -530,6 +528,18 @@ func formName(n *a11y.Node, label string) {
 	}
 }
 
+// formDescribe describes n by the text that a form shows with b: a Help
+// goes ahead of a description it has, such as a field's placeholder.
+func (b *Base) formDescribe(n *a11y.Node) {
+	switch {
+	case b.formDesc == "" || n.Role == a11y.RoleNone:
+	case n.Description == "":
+		n.Description = b.formDesc
+	case b.formHelp && n.Description != b.formDesc:
+		n.Description = joinTexts(b.formDesc, n.Description)
+	}
+}
+
 // HandleAccess carries out an assistive technology's request, as
 // returned by an a11y.Adapter's OnRequest, for a node of the tree
 // AccessTree last returned. Requests for a node that is gone, or for a
@@ -686,6 +696,15 @@ func accessChoice(c *AccessContext, b *Base, choice string) {
 func (d *Dropdown) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleComboBox
 	accessChoice(c, &d.Base, d.label())
+	// With nothing chosen the placeholder names an unlabelled box, and
+	// describes a labelled one that has no tooltip, as a TextField's.
+	if d.unchosen() {
+		if c.Node.Name == "" {
+			c.Node.Name = d.Placeholder
+		} else if d.Tooltip == "" {
+			c.Node.Description = d.Placeholder
+		}
+	}
 	c.Node.States |= a11y.HasPopup | a11y.Expandable
 	if d.menuOpen {
 		c.Node.States |= a11y.Expanded
@@ -718,7 +737,9 @@ func (t *toggle) Access(c *AccessContext) {
 	}
 	c.Node.Name = t.text
 	c.Node.States |= a11y.Checkable
-	if t.checked {
+	if t.mixed {
+		c.Node.States |= a11y.Mixed
+	} else if t.checked {
 		c.Node.States |= a11y.Checked
 	}
 	c.Node.Actions = []a11y.Action{a11y.Click}
@@ -738,7 +759,11 @@ func (t *toggle) AccessRequest(key int, r a11y.Request) bool {
 // Access describes the Slider to assistive technology (Accessible).
 func (s *Slider) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleSlider
-	c.Node.States |= a11y.Horizontal
+	if s.Axis == Vertical {
+		c.Node.States |= a11y.Vertical
+	} else {
+		c.Node.States |= a11y.Horizontal
+	}
 	c.Node.Value = &a11y.Value{Min: s.Min, Max: s.Max, Step: s.keyStep(), Now: s.value}
 	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
 }
@@ -961,11 +986,13 @@ func (f *TextField) Access(c *AccessContext) {
 		sb = &s.Base
 	} else if cb := f.combo; cb != nil {
 		sb = &cb.Base
+	} else if d := f.date; d != nil {
+		sb = &d.Base
 	}
 	if sb != nil {
-		// The spin box's or combo box's own label or form label names
-		// it, and its tooltip describes it: the box adds no node of its
-		// own.
+		// The own label or form label of the spin box, combo box or
+		// date field names it, and its tooltip describes it: that one
+		// adds no node of its own.
 		if sb.Label != "" {
 			c.Node.Name = sb.Label
 		} else if sb.formLabel != "" {
@@ -974,6 +1001,7 @@ func (f *TextField) Access(c *AccessContext) {
 		if c.Node.Description == "" && sb.Tooltip != "" && sb.Tooltip != c.Node.Name {
 			c.Node.Description = sb.Tooltip
 		}
+		sb.formDescribe(c.Node)
 		c.Node.States |= sb.accStates()
 	}
 	// The buttons shown inside the box are child buttons, so a screen
@@ -993,6 +1021,10 @@ func (f *TextField) Access(c *AccessContext) {
 		case clearButton:
 			v.Role = a11y.RoleButton
 			v.Name = str.Clear
+		case calendarButton:
+			v.Role = a11y.RoleButton
+			v.Name = str.PickADate
+			v.States |= a11y.HasPopup
 		case revealButton:
 			v.Role = a11y.RoleToggleButton
 			v.Name = str.ShowPassword
@@ -1006,7 +1038,7 @@ func (f *TextField) Access(c *AccessContext) {
 
 // AccessRequest carries out an assistive technology request on part key
 // of the TextField (AccessActor): the field itself (key -1), or the
-// clear or reveal button inside it.
+// clear, reveal or calendar button inside it.
 func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
 	if f.Disabled() {
 		return false
@@ -1016,7 +1048,7 @@ func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
 	}
 	if key != -1 {
 		b := fieldButton(key)
-		if r.Kind != a11y.DoAction || r.Action != a11y.Click || (b != clearButton && b != revealButton) || !f.shown(b) {
+		if r.Kind != a11y.DoAction || r.Action != a11y.Click || b == noButton || !f.shown(b) {
 			return false
 		}
 		f.pressButton(b)
@@ -1359,6 +1391,9 @@ func (k *treeAccKeys[N]) row(flat []treeRow[N], key int) int {
 // Access describes the Tabs to assistive technology (Accessible).
 func (t *Tabs) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTabList
+	if t.upright() {
+		c.Node.States |= a11y.Vertical
+	}
 	for i, title := range t.titles {
 		b := gfx.Rect{H: t.headerH()} // not laid out yet
 		if i+1 < len(t.tabX) {

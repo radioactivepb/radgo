@@ -90,7 +90,7 @@ func (w *Writer) AddTrack(t media.Track) (int, error) {
 	}
 	if t.Kind == media.KindUnknown {
 		switch t.Codec {
-		case media.CodecAV1, media.CodecVP8, media.CodecVP9, media.CodecH264, media.CodecH265, media.CodecTheora, media.CodecMPEG1, media.CodecMPEG2, media.CodecMPEG4:
+		case media.CodecAV1, media.CodecVP8, media.CodecVP9, media.CodecH264, media.CodecH265, media.CodecTheora, media.CodecMPEG1, media.CodecMPEG2, media.CodecMPEG4, media.CodecMJPEG:
 			t.Kind = media.KindVideo
 		case media.CodecWebVTT, media.CodecText, media.CodecASS, media.CodecPGS, media.CodecVobSub, media.CodecDVBSub:
 			t.Kind = media.KindSubtitle
@@ -241,7 +241,11 @@ func (w *Writer) trackEntry(e *ElementWriter, wt wtrack) {
 		e.String(idLanguage, "und")
 	}
 	e.String(idCodecID, codecID(t))
-	if len(t.CodecPrivate) > 0 {
+	if codecID(t) == "A_WAVPACK4" {
+		// Its packets may carry the correction of hybrid sound.
+		e.Uint(idMaxBlockAddID, 1)
+	}
+	if len(t.CodecPrivate) > 0 && t.Codec != media.CodecMJPEG {
 		e.Bytes(idCodecPrivate, t.CodecPrivate)
 	}
 	if t.CodecDelay > 0 && t.SampleRate > 0 || t.CodecDelay > 0 && t.Codec == media.CodecOpus {
@@ -262,6 +266,12 @@ func (w *Writer) trackEntry(e *ElementWriter, wt wtrack) {
 		e.Master(idVideo, func(e *ElementWriter) {
 			e.Uint(idPixelWidth, uint64(t.Width))
 			e.Uint(idPixelHeight, uint64(t.Height))
+			if f := t.CodecPrivate; t.Codec == media.CodecMJPEG && len(f) == 2 && f[0] == 2 {
+				e.Uint(idFlagInterlaced, 1)
+				if f[1] == 1 || f[1] == 6 { // the others aren't QuickTime's
+					e.Uint(idFieldOrder, uint64(f[1]))
+				}
+			}
 			if t.DisplayWidth > 0 && t.DisplayHeight > 0 {
 				e.Uint(idDisplayWidth, uint64(t.DisplayWidth))
 				e.Uint(idDisplayHeight, uint64(t.DisplayHeight))
@@ -375,7 +385,7 @@ func (w *Writer) WritePacket(p media.Packet) error {
 	// Subtitle and data blocks have no frame size or default duration to
 	// derive a duration from, so theirs is stored as BlockDuration.
 	keepDur := dur > 0 && wt.t.Kind != media.KindVideo && wt.t.Kind != media.KindAudio
-	if trim > 0 || keepDur {
+	if trim > 0 || keepDur || len(p.Additional) > 0 {
 		flags := byte(0)
 		if p.Discard {
 			flags |= 0x08
@@ -389,6 +399,16 @@ func (w *Writer) WritePacket(p media.Packet) error {
 		}
 		if trim > 0 {
 			g.Int(idDiscardPadding, trim)
+		}
+		if len(p.Additional) > 0 {
+			var more, all ElementWriter
+			more.Bytes(idBlockAdditional, p.Additional)
+			all.Bytes(idBlockMore, more.Buf)
+			g.Bytes(idBlockAdditions, all.Buf)
+			// A BlockGroup without a reference is a key frame.
+			if !p.Key && isVideo {
+				g.Int(idReferenceBlock, -max(dur, 1))
+			}
 		}
 		var e ElementWriter
 		e.Bytes(idBlockGroup, g.Buf)

@@ -20,8 +20,9 @@ type cocoaRender struct {
 	windowRender
 	alpha bool // r's content can be see-through; it stays so
 
-	bright bool      // the layer wants to show what is brighter than white
-	usual  darwin.ID // what its preferredDynamicRange was before
+	bright     bool      // the layer wants to show what is brighter than white
+	rangeWas   darwin.ID // its preferredDynamicRange before, a constant
+	toneMapWas darwin.ID // and its toneMapMode
 }
 
 func (cw *cocoaWindow) rendering() *windowRender { return &cw.gpu.windowRender }
@@ -197,21 +198,27 @@ func (cw *cocoaWindow) applyBright() {
 	tx.Send("begin")
 	tx.Send("setDisableActions:", true)
 	defer tx.Send("commit")
-	if high := darwin.Global("CADynamicRangeHigh"); high != 0 && can("setPreferredDynamicRange:") { // from macOS 26 on
-		if g.usual == 0 {
-			g.usual = l.Send("preferredDynamicRange") // a constant
+	// swap gives a property another value while g.bright is set.
+	swap := func(name, setter, value string, was *darwin.ID) bool {
+		v := darwin.Global(value)
+		if v == 0 || !can(setter) {
+			return false
+		}
+		if *was == 0 {
+			*was = l.Send(name)
 		}
 		if !g.bright {
-			high = g.usual
+			v = *was
 		}
-		l.Send("setPreferredDynamicRange:", high)
-	} else if can("setWantsExtendedDynamicRangeContent:") {
+		l.Send(setter, v)
+		return true
+	}
+	// From macOS 26 on; before that only the other one is there.
+	if !swap("preferredDynamicRange", "setPreferredDynamicRange:", "CADynamicRangeHigh", &g.rangeWas) && can("setWantsExtendedDynamicRangeContent:") {
 		l.Send("setWantsExtendedDynamicRangeContent:", g.bright)
 	}
-	// The Renderer has made the picture fit for the screen.
-	if never := darwin.Global("CAToneMapModeNever"); never != 0 && g.bright && can("setToneMapMode:") { // from macOS 15 on
-		l.Send("setToneMapMode:", never)
-	}
+	// The Renderer has made the picture fit for the screen. From macOS 15 on.
+	swap("toneMapMode", "setToneMapMode:", "CAToneMapModeNever", &g.toneMapWas)
 }
 
 func (cw *cocoaWindow) rendererInfo() RendererInfo {

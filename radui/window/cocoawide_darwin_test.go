@@ -105,28 +105,42 @@ func TestWideSurfaceE2E(t *testing.T) {
 		wide := look()
 		show(false)
 		again := look()
-		// differ returns the largest difference of a colour, and where.
-		differ := func(a, b *image.RGBA) (most int, at image.Point) {
-			r := a.Rect.Intersect(b.Rect).Inset(24) // round corners, the pointer's edge
+		// differ returns the largest difference of a colour between two rows of
+		// patches, where, and the mean one.
+		differ := func(b *image.RGBA, from, to int) (most int, at image.Point, mean float64) {
+			r := first.Rect.Intersect(b.Rect)
+			r.Min.Y, r.Max.Y = r.Max.Y*from/4, r.Max.Y*to/4
+			r = r.Inset(24) // round corners, and the edges between the patches
+			n := 0
 			for y := r.Min.Y; y < r.Max.Y; y++ {
 				for x := r.Min.X; x < r.Max.X; x++ {
-					p, q := a.RGBAAt(x, y), b.RGBAAt(x, y)
-					for _, d := range []int{int(p.R) - int(q.R), int(p.G) - int(q.G), int(p.B) - int(q.B)} {
+					p, q := first.RGBAAt(x, y), b.RGBAAt(x, y)
+					for _, d := range []int{int(q.R) - int(p.R), int(q.G) - int(p.G), int(q.B) - int(p.B)} {
+						mean += float64(d)
+						n++
 						if d = max(d, -d); d > most {
 							most, at = d, image.Pt(x, y)
 						}
 					}
 				}
 			}
-			return most, at
+			return most, at, mean / float64(max(n, 1))
 		}
-		if d, at := differ(first, again); d > 0 {
-			t.Logf("the screen itself changed by %d at %v", d, at)
-		}
-		d, at := differ(first, wide)
-		t.Logf("%v: off by %d", first.Rect, d)
-		if d > 1 {
-			t.Errorf("%v: %v is shown with bytes, %v with floats", at, first.RGBAAt(at.X, at.Y), wide.RGBAAt(at.X, at.Y))
+		for _, c := range []struct {
+			what           string
+			from, to, most int
+		}{
+			{"opaque", 0, 2, 1},
+			// A colour that is multiplied by its alpha and then rounded to a byte
+			// is off by more than one of a byte.
+			{"see-through", 2, 4, 2},
+		} {
+			itself, _, _ := differ(again, c.from, c.to)
+			d, at, mean := differ(wide, c.from, c.to)
+			t.Logf("%s: off by %d at most, %.2f in the mean; without a change by %d", c.what, d, mean, itself)
+			if d > c.most || math.Abs(mean) > 0.5 {
+				t.Errorf("%s, %v: %v is shown with bytes, %v with floats", c.what, at, first.RGBAAt(at.X, at.Y), wide.RGBAAt(at.X, at.Y))
+			}
 		}
 	})
 }

@@ -1209,7 +1209,7 @@ func TestCocoaRenderBright(t *testing.T) {
 		l.SetBright(true)
 		on := wants()
 		t.Logf("layer: %q, then %q", before, on)
-		if on == before || can("toneMapMode") && !strings.HasSuffix(on, "ever") {
+		if on == before || can("toneMapMode") && !strings.HasSuffix(on, "never") {
 			t.Errorf("the layer has %q, before %q", on, before)
 		}
 		f.w.SetTranslucent(true)
@@ -1221,7 +1221,7 @@ func TestCocoaRenderBright(t *testing.T) {
 		}
 		l = f.window().layer
 		l.SetBright(false)
-		if got := wants(); strings.Fields(got + " -")[0] != strings.Fields(before + " -")[0] {
+		if got := wants(); got != before {
 			t.Errorf("the layer has %q, before %q", got, before)
 		}
 	})

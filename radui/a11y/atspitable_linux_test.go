@@ -155,3 +155,25 @@ func TestAtspiTableHuge(t *testing.T) {
 		t.Errorf("index %v", out[0])
 	}
 }
+
+// A slider that steps by parts of one says its value with them.
+func TestValueText(t *testing.T) {
+	for _, c := range []struct {
+		role Role
+		v    Value
+		want string
+	}{
+		{RoleSlider, Value{Step: 0.1, Now: 3.1000000000000001}, "3.1"},
+		{RoleSlider, Value{Step: 0.1, Now: 3}, "3"},
+		{RoleSlider, Value{Step: 0.25, Now: 3.25}, "3.25"},
+		{RoleSlider, Value{Step: 0.1, Now: 2.5, Text: "2:30"}, "2:30"},
+		{RoleSlider, Value{Step: 1, Now: 3}, ""},
+		{RoleSlider, Value{Now: 3}, ""},
+		{RoleSlider, Value{Step: 0.1, Now: math.NaN()}, ""},
+		{RoleProgressBar, Value{Step: 0.01, Now: 0.5}, ""},
+	} {
+		if got := valueText(&Node{Role: c.role, Value: &c.v}); got != c.want {
+			t.Errorf("%v %+v: %q, want %q", c.role, c.v, got, c.want)
+		}
+	}
+}

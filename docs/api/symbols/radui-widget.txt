@@ -2257,6 +2257,7 @@ field Strings.LoadingImage string
 field Strings.Location string
 field Strings.MatchCase string
 field Strings.Maximize string
+field Strings.Maximized string  (experimental)
 field Strings.Minimize string
 field Strings.Minute string
 field Strings.Modified string
@@ -2299,6 +2300,7 @@ field Strings.ReplaceWith string
 field Strings.ResetAllShortcuts string
 field Strings.ResetShortcuts string
 field Strings.Restore string
+field Strings.Restored string  (experimental)
 field Strings.Retry string
 field Strings.RichBold string
 field Strings.RichBulletedList string

@@ -559,6 +559,15 @@ func (w *InnerWindow) key(e *KeyEvent) bool {
 			return false
 		}
 		w.SetMaximized(!w.maximized)
+		// The frame keeps the focus and its name: nothing else tells a
+		// screen reader what the key did.
+		if r := w.Root(); r != nil {
+			said := stringsOf(w).Restored
+			if w.maximized {
+				said = stringsOf(w).Maximized
+			}
+			r.Announce(said, a11y.Polite)
+		}
 		return true
 	case window.KeyW:
 		if m != window.ModCtrl || w.noClose {

@@ -1262,13 +1262,33 @@ func (a *Adapter) property(t target, iface, name string) (any, bool) {
 	case ifValue + ".CurrentValue":
 		return t.n.Value.Now, true
 	case ifValue + ".Text":
-		return t.n.Value.Text, true
+		return valueText(t.n), true
 	case ifText + ".CharacterCount":
 		return int32(utf8.RuneCountInString(t.n.Text.Value)), true
 	case ifText + ".CaretOffset":
 		return int32(runes(t.n.Text.Value, t.n.Text.Caret)), true
 	}
 	return nil, false
+}
+
+// valueText is a value in words: the node's own, or, for a slider that
+// steps by parts of one, the number with the step's decimals. Orca says a
+// value of 1 or more without text as a whole number, so 3.1 and 3.2 both
+// as 3.
+func valueText(n *Node) string {
+	v := n.Value
+	if v.Text != "" || n.Role != RoleSlider || !(v.Step > 0 && v.Step < 1) {
+		return v.Text
+	}
+	p := 10.0
+	for p < 1e4 && math.Abs(v.Step*p-math.Round(v.Step*p)) > 1e-6 {
+		p *= 10
+	}
+	x := math.Round(v.Now*p) / p
+	if math.IsNaN(x) || math.IsInf(x, 0) {
+		return ""
+	}
+	return strconv.FormatFloat(x, 'f', -1, 64)
 }
 
 func locale() string {

@@ -51,6 +51,14 @@ type Strings struct {
 	Maximize string // "Maximize"
 	Restore  string // "Restore"
 
+	// What a screen reader is told when a key maximizes an InnerWindow or
+	// puts it back.
+	//
+	// Experimental: new in 1.5, may change in a minor release.
+	Maximized string // "Maximized"
+	// Experimental: new in 1.5, may change in a minor release.
+	Restored string // "Restored"
+
 	// More is the accessible name of a Toolbar's overflow button and of
 	// a Breadcrumb's more button (when its MoreLabel is empty).
 	More string // "More"
@@ -328,6 +336,8 @@ var englishStrings = Strings{
 	Minimize:                  "Minimize",
 	Maximize:                  "Maximize",
 	Restore:                   "Restore",
+	Maximized:                 "Maximized",
+	Restored:                  "Restored",
 	Remove:                    "Remove",
 	BannerInformation:         "Information",
 	BannerWarning:             "Warning",

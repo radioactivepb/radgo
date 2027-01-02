@@ -126,6 +126,10 @@ func demoMedia(g *gallery) widget.Widget {
 
 func demoDateField(g *gallery) widget.Widget {
 	due := widget.NewDateField(time.Now().AddDate(0, 0, 7), func(day time.Time) {
+		if day.IsZero() { // emptied, or not a day that counts
+			g.say("No due date")
+			return
+		}
 		g.say("Due " + day.Format("January 2, 2006"))
 	})
 	due.Validate = func(day time.Time) error {

@@ -3248,6 +3248,7 @@ field Strings.DefaultTone string
 field Strings.Flags string
 field Strings.Food string
 field Strings.Grid string
+field Strings.NoFont string
 field Strings.NoResults string
 field Strings.Objects string
 field Strings.People string

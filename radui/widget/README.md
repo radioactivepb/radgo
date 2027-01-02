@@ -8822,7 +8822,7 @@ DateField is a field a date is typed into, with a button that opens a calendar: 
 
 The date is written in numbers, in the order of the locale (the Root's, or the calendar's Locale): 12/31/2027 in the United States, 31.12.2027 in Germany. The year first, as in 2027\-12\-31, is read everywhere, a two\-digit year is the one within 80 years back and 19 ahead, and a date without a year is in this year. The placeholder shows the order.
 
-The typed date counts when the user presses Enter or leaves the field. Text that is not a date, or a day the calendar does not allow (Calendar: Min, Max, DayDisabled), shows a message under the field, and Selected is then the zero time. ValidateAll checks it as it does a TextField.
+The typed date counts when the user presses Enter or leaves the field. Text that is not a date, or a day the calendar does not allow (Calendar: Min, Max, DayDisabled), shows a message under the field, and Selected is then the zero time, as it is for a day that Validate refuses. ValidateAll checks it as it does a TextField.
 
 Down or Alt\+Down opens the calendar. Make one with NewDateField; the zero DateField is not usable.
 
@@ -8831,9 +8831,11 @@ Experimental: new in 1.5, may change in a minor release.
 ```go
 type DateField struct {
     Base
-    // OnChange is called when the user changes the date: by typing one
-    // (the zero time for none, or for text that is not one) or by
-    // picking it in the calendar. SetSelected does not call it.
+    // OnChange is called when the user changes the date, by typing one
+    // or by picking it in the calendar. The day is the zero time when
+    // there is none: the field is empty, its text is not a date, or the
+    // calendar or Validate refuses the day. SetSelected does not call
+    // it.
     OnChange func(day time.Time)
     // Validate, if set, checks the day on top of the calendar's limits,
     // as TextField.Validate checks text: the zero time is an empty

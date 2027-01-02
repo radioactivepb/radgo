@@ -15,7 +15,8 @@
 // The picker hides emoji that the fonts it draws with cannot show as one
 // colour glyph (see CanDraw), as the system pickers do: emoji data is
 // often newer than the installed emoji font, and Windows has no flags.
-// Options.Show changes that.
+// Options.Show changes that. With no colour emoji font at all, the
+// picker says so (Strings.NoFont) instead of showing an empty grid.
 //
 // # Quick start
 //

@@ -44,9 +44,11 @@ Experimental: new in 1.3.
 - [Variables](<#variables>)
 - [type File](<#File>)
   - [func Open(r io.Reader) (\*File, error)](<#Open>)
+  - [func (f \*File) Attachments() []media.Attachment](<#File.Attachments>)
   - [func (f \*File) Chapters() []media.Chapter](<#File.Chapters>)
   - [func (f \*File) Duration() time.Duration](<#File.Duration>)
   - [func (f \*File) Format() string](<#File.Format>)
+  - [func (f \*File) ReadAttachment(i int) ([]byte, error)](<#File.ReadAttachment>)
   - [func (f \*File) ReadPacket() (media.Packet, error)](<#File.ReadPacket>)
   - [func (f \*File) Reader() media.Demuxer](<#File.Reader>)
   - [func (f \*File) Seek(track int, t time.Duration) error](<#File.Seek>)
@@ -156,6 +158,17 @@ true
 </p>
 </details>
 
+<a name="File.Attachments"></a>
+### func (\*File) Attachments
+
+```go
+func (f *File) Attachments() []media.Attachment
+```
+
+Attachments returns the files inside the file, which Matroska files can have, such as the fonts of their subtitles. Like those of a matroska.Reader they need an io.ReadSeeker. Do not change the slice.
+
+Experimental: new in 1.5.
+
 <a name="File.Chapters"></a>
 ### func (\*File) Chapters
 
@@ -182,6 +195,17 @@ func (f *File) Format() string
 ```
 
 Format names the kind of file: MP4, Matroska, Ogg, MPEGTS, MPEGPS, AVI or FLV.
+
+<a name="File.ReadAttachment"></a>
+### func (\*File) ReadAttachment
+
+```go
+func (f *File) ReadAttachment(i int) ([]byte, error)
+```
+
+ReadAttachment reads a file that Attachments lists, by its place there. The next packet stays the same.
+
+Experimental: new in 1.5.
 
 <a name="File.ReadPacket"></a>
 ### func (\*File) ReadPacket

@@ -304,8 +304,11 @@ type SequenceHeader struct {
     Profile             int
     StillPicture        bool
     ReducedStillPicture bool
-    MaxWidth            int
-    MaxHeight           int
+
+    // MaxWidth and MaxHeight are the largest size of a frame, though some
+    // encoders write frames that are a few pixels larger.
+    MaxWidth  int
+    MaxHeight int
 
     BitDepth                int
     Monochrome              bool

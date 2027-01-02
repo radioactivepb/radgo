@@ -63,6 +63,8 @@ type glyfLoader struct {
 	vary  bool // apply gvar deltas
 	work  int  // deltas applied, against maxGvarWork
 	loads int  // glyphs visited so far
+	// points is how many points and contours the simple glyphs had.
+	points int
 	// pts holds every point loaded so far, transformed, in glyf order:
 	// point-matched components index into it.
 	pts []Point
@@ -152,6 +154,7 @@ func simpleGlyph(d data, g, nContours int, l *glyfLoader, t xform, ph [2]float32
 	if nPoints > len(d) { // every point needs at least one flag byte
 		return ph, fmt.Errorf("%w: too many points", ErrMalformed)
 	}
+	l.points += nPoints + nContours
 	flags := grow(sc.flags, nPoints)
 	sc.flags = flags
 	for i := 0; i < nPoints; {

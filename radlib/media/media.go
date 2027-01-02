@@ -242,6 +242,17 @@ type Chapter struct {
 	Language   string // of the title, as Track.Language
 }
 
+// Attachment is a file inside a video file, such as a font for its subtitles
+// or a cover.
+//
+// Experimental: new in 1.5.
+type Attachment struct {
+	Name        string
+	MediaType   string // such as "font/ttf"; files often have older names
+	Description string
+	Size        int64
+}
+
 // Demuxer is implemented by the container readers.
 type Demuxer interface {
 	// Tracks returns the file's tracks. Do not change the slice.

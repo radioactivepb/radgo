@@ -332,9 +332,13 @@ func (s *service708) define(id int, p []byte) {
 	w := s.win[id]
 	s.cur = id
 	// A definition is sent again and again, for receivers that begin in
-	// between. One that says nothing new is ignored: the window may have
-	// been shown, hidden or justified since.
+	// between. One that says nothing new leaves the window as it is: it may
+	// have been shown or justified since. But a hidden window that is
+	// defined as a visible one shows again, as in other decoders.
 	if w != nil && w.def == [6]byte(p) {
+		if p[0]&0x20 != 0 && !w.visible {
+			w.visible, s.now = true, true
+		}
 		return
 	}
 	rows := min(int(p[3]&0x0f)+1, maxRows708)

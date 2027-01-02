@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"unsafe"
 	"weak"
 
 	"git.radon.win/radon/radgo/internal/undojoin"
@@ -231,9 +232,12 @@ func New(text []byte) *Buffer {
 	return b
 }
 
-// NewString returns a buffer holding s.
+// NewString returns a buffer holding s, which it keeps as InsertString does.
 func NewString(s string) *Buffer {
-	return New([]byte(s))
+	if len(s) < sharedText {
+		return New([]byte(s))
+	}
+	return New(stringBytes(s))
 }
 
 // NewFromReader returns a buffer holding everything read from r.
@@ -248,14 +252,21 @@ func NewFromReader(r io.Reader) (*Buffer, error) {
 // Snapshot returns the current text as an unchanging Snapshot, in O(1).
 func (b *Buffer) Snapshot() Snapshot { return b.cur }
 
+// stringBytes returns the bytes of s, which nothing may write to. Nothing in
+// this package writes to the bytes of a piece.
+func stringBytes(s string) []byte { return unsafe.Slice(unsafe.StringData(s), len(s)) }
+
 // Insert inserts text at off.
 func (b *Buffer) Insert(off int, text []byte) {
 	b.edit(off, 0, text, kindType)
 }
 
-// InsertString inserts s at off.
+// InsertString inserts s at off. A long string, of a megabyte and more, isn't
+// copied, so it costs no memory beside the string itself. One that was made of
+// bytes with package unsafe must keep them as they are for as long as the
+// Buffer, or a Snapshot of it, is in use.
 func (b *Buffer) InsertString(off int, s string) {
-	b.edit(off, 0, []byte(s), kindType)
+	b.editString(off, 0, s, kindType)
 }
 
 // Delete removes n bytes at off.
@@ -268,9 +279,10 @@ func (b *Buffer) Replace(off, n int, text []byte) {
 	b.edit(off, n, text, kindOther)
 }
 
-// ReplaceString replaces n bytes at off with s.
+// ReplaceString replaces n bytes at off with s, which it keeps as
+// InsertString does.
 func (b *Buffer) ReplaceString(off, n int, s string) {
-	b.edit(off, n, []byte(s), kindOther)
+	b.editString(off, n, s, kindOther)
 }
 
 // SetText replaces the whole text with text, as one undo step. Marks move
@@ -315,6 +327,22 @@ func (b *Buffer) Apply(edits []Edit) error {
 }
 
 func (b *Buffer) edit(off, n int, text []byte, kind stepKind) {
+	b.editShared(off, n, text, kind, false)
+}
+
+// sharedText is the length from which an inserted string is used where it
+// is, rather than copied: a file that an app holds as a string, and that an
+// editor and its highlighter each have a Buffer of, is then in memory once.
+// Shorter ones are copied, as they may be small parts of a long string, which
+// they would keep.
+const sharedText = 1 << 20
+
+func (b *Buffer) editString(off, n int, s string, kind stepKind) {
+	b.editShared(off, n, stringBytes(s), kind, len(s) >= sharedText)
+}
+
+// editShared is edit. With shared set text never changes, and is kept.
+func (b *Buffer) editShared(off, n int, text []byte, kind stepKind, shared bool) {
 	if off < 0 || n < 0 || off+n > b.Len() || off+n < off {
 		panic("buffer: edit out of range")
 	}
@@ -331,7 +359,9 @@ func (b *Buffer) edit(off, n int, text []byte, kind stepKind) {
 
 	l, rest := split(old, off)
 	_, r := split(rest, n)
-	if len(text) > 0 {
+	if shared {
+		l = join2(l, build(chunk(text, -1)))
+	} else if len(text) > 0 {
 		l = b.appendText(l, text)
 	}
 	b.cur.root = join2(l, r)

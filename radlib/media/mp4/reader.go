@@ -111,7 +111,9 @@ type trackState struct {
 	id        uint32
 	idx       int
 	timescale uint32
-	shift     int64 // edit list media_time subtracted from timestamps (video)
+	shift     int64 // subtracted from the sample times for the edit list
+	skip      int64 // media time at which the presentation begins (not of sound)
+	delay     int64 // how much later than the movie the track begins
 	dtsShift  int64 // subtracted from decode times so they never pass presentation times (negative composition offsets)
 	dtsFixed  bool
 	runs      []run    // the samples
@@ -347,8 +349,10 @@ func (rd *Reader) payload(b box, limit int64) ([]byte, error) {
 // Tracks returns the tracks, in moov order. Timestamps are in each
 // track's media timescale. For audio, CodecDelay holds the edit list's
 // start offset (encoder priming) in samples and timestamps are not
-// shifted; for video the edit list's offset is subtracted, so the first
-// shown frame is at time 0.
+// shifted by it; for video the edit list's offset is subtracted, so the first
+// shown frame is at time 0. A track that the edit list starts late, with
+// empty edits, has that time added to its timestamps. Track.Duration is the
+// length of what the track holds, without that time.
 func (rd *Reader) Tracks() []media.Track { return rd.tracks }
 
 func (rd *Reader) parseMoov(p []byte) error {
@@ -565,11 +569,18 @@ func rotation(m [9]int32) int {
 	return 0
 }
 
+// An empty edit that says more than this is taken for damage.
+const maxDelay = 24 * 60 * 60 // seconds
+
+// applyEdits reads an edit list. Empty edits before the first other one delay
+// the track; the media time of that one is where the track begins. Later gaps,
+// repeats and rates are not followed.
 func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
 	r := bits{b: el}
 	v, _ := r.fullBox()
 	n := r.u32()
 	var total int64
+	var empty uint64 // in the movie's time base
 	edits := 0
 	start := int64(-1)
 	for i := uint32(0); i < n && !r.err && i < 1<<16; i++ {
@@ -581,8 +592,15 @@ func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
 			segDur, mt = uint64(r.u32()), int64(int32(r.u32()))
 		}
 		r.u32() // rate
-		if mt == -1 {
-			continue // empty edit (delay): ignored
+		if r.err {
+			break
+		}
+		if mt < 0 {
+			if mt == -1 && edits == 0 {
+				empty += min(segDur, 1<<48)
+				empty = min(empty, 1<<48)
+			}
+			continue
 		}
 		edits++
 		if start < 0 {
@@ -592,6 +610,12 @@ func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
 			total += int64(segDur)
 		}
 	}
+	if rd.movieTS > 0 && ts.timescale > 0 && empty/uint64(rd.movieTS) < maxDelay {
+		// To the nearest tick of the track, as FFmpeg does.
+		scale, movie := uint64(ts.timescale), uint64(rd.movieTS)
+		ts.delay = int64(empty/movie*scale + (empty%movie*scale+movie/2)/movie)
+	}
+	ts.shift = -ts.delay
 	if start > 0 {
 		if t.Kind == media.KindAudio {
 			t.CodecDelay = start * int64(max(t.SampleRate, 1)) / int64(ts.timescale)
@@ -599,7 +623,8 @@ func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
 				t.CodecDelay = start
 			}
 		} else {
-			ts.shift = start
+			ts.skip = start
+			ts.shift += start
 		}
 	}
 	if total > 0 && rd.movieTS > 0 {
@@ -615,6 +640,21 @@ func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
 	} else if start > 0 && t.Duration > start {
 		t.Duration -= start
 	}
+}
+
+// Duration returns how long the movie plays: to where the last of its tracks
+// ends, with the time that an edit list delays a track by. 0 means that the
+// file does not say.
+//
+// Experimental: new in 1.5.
+func (rd *Reader) Duration() time.Duration {
+	var d time.Duration
+	for _, ts := range rd.ti {
+		if t := &rd.tracks[ts.idx]; t.Duration > 0 && t.Duration < 1<<62 {
+			d = max(d, media.ToDuration(t.Duration+ts.delay, int64(ts.timescale)))
+		}
+	}
+	return d
 }
 
 // samplesLeft is how many more samples that a table lists all tracks
@@ -896,10 +936,10 @@ func (rd *Reader) fragmentDurations() {
 	}
 	for _, ts := range rd.byID {
 		t := &rd.tracks[ts.idx]
-		if t.Duration != 0 || ts.fragDTS <= ts.shift {
+		if t.Duration != 0 || ts.fragDTS <= ts.skip {
 			continue
 		}
-		t.Duration = ts.fragDTS - max(ts.shift, 0)
+		t.Duration = ts.fragDTS - ts.skip
 		if t.Kind == media.KindVideo && t.FrameRate == 0 && ts.count > 1 && ts.fragDTS > 0 {
 			t.FrameRate = float64(ts.count) * float64(ts.timescale) / float64(ts.fragDTS)
 		}

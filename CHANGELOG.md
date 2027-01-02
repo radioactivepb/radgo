@@ -22,10 +22,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/mjpeg (new, Experimental): decodes Motion JPEG, interlaced and QuickTime's A and B kinds too, with the same samples as FFmpeg.
 - video/decode, media/player: play Theora and Motion JPEG. The player opens Ogg files with Theora.
 - media (Experimental): CodecMJPEG, CodecTeletext, CodecCEA608 and CodecCEA708. media/avi, media/mp4 and media/matroska name Motion JPEG in all its usual forms. media/mp4 names caption tracks "eia_608" and "eia_708", where it gave "c608" and "c708".
+- media/mp4: tracks that an edit list starts late are no longer played early: Reader gives their packets, chapters and Seek the later times. Reader.Duration (Experimental) counts the delay.
 - media/ogg: Seek in Theora lands on a key frame, no longer between two.
 - media/dash (new, Experimental): plays MPEG-DASH streams, static and live, in MP4 and WebM, and changes the picture's size by the measured speed.
 - media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
-- media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
+- media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
 - video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), and as few cores as it needs (#736).
 - net/mdns: on Windows Browse and ResolveService work, through Windows' own mDNS service, which needs no firewall rule. The Responder and Resolve work there too, through sockets. On every system it sends on all network interfaces, not only on the one the system picks.
 - net/airplay: Browse finds speakers on Windows.

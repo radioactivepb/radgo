@@ -135,7 +135,7 @@ func Open(r io.Reader) (*File, error) {
 		if err != nil {
 			return nil, err
 		}
-		f.r, f.title, f.chapters = d, d.Title, d.Chapters()
+		f.r, f.title, f.chapters, f.duration = d, d.Title, d.Chapters(), d.Duration()
 		f.tracks = slices.Clone(d.Tracks())
 		for i := range f.tracks {
 			if generic(f.tracks[i].Name) {

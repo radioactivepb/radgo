@@ -80,8 +80,8 @@ func TestIndexMatch(t *testing.T) {
 	}
 	// Only the named families' cmaps are read when one has it.
 	for i, f := range fonts {
-		if c.read[i] != (f.Family == "Inter" || f.Family == "DejaVu Sans") {
-			t.Errorf("font %d (%s) read = %v", i, f.Family, c.read[i])
+		if read := c.sets[i].read.Load(); read != (f.Family == "Inter" || f.Family == "DejaVu Sans") {
+			t.Errorf("font %d (%s) read = %v", i, f.Family, read)
 		}
 	}
 	// Otherwise any font that has it.
@@ -183,9 +183,9 @@ func TestIndexMatchTextNoGlyph(t *testing.T) {
 	x = NewIndex(fonts, nil)
 	last := len(fonts) - 1
 	for i := range fonts {
-		x.read[i] = true
+		x.sets[i].once.Do(func() {})
 	}
-	x.sets[last] = sfnt.RangeSet{{Lo: '\n', Hi: '\n'}, {Lo: 0x200D, Hi: 0x200D}, {Lo: 0xFE0F, Hi: 0xFE0F}, {Lo: 0xFFFD, Hi: 0xFFFD}}
+	x.sets[last].set = sfnt.RangeSet{{Lo: '\n', Hi: '\n'}, {Lo: 0x200D, Hi: 0x200D}, {Lo: 0xFE0F, Hi: 0xFE0F}, {Lo: 0xFFFD, Hi: 0xFFFD}}
 	for _, r := range only {
 		if f, ok := x.Match(r, []string{"Inter"}, 400, false); !ok || f != fonts[last] {
 			t.Errorf("Match(%U) = %q %v, want the font that has it", r, f.Family, ok)

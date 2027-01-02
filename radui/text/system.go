@@ -45,7 +45,9 @@ type Catalog struct {
 	// For the scripts that the fonts of fallbackFamilies lack.
 	index   *sysfont.Index    // over all; made when a script needs a font
 	scripts map[string]string // family by lang, for the scripts looked for; "" for none
-	han     map[string]string // family by kind of Han characters, likewise
+	// preferred are the families of sysfont.Preferred by lang.
+	preferred map[string][]string
+	han       map[string]string // family by kind of Han characters, likewise
 }
 
 // ScanFonts scans the platform font directories and returns the Catalog.
@@ -87,7 +89,8 @@ func (c *Catalog) ui(weight int, italic bool) ([]*Font, error) {
 		names = []string{"SFNSItalic.ttf", "SFNS.ttf"}
 	}
 	for _, name := range names {
-		i := slices.IndexFunc(c.all, func(f sysfont.Font) bool { return f.Path == filepath.Join(macFontDir, name) })
+		path := filepath.Join(macFontDir, name)
+		i := slices.IndexFunc(c.all, func(f sysfont.Font) bool { return f.Path == path })
 		if i < 0 {
 			continue
 		}

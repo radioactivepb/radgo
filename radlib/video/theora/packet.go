@@ -419,6 +419,9 @@ func (p *packet) readLevels(r *bitReader) {
 // the ends of as many blocks as the rest says.
 const endToken = 0x80
 
+// maxFree is how many tokens of no bits readTokens takes for each block.
+const maxFree = 4
+
 // Tokens from 7 on, by their number: the bits that follow the code, the least
 // amount, and the zeros before it (table 7.38).
 var (
@@ -451,6 +454,10 @@ var groups = func() (g [64]uint8) {
 // matter for reading it, only how many blocks there are for a coefficient. So
 // the tokens stay in lists by plane and coefficient, and each block takes its own
 // out of them later.
+//
+// A list can't be much longer than the packet: blocks end where the packet does,
+// and tokens that take no bits, which a table of one code has, are only for
+// maxFree coefficients of a block. No encoder writes such a table.
 func (p *packet) readTokens(r *bitReader) {
 	var waiting [3][65]int // the blocks that need a token for each coefficient
 	left := 0              // blocks that don't have all
@@ -458,6 +465,7 @@ func (p *packet) readTokens(r *bitReader) {
 		waiting[i][0] = len(p.planes[i].coded)
 		left += len(p.planes[i].coded)
 	}
+	free := maxFree * left
 	tokens := p.tokens[:0]
 	ends := 0 // blocks that are still to end, from a token before
 	var code [2]int
@@ -470,6 +478,11 @@ func (p *packet) readTokens(r *bitReader) {
 			pl.starts[zz] = len(tokens)
 			table := &p.setup.tables[16*int(groups[zz])+code[min(i, 1)]]
 			count := &waiting[i]
+			if l := table.look[0]; l.length == 0 && l.token >= 7 && tokenBits[l.token] == 0 {
+				if free -= max(count[zz]-ends, 0); free < 0 {
+					ends, p.damaged = left, true
+				}
+			}
 			for n := count[zz]; n > 0; {
 				if ends > 0 {
 					k := min(ends, n, 1<<23)
@@ -478,6 +491,10 @@ func (p *packet) readTokens(r *bitReader) {
 					continue
 				}
 				if r.n < 48 {
+					if r.ended() {
+						ends = left
+						continue
+					}
 					r.fill()
 				}
 				l := table.look[r.acc>>56]

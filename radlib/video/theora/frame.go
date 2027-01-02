@@ -214,7 +214,15 @@ func (d *Decoder) newPacket() *packet {
 	return p
 }
 
+// maxKept is how many bytes of a packet stay for the next. That is enough for
+// all the coefficients of a frame of 1920x1080.
+const maxKept = 16 << 20
+
 func (d *Decoder) putPacket(p *packet) {
+	// A large one would take its memory as long as the decoder is there.
+	if 4*cap(p.tokens)+cap(p.data) > maxKept {
+		p.tokens, p.data = nil, nil
+	}
 	d.pools.mu.Lock()
 	d.pools.packets = append(d.pools.packets, p)
 	d.pools.mu.Unlock()

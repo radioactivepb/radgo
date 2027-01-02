@@ -24,8 +24,7 @@ const (
 	SliceSI
 )
 
-// SliceHeader is the part of a slice's header up to the marking of
-// references, 7.3.3. What comes after it only a decoder of slices needs.
+// SliceHeader is a slice's header, 7.3.3.
 type SliceHeader struct {
 	NalRefIdc uint8
 	IDR       bool // nal_unit_type is 5
@@ -49,6 +48,41 @@ type SliceHeader struct {
 	LongTermReference   bool // of an IDR picture
 	Adaptive            bool // adaptive_ref_pic_marking_mode_flag
 	MMCO                []MMCO
+
+	// What follows only decoders ask for that don't read the header themselves.
+
+	// Changes are the operations of ref_pic_list_modification for both lists.
+	Changes [2][]ListChange
+	Weights *Weights // nil without pred_weight_table
+
+	CabacInitIdc      uint8
+	QpDelta           int8
+	SwitchingP        bool // sp_for_switch_flag
+	QsDelta           int8
+	DisableDeblocking uint8 // disable_deblocking_filter_idc
+	AlphaC0OffsetDiv2 int8
+	BetaOffsetDiv2    int8
+	// Bits is the size of the NAL unit's first byte and of the header, without
+	// emulation prevention bytes.
+	Bits int
+}
+
+// ListChange is an operation of ref_pic_list_modification, 7.4.3.1.
+type ListChange struct {
+	Op    uint8  // modification_of_pic_nums_idc: 0 to 2
+	Value uint32 // abs_diff_pic_num_minus1 or long_term_pic_num
+}
+
+// Weights is pred_weight_table, 7.4.3.2. The first index is the list. Where the
+// stream has no weight it is the one that changes nothing.
+type Weights struct {
+	LumaLog2Denom, ChromaLog2Denom uint8
+	// Luma and Chroma say that a list has such weights.
+	Luma, Chroma [2]bool
+	LumaWeight   [2][32]int16
+	LumaOffset   [2][32]int16
+	ChromaWeight [2][32][2]int16
+	ChromaOffset [2][32][2]int16
 }
 
 // MMCO is a memory management control operation, 7.4.3.3.
@@ -132,9 +166,9 @@ func parseSlice(nal, buf []byte, params func(pps uint8) (*SPS, *PPS, error)) (*S
 		if !h.FieldPic && max(h.NumRefIdxL0, h.NumRefIdxL1) > 16 {
 			return nil, nil, nil, buf, bad
 		}
-		r.listModification()
+		h.Changes[0] = r.listModification()
 		if h.SliceType == SliceB {
-			r.listModification()
+			h.Changes[1] = r.listModification()
 		}
 		if h.SliceType == SliceB && pps.WeightedBipredIdc == 1 || h.SliceType != SliceB && pps.WeightedPred {
 			r.weights(h, sps)
@@ -143,45 +177,87 @@ func parseSlice(nal, buf []byte, params func(pps uint8) (*SPS, *PPS, error)) (*S
 	if h.NalRefIdc != 0 {
 		r.marking(h)
 	}
+	if pps.EntropyCodingMode && inter {
+		h.CabacInitIdc = uint8(r.ueMax(2))
+	}
+	qp := 26 + int32(pps.PicInitQpMinus26)
+	h.QpDelta = int8(r.seIn(-6*int32(sps.BitDepthLuma-8)-qp, 51-qp))
+	if h.SliceType == SliceSP || h.SliceType == SliceSI {
+		if h.SliceType == SliceSP {
+			h.SwitchingP = r.flag()
+		}
+		qs := 26 + int32(pps.PicInitQsMinus26)
+		h.QsDelta = int8(r.seIn(-qs, 51-qs))
+	}
+	if pps.DeblockingFilterControlPresent {
+		if h.DisableDeblocking = uint8(r.ueMax(2)); h.DisableDeblocking != 1 {
+			h.AlphaC0OffsetDiv2, h.BetaOffsetDiv2 = int8(r.seIn(-6, 6)), int8(r.seIn(-6, 6))
+		}
+	}
+	h.Bits = 8 + r.pos
 	if r.bad {
 		return nil, nil, nil, buf, bad
+	}
+	if pps.EntropyCodingMode {
+		r.pos = (r.pos + 7) &^ 7 // where the data begins
+	}
+	if len(buf) < headerBytes && !r.more() { // else there is more than buf
+		return nil, nil, nil, buf, fmt.Errorf("%w: a slice without data", ErrData)
 	}
 	return h, sps, pps, buf, nil
 }
 
-// listModification skips ref_pic_list_modification for one list.
-func (r *bitReader) listModification() {
+// listModification reads ref_pic_list_modification for one list.
+func (r *bitReader) listModification() (ops []ListChange) {
 	if !r.flag() {
-		return
+		return nil
 	}
 	for range 67 { // twice the fields that a list has, and the end
 		op := r.ue()
 		if op == 3 || r.bad {
-			return
+			return ops
 		}
 		if op > 5 {
 			break
 		}
-		r.ue()
+		if v := r.ue(); op <= 2 { // 4 and 5 are for other views
+			ops = append(ops, ListChange{uint8(op), v})
+		}
 	}
 	r.bad = true
+	return nil
 }
 
-// weights skips pred_weight_table.
+// weights reads pred_weight_table.
 func (r *bitReader) weights(h *SliceHeader, sps *SPS) {
+	w := &Weights{}
+	h.Weights = w
 	chroma := sps.ChromaFormatIdc != 0 && !sps.SeparateColourPlane
-	r.ueMax(7)
+	w.LumaLog2Denom = uint8(r.ueMax(7))
 	if chroma {
-		r.ueMax(7)
+		w.ChromaLog2Denom = uint8(r.ueMax(7))
 	}
-	for range int(h.NumRefIdxL0) + int(h.NumRefIdxL1) {
-		if r.flag() {
-			r.se()
-			r.se()
-		}
-		if chroma && r.flag() {
-			for range 4 {
-				r.se()
+	weight := func(offset *int16) int16 {
+		v := r.seIn(-128, 127)
+		*offset = int16(r.seIn(-128, 127))
+		return int16(v)
+	}
+	for l, n := range [2]uint8{h.NumRefIdxL0, h.NumRefIdxL1} {
+		for i := range n {
+			w.LumaWeight[l][i] = 1 << w.LumaLog2Denom
+			if r.flag() {
+				w.Luma[l] = true
+				w.LumaWeight[l][i] = weight(&w.LumaOffset[l][i])
+			}
+			if !chroma {
+				continue
+			}
+			w.ChromaWeight[l][i] = [2]int16{1 << w.ChromaLog2Denom, 1 << w.ChromaLog2Denom}
+			if r.flag() {
+				w.Chroma[l] = true
+				for j := range 2 {
+					w.ChromaWeight[l][i][j] = weight(&w.ChromaOffset[l][i][j])
+				}
 			}
 		}
 	}

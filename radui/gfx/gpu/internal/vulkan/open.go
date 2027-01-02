@@ -52,6 +52,7 @@ type Device struct {
 	lim                        limits
 	share                      bool // NewShared works
 	borrow                     bool // Planes works
+	borrowBufs                 bool // and with dma-bufs
 	syncFiles                  bool // frames end with a sync_file; else the helper waits
 	pool                       uint64
 	setLayout, layout          uint64
@@ -224,7 +225,7 @@ func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
 	}
 	d.phys, d.family, d.primary, d.render = best.phys, uint32(best.family), best.primary, best.render
 	d.extensions = best.extensions
-	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource, Card: best.id}
+	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource, Card: best.id, Node: best.render}
 	d.maxStream, d.driver = best.maxStream, best.driver
 	d.tick, d.timeMask, d.counts = best.tick, 1<<best.timeBits-1, best.counts
 	return d.findFormats(b)
@@ -409,6 +410,7 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 	}
 	d.syncFiles = sem.ExternalSemaphoreFeatures&exportable != 0
 	d.share = share && d.syncFiles
+	d.borrowBufs = share
 
 	return functions(&d.dv, func(name string) (fn, error) {
 		f, err := d.p.NewFunc(name)

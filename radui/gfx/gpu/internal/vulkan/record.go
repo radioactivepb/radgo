@@ -37,7 +37,7 @@ func (r *recorder) want(t *texture, u use) {
 	from, to := uint32(familyIgnored), uint32(familyIgnored)
 	if old.foreign != u.foreign && old.layout != layoutUndefined {
 		from, to = r.d.family, familyForeign
-		if t.lent {
+		if t.lent && !t.dmaBuf {
 			to = familyExternal
 		}
 		if old.foreign {

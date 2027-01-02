@@ -23,6 +23,7 @@ var (
 		"MESA_", "LIBGL_", "GALLIUM_", "GALLIVM_", "NIR_", "LP_", // Mesa
 		"RADV_", "ACO_", "AMD_", "INTEL_", "ANV_", "NVK_", "NOUVEAU_", "V3DV_", "V3D_", "PAN_", "PANVK_", "TU_", "VN_",
 		"__GL_", "__VK_", "__NV_", // NVIDIA
+		"LIBVA_", "NVD_", // VA-API and its driver for NVIDIA
 	}
 )
 

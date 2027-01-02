@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic/hwtest"
 )
 
 // The physical test kit runs without ffmpeg. Keep separate luma and
@@ -23,27 +24,27 @@ func TestPlaneSums(t *testing.T) {
 	var out bytes.Buffer
 	for _, path := range planeClips {
 		var data bytes.Buffer
-		c := loadClip(t, path, &data)
-		w, h := int(c.pics[0].w), int(c.pics[0].h)
+		c := hwtest.Load(t, path, &data, follow)
+		w, h := int(c.Pics[0].W), int(c.Pics[0].H)
 		format := video.NV12
-		if c.pics[0].bits == 10 {
+		if c.Pics[0].Bits == 10 {
 			format = video.P010
 		}
 		f, err := video.NewFrame(format, w, h)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i, sum := range c.sums {
+		for i, sum := range c.Sums {
 			for j := range 2 {
 				plane := f.Planes[j]
 				if n, err := data.Read(plane); err != nil || n != len(plane) {
 					t.Fatalf("%s: short plane %d at %d", path, j, i)
 				}
 			}
-			if frameSum(t, f) != sum {
+			if hwtest.Sum(t, f) != sum {
 				t.Fatalf("%s: unexpected frame layout at %d", path, i)
 			}
-			fmt.Fprintln(&out, c.name, i, sum[:8], planeSum(f, 0, false), planeSum(f, 1, false))
+			fmt.Fprintln(&out, c.Name, i, sum[:8], planeSum(f, 0, false), planeSum(f, 1, false))
 		}
 		if data.Len() != 0 {
 			t.Fatalf("%s: unused samples", path)
@@ -93,7 +94,7 @@ func reportPlanes(t *testing.T, c *clip, n int, f *video.Frame) {
 		t.Log(err)
 		return
 	}
-	prefix := fmt.Sprintf("%s %d %s ", c.name, n, c.sums[n])
+	prefix := fmt.Sprintf("%s %d %s ", c.Name, n, c.Sums[n])
 	for line := range strings.Lines(string(b)) {
 		rest, ok := strings.CutPrefix(line, prefix)
 		if !ok {

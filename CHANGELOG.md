@@ -18,6 +18,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadLib
 
+- Stable now: image/svg (reading and drawing), image/jbig2 and sys/fileop, and about 30 single names that apps rely on, such as proc.CleanEnviron, atomicfile.RenameNoReplace and vt's sized text. Still marked in image/svg: the render tree, the element tree, FromHTML, Options.Load, Parent and ClassColors.
+- net/mdns (Experimental, breaking): NewResponder takes *Options, and NewResponderWith is gone. Resolve takes *Options, nil for the defaults.
+- net/ftp (Experimental, breaking): Conn.List is ListLines. net/webdav: Conditions.IfNoneMatch is MustNotExist. text/ansi: Cut is Rows.
+- net/netrc (breaking, was Experimental): Find also returns an error for a broken file, and Options.Path naming a missing file is an error.
 - video/theora (new, Experimental): decodes Theora, with the same samples as libtheora.
 - video/mjpeg (new, Experimental): decodes Motion JPEG, interlaced and QuickTime's A and B kinds too, with the same samples as FFmpeg.
 - video/decode, media/player: play Theora and Motion JPEG. The player opens Ogg files with Theora.
@@ -48,6 +52,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadUI
 
+- Stable now: widget/tray and widget/terminal/keymap, and in window and widget: layer surfaces, SetOptionAsAlt, TitleButtons, GridView.SetSelected, List.SetSelected, Root.SetDialogOwner, Table.EditOnF2 and TitleBar.Buttons. Still marked in widget/tray: the badge, NotifyEvents, Status, the attention icon and OnScroll.
+- widget (Experimental, breaking): CodeCursorLimit, new in 1.4, is MaxCodeCursors.
 - widget (Experimental): Checkbox.SetState and State show a partly checked box. Dropdown.Placeholder shows while nothing is chosen. Drawing shows what a function paints.
 - widget (Experimental): Tabs.Side puts tabs at a side or at the bottom. DocTabs are document tabs with their pages, and TabBar.OnNew gives a + button. DateField takes a typed date. Card, upright sliders (Slider.Axis), ProgressBar.ShowPercent, Help under a form's field, and Desk with InnerWindow for windows inside a window.
 - widget (Experimental): Centered. Root.TweenRepeat, Repeat and RepeatForever repeat and reverse an animation.

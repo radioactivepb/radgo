@@ -212,7 +212,17 @@ Only Macs with Apple silicon have it: Intel Macs keep the CPU renderer.
 - **Nobody waits for the card.** Once the driver has taken a frame over
   (`waitUntilScheduled`), the system lets the screen wait for it. The app does
   wait for that, a second at most: a picture that no driver has yet would be
-  shown as it was before.
+  shown as it was before. That is so in both places where the driver can run.
+  Metal's call itself has no limit. In the helper it may take for ever, since
+  the app ends a helper that says nothing for 4 seconds. Without a helper
+  another goroutine makes the call, and the window goes on without it: the CPU
+  draws, no other window waits while the driver is stuck, and after the same 4
+  seconds the card counts as lost. Other calls of Metal have no way out there if
+  the driver hangs in them; only the helper has one for all.
+- **A frame can have several command buffers**, as programs that are timed need
+  their own. Each has only its own errors, so the ticket asks them all
+  (`ticket.look`). A queue has room for 64 that aren't done and then waits
+  without a limit, so timing stops before that (`recorder.roomy`).
 - **The app, the helper and the card share memory**, so a frame's streams are
   Metal buffers over the memory that the app writes to
   (`newBufferWithBytesNoCopy`). Nothing is copied.

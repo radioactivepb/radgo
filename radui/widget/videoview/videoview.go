@@ -10,7 +10,7 @@
 // can turn it into colours and scale it, if the window has a renderer of
 // gfx/gpu (window.Options.Renderer). Without one the processor does that:
 // for 60 pictures of 1080p a second it takes about a quarter of a core, and for
-// HDR video several cores.
+// HDR video up to a whole core.
 // Nothing runs while the player is paused or the View can't be seen. While it
 // plays the screen stays on.
 //
@@ -35,6 +35,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/sys/power"
 	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
 )
@@ -55,7 +56,8 @@ type Source interface {
 // View shows the pictures of a Source. Its natural size is that of the picture
 // in logical pixels, shrunk to the space it is given.
 //
-// Its accessible name is Base.Label. Set it to say what the video is.
+// Its accessible name is Base.Label. Set it to say what the video is, and
+// screen readers find a picture with that name.
 type View struct {
 	widget.Base
 
@@ -312,6 +314,14 @@ func (v *View) tick() {
 		return
 	}
 	v.look()
+}
+
+// Access implements widget.Accessible.
+func (v *View) Access(c *widget.AccessContext) {
+	if v.Label != "" {
+		// A group with nothing in it is passed over by Narrator.
+		c.Node.Role = a11y.RoleImage
+	}
 }
 
 // Measure implements widget.Widget.

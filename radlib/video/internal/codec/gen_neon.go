@@ -10,6 +10,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -39,6 +40,9 @@ var encodings = map[string]uint32{
 	"umlsl 8h": 0x2e20a000, "umlsl2 8h": 0x6e20a000,
 	"smull 2d": 0x0ea0c000, "smull2 2d": 0x4ea0c000, "smlal 2d": 0x0ea08000, "smlal2 2d": 0x4ea08000,
 	"add 2d": 0x4ee08400, "mla 4s": 0x4ea09400, "ushl 4s": 0x6ea04400, "uzp2 4s": 0x4e805800,
+	"fmul 4s": 0x6e20dc00, "fadd 4s": 0x4e20d400, "fsub 4s": 0x4ea0d400, "fmax 4s": 0x4e20f400, "fmin 4s": 0x4ea0f400,
+	"fsqrt 4s": 0x6ea1f800, "fcvtzs 4s": 0x4ea1b800, "scvtf 4s": 0x4e21d800, "ucvtf 4s": 0x6e21d800,
+	"uzp1 4s":   0x4e801800,
 	"sqxtun 4h": 0x2e612800, "sqxtun2 8h": 0x6e612800, "tbl 16b": 0x4e000000,
 	"uxtl 4s": 0x2f10a400, "uxtl2 4s": 0x6f10a400,
 	"dup 4s": 0x4e040c00, "dup 8h": 0x4e020c00, "dup 16b": 0x4e010c00,
@@ -700,18 +704,26 @@ func deblock(p func(string, ...any)) {
 }
 
 // writeNEON writes a file with the lines that start with an @ encoded.
-func writeNEON(name, text string) {
-	var out strings.Builder
-	for _, line := range strings.SplitAfter(text, "\n") {
+func writeNEON(name, source string) {
+	var b strings.Builder
+	for _, line := range strings.SplitAfter(source, "\n") {
 		if text, ok := strings.CutPrefix(line, "\t@ "); ok {
 			text = strings.TrimSpace(text)
 			line = fmt.Sprintf("\tWORD $0x%08x // %s\n", encode(text), text)
 		}
-		out.WriteString(line)
+		b.WriteString(line)
 	}
-	if err := os.WriteFile(name, []byte(out.String()), 0o666); err != nil {
+	if err := os.WriteFile(out(name), []byte(b.String()), 0o666); err != nil {
 		panic(err)
 	}
+}
+
+// out is where the files go: the first argument, or else this directory.
+func out(name string) string {
+	if len(os.Args) > 1 {
+		return filepath.Join(os.Args[1], name)
+	}
+	return name
 }
 
 func main() {

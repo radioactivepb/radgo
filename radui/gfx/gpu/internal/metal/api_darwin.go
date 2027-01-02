@@ -35,7 +35,8 @@ const (
 
 	countVisible = 2 // pixels that were drawn
 
-	statusCompleted = 4 // of a command buffer
+	statusScheduled = 3 // of a command buffer
+	statusCompleted = 4
 	statusError     = 5
 )
 

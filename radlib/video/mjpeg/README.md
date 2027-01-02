@@ -72,14 +72,15 @@ func main() {
 		panic(err)
 	}
 	var d mjpeg.Decoder
-	if _, err := d.Push(packet, 40); err != nil {
-		panic(err)
-	}
-	frames, err := d.Drain()
+	frames, err := d.Push(packet, 40) // those that are ready by now
 	if err != nil {
 		panic(err)
 	}
-	f := frames[0]
+	rest, err := d.Drain()
+	if err != nil {
+		panic(err)
+	}
+	f := append(frames, rest...)[0]
 	fmt.Println(f.Width, f.Height, f.Gray, f.Tag)
 	f.Release()
 }

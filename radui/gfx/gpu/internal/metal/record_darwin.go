@@ -16,8 +16,9 @@ import (
 type recorder struct {
 	d      *Device
 	f      *frame
-	buffer objc.ID // the MTLCommandBuffer
-	blit   objc.ID // the MTLBlitCommandEncoder in use, or 0
+	buffer objc.ID   // the MTLCommandBuffer
+	before []objc.ID // those of the frame that are committed, held for its ticket
+	blit   objc.ID   // the MTLBlitCommandEncoder in use, or 0
 
 	// Arguments that go by their address.
 	at, to size // an MTLOrigin
@@ -28,12 +29,19 @@ type recorder struct {
 
 // record writes and commits the command buffer, and makes the frame's
 // ticket. d.mu is held, and there is an autorelease pool.
-func (d *Device) record(f *frame, end func(*recorder)) error {
+func (d *Device) record(f *frame, end func(*recorder)) (err error) {
 	c, s := &d.call, &d.sel
 	r := &recorder{d: d, f: f, buffer: c.msg(d.queue, s.CommandBuffer)}
 	if r.buffer == 0 {
 		return d.fail(errors.New("no command buffer"))
 	}
+	defer func() {
+		if err != nil {
+			for _, b := range r.before {
+				b.Release()
+			}
+		}
+	}()
 	for _, u := range f.f.Early {
 		r.upload(u)
 	}
@@ -59,7 +67,7 @@ func (d *Device) record(f *frame, end func(*recorder)) error {
 	r.endBlit()
 	d.serial++
 	c.msg(r.buffer, s.EncodeSignal, uintptr(d.event), uintptr(d.serial))
-	f.ticket = &ticket{d: d, value: d.serial, event: c.msg(d.event, s.Retain), buffer: c.msg(r.buffer, s.Retain)}
+	f.ticket = &ticket{d: d, value: d.serial, event: c.msg(d.event, s.Retain), buffer: c.msg(r.buffer, s.Retain), before: r.before}
 	c.msg(r.buffer, s.Commit)
 	return nil
 }

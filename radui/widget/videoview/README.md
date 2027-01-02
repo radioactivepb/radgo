@@ -15,7 +15,7 @@ view := videoview.New(p)
 p.Play()
 ```
 
-A View asks the player (radlib/media/player) for the picture that belongs to the moment, at the pace of the display, and draws it where the graphics card can turn it into colours and scale it, if the window has a renderer of gfx/gpu (window.Options.Renderer). Without one the processor does that: for 60 pictures of 1080p a second it takes about a quarter of a core, and for HDR video several cores. Nothing runs while the player is paused or the View can't be seen. While it plays the screen stays on.
+A View asks the player (radlib/media/player) for the picture that belongs to the moment, at the pace of the display, and draws it where the graphics card can turn it into colours and scale it, if the window has a renderer of gfx/gpu (window.Options.Renderer). Without one the processor does that: for 60 pictures of 1080p a second it takes about a quarter of a core, and for HDR video up to a whole core. Nothing runs while the player is paused or the View can't be seen. While it plays the screen stays on.
 
 Subtitles of the player show over the picture, in the theme's font.
 
@@ -83,6 +83,7 @@ func main() {
 - [type Subtitler](<#Subtitler>)
 - [type View](<#View>)
   - [func New(src Source) \*View](<#New>)
+  - [func (v \*View) Access(c \*widget.AccessContext)](<#View.Access>)
   - [func (v \*View) Attached()](<#View.Attached>)
   - [func (v \*View) Detached()](<#View.Detached>)
   - [func (v \*View) Event(e widget.Event) bool](<#View.Event>)
@@ -144,7 +145,7 @@ type Subtitler interface {
 
 View shows the pictures of a Source. Its natural size is that of the picture in logical pixels, shrunk to the space it is given.
 
-Its accessible name is Base.Label. Set it to say what the video is.
+Its accessible name is Base.Label. Set it to say what the video is, and screen readers find a picture with that name.
 
 ```go
 type View struct {
@@ -186,6 +187,15 @@ func New(src Source) *View
 ```
 
 New returns a View of src, which may be nil.
+
+<a name="View.Access"></a>
+### func (\*View) Access
+
+```go
+func (v *View) Access(c *widget.AccessContext)
+```
+
+Access implements widget.Accessible.
 
 <a name="View.Attached"></a>
 ### func (\*View) Attached

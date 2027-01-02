@@ -149,6 +149,10 @@ type Reader struct {
 	pending  error // returned once, before the samples in buf
 	err      error // returned by every call once buf is used up
 	gaps     gaplimit.Limit
+	// flowing says that frames have been delivered since the start or the
+	// last seek, so that a block has to begin where they end. overlapped
+	// says that one that did not was reported.
+	flowing, overlapped bool
 
 	info    info
 	sum     hash.Hash // of the samples so far, or nil
@@ -159,7 +163,8 @@ type Reader struct {
 	// Of a track in a container, which has no main source.
 	track  *pktdec.Reader
 	blocks packetBlocks
-	off    int // frames of buf that have been given
+	off    int   // frames of buf that have been given
+	owed   int64 // see maxOwed
 }
 
 var (
@@ -322,7 +327,7 @@ func (d *Reader) SeekFrame(frame int64) error {
 	if d.track != nil {
 		err := d.track.SeekFrame(frame)
 		if frame >= 0 && err != errNotSeekable {
-			d.off, d.n = 0, 0
+			d.off, d.n, d.owed = 0, 0, 0
 		}
 		return err
 	}
@@ -336,6 +341,7 @@ func (d *Reader) SeekFrame(frame int64) error {
 	frame = min(frame, math.MaxInt64/2)
 	d.pending, d.err, d.silence, d.n = nil, nil, 0, 0
 	d.pos, d.next, d.start = frame, frame, frame
+	d.flowing, d.overlapped = false, false
 	if frame != 0 {
 		d.sum = nil
 	} else if d.sum != nil {
@@ -399,6 +405,13 @@ func (d *Reader) fill() {
 			return
 		}
 		d.next, d.pending = frame, errDamaged
+	case frame < d.next && d.flowing:
+		// No writer lets blocks overlap. Blocks that give a few new
+		// frames each would cost far more to decode than they are worth.
+		if !d.overlapped {
+			d.pending, d.overlapped = errDamaged, true
+		}
+		return
 	}
 	if channels*h.frames > maxSetSamples {
 		d.pending = errDamaged
@@ -433,6 +446,7 @@ func (d *Reader) fill() {
 	skip := int(max(d.next-frame, 0))
 	d.next = frame
 	d.deliver(h.frames)
+	d.flowing, d.overlapped = true, false
 	if skip > 0 {
 		copy(d.buf, d.buf[skip*channels:d.n*channels])
 		d.start += int64(skip)

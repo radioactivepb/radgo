@@ -61,6 +61,7 @@ type SeekBar struct {
 	bufStart, bufEnd time.Duration
 	marks            []time.Duration
 	dragOff          float64
+	stepped          bool                    // the user moved pos since Access last looked
 	face             *text.Face              // the face the time width was measured in
 	timeW            float64                 // the width kept for each time label
 	bound            bindSlot[time.Duration] // BindPosition
@@ -163,6 +164,7 @@ func (s *SeekBar) seek(pos time.Duration) {
 	if !s.setPos(pos) {
 		return
 	}
+	s.stepped = true
 	s.bound.report(s.pos, s.Position, func(pos time.Duration) {
 		if s.OnSeek != nil {
 			s.OnSeek(pos)
@@ -441,7 +443,10 @@ func (s *SeekBar) Access(c *AccessContext) {
 	} else {
 		c.Node.Refuses = a11y.KindsOf(a11y.SetValue)
 	}
-	c.Node.Value = &a11y.Value{Max: s.dur.Seconds(), Step: s.step().Seconds(), Now: s.pos.Seconds(), Text: txt}
+	// A position that plays on would be spoken over and over while the bar
+	// has the focus: only the user's own steps are told.
+	c.Node.Value = &a11y.Value{Max: s.dur.Seconds(), Step: s.step().Seconds(), Now: s.pos.Seconds(), Text: txt, Quiet: !s.stepped}
+	s.stepped = false
 }
 
 // AccessRequest carries out an assistive technology request on the

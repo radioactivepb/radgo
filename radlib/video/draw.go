@@ -138,8 +138,10 @@ func (d *drawing) cores() int {
 	n := int64(d.vis.Dx()) * int64(d.vis.Dy())
 	taps := int64(d.p.Taps)
 	switch {
-	case d.conv.Tables != nil:
+	case d.conv.Tables != nil && !d.vector:
 		n *= 24 + taps*taps
+	case d.conv.Tables != nil:
+		n *= 7 + taps*taps
 	case !d.vector:
 		n *= 7 + taps*taps
 	default:
@@ -167,6 +169,8 @@ type drawing struct {
 	conv         yuv.Conversion
 	k            [3][4]int64 // conv.M for sums, see show
 	colours      codec.Colours
+	m            [3][4]float32 // conv.M for sums, where there are tables
+	tones        codec.Tones
 	vector       bool // the vector code of package codec can be used
 	quick        bool // that for colours too
 	shown        int  // Frame.rows
@@ -216,6 +220,19 @@ func (d *drawing) prepare() {
 			d.k[i][j] = int64(math.Round(r[j] * (1 << 24)))
 		}
 		d.k[i][3] = int64(math.Round((r[3] + 0.5) * (1 << 40)))
+	}
+	if t := d.conv.Tables; t != nil {
+		for i, r := range d.conv.M {
+			for j, v := range r {
+				d.m[i][j] = float32(v)
+				if j < 3 {
+					d.m[i][j] /= 1 << 16
+				}
+			}
+		}
+		if d.vector {
+			d.tones.Set(&d.m, &t.Gamut, (*codec.Steps)(&t.LightSteps), (*codec.Steps)(&t.GainSteps), (*codec.Steps)(&t.ShownSteps))
+		}
 	}
 	d.quick = d.vector && d.conv.Tables == nil && d.colours.Set(&d.k)
 }
@@ -602,21 +619,28 @@ func (w *worker) show(dst []byte) {
 	}
 }
 
+// showTables is show for colours that go through tables.
 func (w *worker) showTables(dst []byte) {
-	t := w.d.conv.Tables
-	var m [3][4]float32
-	for i, r := range w.d.conv.M {
-		for j, v := range r {
-			m[i][j] = float32(v)
-			if j < 3 {
-				m[i][j] /= 1 << 16
-			}
+	n, done := len(dst)/4, 0
+	luma, cb, cr := w.sum[0], w.sum[1], w.sum[2]
+	if w.d.vector {
+		done = codec.ToneRow(dst, luma, cb, cr, &w.d.tones)
+		if done < n {
+			var last [32]byte
+			codec.ToneRow(last[:], luma[done:], cb[done:], cr[done:], &w.d.tones)
+			copy(dst[4*done:], last[:])
+			return
 		}
 	}
-	for x := range len(dst) / 4 {
-		y, u, v := float32(w.sum[0][x]), float32(w.sum[1][x]), float32(w.sum[2][x])
+	t, m := w.d.conv.Tables, &w.d.m
+	for x := done; x < n; x++ {
+		y, u, v := float32(luma[x]), float32(cb[x]), float32(cr[x])
+		var c [3]float32
+		for i := range c { // see yuv.Tables.Show for why float32 is everywhere
+			c[i] = float32(m[i][0]*y) + float32(m[i][1]*u) + float32(m[i][2]*v) + m[i][3]
+		}
 		p := dst[4*x:][:4]
-		p[2], p[1], p[0] = t.Show(m[0][0]*y+m[0][1]*u+m[0][2]*v+m[0][3], m[1][0]*y+m[1][1]*u+m[1][2]*v+m[1][3], m[2][0]*y+m[2][1]*u+m[2][2]*v+m[2][3])
+		p[2], p[1], p[0] = t.Show(c[0], c[1], c[2])
 		p[3] = 255
 	}
 }

@@ -240,7 +240,8 @@ func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 		d.data, d.blockFrames = data, dec.Frames(d.blockAlign)
 		d.blocks = adpcm.NewStream(r, dec, data)
 		d.input, d.r = r, d.blocks
-		if data >= 0 {
+		// A length that does not fit in an int64 is no length.
+		if data >= 0 && data/int64(d.blockAlign) < math.MaxInt64/int64(d.blockFrames) {
 			n := data / int64(d.blockAlign)
 			d.frames = n*int64(d.blockFrames) + int64(dec.Frames(int(data%int64(d.blockAlign))))
 		}

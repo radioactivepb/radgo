@@ -9,7 +9,7 @@
 // Give the window a renderer of gfx/gpu (window.Options.Renderer). Without one
 // the processor turns each picture into colours and scales it. For 60 pictures
 // of 1080p a second that takes about a quarter of a core, and for HDR video
-// several cores.
+// up to a whole core.
 //
 // The picture alone, for controls of the program's own, is widget/videoview,
 // and the engine without a window is radlib/media/player. The program
@@ -67,6 +67,10 @@ var speeds = []float64{0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}
 //	F, F11, Escape         full screen, back
 //	Comma, Period          a picture back, forward, paused
 //
+// A screen reader is told where a key has gone to, the volume and the
+// subtitles, and why nothing plays. The PlayerView is named "Video player",
+// described by the file's title; Base.Label gives it another name.
+//
 // Make one with New.
 type PlayerView struct {
 	widget.Base
@@ -106,6 +110,8 @@ type PlayerView struct {
 	on     bool                       // full screen, as told to OnFullScreen
 	lastID int                        // the subtitles that C brings back
 	names  *displaynames.DisplayNames // of languages
+	told   [2]string                  // its accessible name and description
+	speak  func(string)               // has a screen reader say something
 
 	drag struct {
 		on, play bool
@@ -117,6 +123,11 @@ type PlayerView struct {
 func New(p *player.Player) *PlayerView {
 	w := &PlayerView{view: videoview.New(nil), busy: widget.NewSpinner()}
 	w.SetFocusable(true)
+	w.speak = func(text string) {
+		if r := w.Root(); r != nil {
+			r.Announce(text, a11y.Polite)
+		}
+	}
 	w.seek = widget.NewSeekBar(0, w.sought)
 	w.play = widget.NewIconButton(icon.Play, "", w.toggle)
 	w.volume = widget.NewVolumeControl(1, func(v float64, muted bool) {
@@ -138,7 +149,9 @@ func New(p *player.Player) *PlayerView {
 	// Players on every system have play on the left, whichever way the
 	// language is written.
 	row.SetDirection(widget.DirLTR)
-	w.bar = &bar{row: row, seek: w.seek}
+	// Controls that the focus comes to show: otherwise it would be where
+	// nobody sees it.
+	w.bar = &bar{row: row, seek: w.seek, focused: w.ShowControls}
 	w.bar.SetChildren(w.seek, row)
 	w.bar.SetThemeFunc(dark)
 	w.SetChildren(w.view, w.busy, w.bar)
@@ -254,8 +267,11 @@ func (w *PlayerView) tick() {
 	} else if !moving {
 		w.setHides(false)
 	}
-	if waits := w.p.Waiting(); moving && !w.hides || w.drag.on || waits {
+	if waits := w.p.Waiting(); moving || w.drag.on || waits {
 		d := tickTime
+		if w.hides && !waits {
+			d = time.Second // a screen reader can still ask for the position
+		}
 		if w.drag.on {
 			d /= 8 // nothing else tells that the seek bar was let go
 		}
@@ -364,6 +380,41 @@ func (w *PlayerView) sync(r *widget.Root) {
 	label(w.menu, true, w.menu.Icon, s.PlaybackSettings, nil, "")
 	_, can := r.Host().(fullScreener)
 	w.full.SetHidden(!can && w.OnFullScreen == nil)
+	w.tell(r)
+}
+
+// describe returns the accessible name and description of the PlayerView.
+func (w *PlayerView) describe(r *widget.Root) (name, about string) {
+	name = r.Strings().VideoPlayer
+	if p := w.p; p != nil {
+		about = p.Title()
+		if err := p.Err(); p.State() == player.Failed && err != nil {
+			about = err.Error()
+		}
+	}
+	return name, about
+}
+
+// tell brings that up to date, and says why nothing plays as soon as that is
+// so.
+func (w *PlayerView) tell(r *widget.Root) {
+	name, about := w.describe(r)
+	if name == w.told[0] && about == w.told[1] {
+		return
+	}
+	w.told = [2]string{name, about}
+	w.Invalidate()
+	if p := w.p; p != nil && p.State() == player.Failed && p.Err() != nil {
+		w.speak(about)
+	}
+}
+
+// seekKey goes to a place for a key.
+func (w *PlayerView) seekKey(to time.Duration) {
+	w.p.Seek(to)
+	if d := w.p.Duration(); d > 0 {
+		w.speak(videohook.Time(min(max(to, 0), d), d))
+	}
 }
 
 func label(b *widget.Button, on bool, yes widget.Icon, yesName string, no widget.Icon, noName string) {
@@ -416,7 +467,7 @@ func (w *PlayerView) dropped() {
 }
 
 func (w *PlayerView) skip(d time.Duration) {
-	w.p.Seek(max(w.p.Position()+d, 0))
+	w.seekKey(max(w.p.Position()+d, 0))
 	w.ShowControls()
 }
 
@@ -585,7 +636,12 @@ func (w *PlayerView) Cursor() window.Cursor {
 }
 
 // Access implements widget.Accessible.
-func (w *PlayerView) Access(c *widget.AccessContext) { c.Node.Role = a11y.RoleGroup }
+func (w *PlayerView) Access(c *widget.AccessContext) {
+	c.Node.Role = a11y.RoleGroup
+	if r := w.Root(); r != nil {
+		c.Node.Name, c.Node.Description = w.describe(r)
+	}
+}
 
 // Event implements widget.Widget.
 func (w *PlayerView) Event(e widget.Event) bool {
@@ -642,9 +698,9 @@ func (w *PlayerView) key(e *widget.KeyEvent) bool {
 	case window.KeyL:
 		w.skip(10 * time.Second)
 	case window.KeyHome:
-		p.Seek(0)
+		w.seekKey(0)
 	case window.KeyEnd:
-		p.Seek(p.Duration())
+		w.seekKey(p.Duration())
 	case window.KeyUp, window.KeyDown:
 		d := 0.05
 		if e.Key == window.KeyDown {
@@ -652,10 +708,17 @@ func (w *PlayerView) key(e *widget.KeyEvent) bool {
 		}
 		p.SetVolume(math.Round((p.Volume()+d)*100) / 100)
 		p.SetMuted(false)
+		w.speak(w.Root().Strings().Volume + " " + strconv.Itoa(int(math.Round(p.Volume()*100))) + "%")
 	case window.KeyM:
 		p.SetMuted(!p.Muted())
+		if s := w.Root().Strings(); p.Muted() {
+			w.speak(s.Mute)
+		} else {
+			w.speak(s.Unmute)
+		}
 	case window.KeyC:
 		w.toggleSubtitles()
+		w.saySubtitles()
 	case window.KeyF, window.KeyF11:
 		if !e.Repeat {
 			w.toggleFull()
@@ -705,6 +768,23 @@ func (w *PlayerView) toggleSubtitles() {
 	}
 }
 
+// saySubtitles says which subtitles show now, if the file has any.
+func (w *PlayerView) saySubtitles() {
+	const k = media.KindSubtitle
+	s, now := w.Root().Strings(), w.p.Track(k)
+	tracks := w.tracks(k)
+	if len(tracks) == 0 {
+		return
+	}
+	which := s.Off
+	for i, t := range tracks {
+		if t.ID == now {
+			which = w.name(t, s.Subtitles, i)
+		}
+	}
+	w.speak(s.Subtitles + ": " + which)
+}
+
 // PaintOver implements widget.OverPainter: it says why nothing plays.
 func (w *PlayerView) PaintOver(p *widget.Painter) {
 	if w.p == nil || w.p.State() != player.Failed || w.p.Err() == nil {
@@ -728,8 +808,16 @@ const (
 // any picture.
 type bar struct {
 	widget.Base
-	seek *widget.SeekBar
-	row  *widget.Flex
+	seek    *widget.SeekBar
+	row     *widget.Flex
+	focused func() // the focus has come to one of them
+}
+
+// FocusWithinChanged implements widget.FocusWithinWatcher.
+func (b *bar) FocusWithinChanged(within bool) {
+	if within {
+		b.focused()
+	}
 }
 
 func (b *bar) Measure(c widget.Constraints) widget.Size {

@@ -648,6 +648,170 @@ func TestGivenUp(t *testing.T) {
 	}
 }
 
+// A frame can have several command buffers, and each says only how it went
+// itself. One that the card gives up makes the device lost, wherever it is.
+func TestGivenUpInside(t *testing.T) {
+	for bad := range 3 {
+		d := open(t)
+		f := newFrame(t, d).Private.(*frame)
+		d.mu.Lock()
+		err := d.submit(f, func(r *recorder) {
+			for range 2 {
+				if err := r.split(); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+		d.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := f.ticket
+		all := append(slices.Clone(k.before), k.buffer)
+		if len(all) != 3 {
+			t.Fatalf("%d command buffers", len(all))
+		}
+		var status atomic.Uint64
+		d.mu.Lock()
+		d.drawStatus = func(b objc.ID) uint64 {
+			if b == all[bad] {
+				return status.Load()
+			}
+			return statusCompleted
+		}
+		d.mu.Unlock()
+		if k.Wait(5 * time.Millisecond) {
+			t.Errorf("done without the status of buffer %d", bad)
+		}
+		status.Store(statusError)
+		if !k.Wait(5 * time.Second) {
+			t.Error("the frame isn't done")
+		}
+		if _, err := d.NewFrame(); err == nil || !strings.Contains(err.Error(), "gave a frame up") {
+			t.Errorf("buffer %d is given up: NewFrame = %v", bad, err)
+		}
+	}
+}
+
+// slowDriver has the driver take no frame over until the function is called.
+func slowDriver(d *Device) (release func()) {
+	gate := make(chan struct{})
+	var has atomic.Bool
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.drawStatus = func(objc.ID) uint64 {
+		if has.Load() {
+			return statusScheduled
+		}
+		return statusScheduled - 1
+	}
+	d.schedule = func(objc.ID) { <-gate }
+	return sync.OnceFunc(func() { has.Store(true); close(gate) })
+}
+
+// A driver that doesn't take a frame over holds the window up once, for a
+// moment.
+func TestDriverBusy(t *testing.T) {
+	d := open(t)
+	release := slowDriver(d)
+	defer release()
+	d.lim.scheduled = 200 * time.Millisecond
+	list := stuck(t, d, 2)
+	start := time.Now()
+	if err := d.Scheduled(list[0]); !errors.Is(err, device.ErrBusy) {
+		t.Fatalf("Scheduled = %v", err)
+	}
+	if took := time.Since(start); took < d.lim.scheduled || took > 2*time.Second {
+		t.Errorf("a wait of %v", took)
+	}
+	d.lim.scheduled = time.Minute
+	start = time.Now()
+	for _, k := range list {
+		if err := d.Scheduled(k); !errors.Is(err, device.ErrBusy) {
+			t.Errorf("Scheduled = %v", err)
+		}
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("another wait of %v", took)
+	}
+	release()
+	for end := time.Now().Add(5 * time.Second); d.stuck.Load() != 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("still stuck")
+		}
+	}
+	for _, k := range list {
+		if err := d.Scheduled(k); err != nil {
+			t.Errorf("Scheduled = %v when the driver has the frame", err)
+		}
+	}
+}
+
+// Metal itself takes no frame over while the one before it waits for
+// something that doesn't come.
+func TestDriverBlocked(t *testing.T) {
+	d := open(t)
+	d.lim.scheduled, d.lim.taken = 200*time.Millisecond, time.Second
+	gate := d.card.Send("newSharedEvent")
+	defer gate.Release()
+	pooled(func() {
+		b := d.queue.Send("commandBuffer")
+		b.Send("encodeWaitForEvent:value:", gate, uint64(1))
+		b.Send("commit")
+	})
+	defer gate.Send("setSignaledValue:", uint64(1)) // also lets go of the goroutine
+	k := submit(t, d, newFrame(t, d))
+	start := time.Now()
+	if err := d.Scheduled(k); !errors.Is(err, device.ErrBusy) {
+		t.Errorf("Scheduled = %v", err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("a wait of %v", took)
+	}
+	time.Sleep(d.lim.taken)
+	if _, err := d.Idle(); err == nil || !strings.Contains(err.Error(), "take a frame over") {
+		t.Errorf("Idle = %v", err)
+	}
+}
+
+// Nobody waits for the driver of a device that is lost.
+func TestDriverBusyLost(t *testing.T) {
+	d := open(t)
+	defer slowDriver(d)()
+	d.lim.scheduled = time.Minute
+	k := stuck(t, d, 1)[0]
+	time.AfterFunc(50*time.Millisecond, func() { d.Lose(errors.New("the test took it")) })
+	start := time.Now()
+	if err := d.Scheduled(k); err == nil || !strings.Contains(err.Error(), "the test took it") {
+		t.Errorf("Scheduled = %v", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("found out after %v", took)
+	}
+}
+
+// A driver that never takes a frame over is given up before a card that
+// takes long to draw one.
+func TestDriverHangs(t *testing.T) {
+	d := open(t)
+	release := slowDriver(d)
+	defer release()
+	d.lim.taken = time.Millisecond
+	k := stuck(t, d, 1)[0]
+	time.Sleep(5 * time.Millisecond)
+	if _, err := d.Drawn(k, nil, nil); err == nil || !strings.Contains(err.Error(), "take a frame over") {
+		t.Errorf("Drawn = %v", err)
+	}
+	d = open(t)
+	slowDriver(d)() // it has the frame, and the card is slow
+	d.lim.taken = time.Millisecond
+	k = stuck(t, d, 1)[0]
+	time.Sleep(5 * time.Millisecond)
+	if ok, err := d.Drawn(k, nil, nil); ok || err != nil {
+		t.Errorf("Drawn = %v, %v", ok, err)
+	}
+}
+
 // The event can come before the command buffer's status. Until that says how
 // the frame went, it isn't done.
 func TestStatusLags(t *testing.T) {
@@ -695,11 +859,15 @@ func TestShared(t *testing.T) {
 	want := bytes.Clone(up)
 	f.Copy(shared, image.Point{}, x, whole(x))
 	k := submit(t, d, f)
-	k.(*ticket).scheduled()
+	if err := d.Taken(k, 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
 	if !k.Wait(10 * time.Second) {
 		t.Fatal("the frame isn't done")
 	}
-	k.(*ticket).scheduled() // does nothing now
+	if err := d.Scheduled(k); err != nil { // does nothing now
+		t.Fatal(err)
+	}
 	pix, err := s.Lock()
 	if err != nil {
 		t.Fatal(err)

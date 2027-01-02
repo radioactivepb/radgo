@@ -23,6 +23,17 @@ Building an app: [apps.md](apps.md). Missing a piece: [library-first.md](library
 | Dialog, message box, confirm, alert, prompt | [widget](../radui/widget) | `NewDialog`, `Root.Confirm`, `Root.Alert`, `Root.Prompt` | [ExampleRoot_ShowDialogWindow](../radui/widget/dialogwindow_example_test.go) |
 | Background work, async, goroutine, progress, cancel, spinner | [widget](../radui/widget) | `Root.Go`, `Root.Post`, `NewTaskView` | [ExampleRoot_Go](../radui/widget/task_example_test.go) |
 | Draw your own shapes, canvas, custom drawing | [widget](../radui/widget) | `NewDrawing`, `Painter` | [ExampleNewDrawing](../radui/widget/drawing_example_test.go) |
+| Tabs at the bottom or at a side, side tabs | [widget](../radui/widget) | `NewTabs`, `Tabs.Side` | [ExampleTabs_side](../radui/widget/containers_example_test.go) |
+| Type a date, date entry, birthday, expiry | [widget](../radui/widget) | `NewDateField`, `DateField.Calendar` | [ExampleNewDateField](../radui/widget/containers_example_test.go) |
+| Card, titled box, panel that follows dark mode | [widget](../radui/widget) | `NewCard` | [ExampleNewCard](../radui/widget/containers_example_test.go) |
+| Document tabs with pages and a + button | [widget](../radui/widget) | `NewDocTabs`, `TabBar.OnNew` | [ExampleNewDocTabs](../radui/widget/containers_example_test.go) |
+| Windows inside a window, MDI, palettes | [widget](../radui/widget) | `NewDesk`, `Desk.Open`, `InnerWindow` | [ExampleNewDesk](../radui/widget/containers_example_test.go) |
+| Help text under a form field, hint | [widget](../radui/widget) | `Form`, `Help` | [ExampleHelp](../radui/widget/containers_example_test.go) |
+| Percent on a progress bar, download progress | [widget](../radui/widget) | `NewProgressBar`, `ProgressBar.ShowPercent` | [ExampleProgressBar_percent](../radui/widget/containers_example_test.go) |
+| Vertical slider, volume fader, equalizer bands | [widget](../radui/widget) | `NewSlider`, `Slider` | [ExampleSlider_vertical](../radui/widget/example_test.go) |
+| Centre a widget in the window | [widget](../radui/widget) | `Centered` | [ExampleCentered](../radui/widget/example_test.go) |
+| Animation that repeats, loops, pulses or goes back | [widget](../radui/widget) | `Root.TweenRepeat`, `Repeat` | [ExampleRoot_TweenRepeat](../radui/widget/example_test.go) |
+| Data binding, show a number as text, two-way field | [widget](../radui/widget) | `Bind`, `NewValue` | [ExampleBind_number](../radui/widget/example_test.go) |
 | Toolbar and menu icons | [widget/icon](../radui/widget/icon) | `Lookup`, `Names`, `Save` | [ExampleLookup](../radui/widget/icon/example_test.go) |
 | Markdown view, rich documents | [widget](../radui/widget) | `NewMarkdownView` | [ExampleNewMarkdownView](../radui/widget/example_test.go) |
 | Charts, graphs, plot, sparkline, gauge | [widget/chart](../radui/widget/chart) | `NewLineChart`, `NewBarChart`, `NewSeries` | [ExampleLineChart](../radui/widget/chart/example_test.go) |

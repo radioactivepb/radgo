@@ -8,6 +8,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/objc"
@@ -33,9 +34,14 @@ type Device struct {
 	functions  [device.NumShaders]functions
 	lim        limits
 	drawStatus func(objc.ID) uint64 // of a command buffer; tests have another
+	schedule   func(objc.ID)        // waits until the driver has taken one over; tests have another
 
 	errMu sync.Mutex
 	err   error
+	lost  chan struct{} // closed when err is set
+	// stuck counts the frames that somebody has waited for in vain and that
+	// the driver still hasn't taken over. Nobody else waits meanwhile.
+	stuck atomic.Int32
 
 	mu        sync.Mutex // held during calls that use what is below
 	call      caller
@@ -83,7 +89,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("metal: %w", err)
 	}
-	d := &Device{card: card, pipelines: map[pipelineKey]objc.ID{}, imports: map[*byte]imported{}, wakers: map[waker]func(){}, lim: cardLimits}
+	d := &Device{card: card, pipelines: map[pipelineKey]objc.ID{}, imports: map[*byte]imported{}, wakers: map[waker]func(){}, lim: cardLimits, lost: make(chan struct{})}
 	pooled(func() { err = d.open(o) })
 	if err != nil {
 		d.Close()
@@ -106,6 +112,7 @@ func (d *Device) open(o Options) error {
 	d.sel.load()
 	d.call.msgSend = objc.Func("objc_msgSend")
 	d.drawStatus = func(cb objc.ID) uint64 { return cb.SendUint("status") }
+	d.schedule = func(cb objc.ID) { cb.Send("waitUntilScheduled") }
 	d.maxBuffer = int(min(d.card.SendUint("maxBufferLength"), math.MaxInt))
 	if d.queue = d.card.Send("newCommandQueue"); d.queue == 0 {
 		return errors.New("no command queue")
@@ -165,6 +172,7 @@ func (d *Device) fail(err error) error {
 	defer d.errMu.Unlock()
 	if d.err == nil {
 		d.err = fmt.Errorf("metal: %w", err)
+		close(d.lost)
 	}
 	return d.err
 }
@@ -223,10 +231,12 @@ func (d *Device) Close() {
 
 // limits are how long the device waits before it gives up.
 type limits struct {
-	slot  time.Duration // for frames in flight to finish
-	frame time.Duration // for the card to draw a frame, from its submission
+	slot      time.Duration // for frames in flight to finish
+	frame     time.Duration // for the card to draw a frame, from its submission
+	taken     time.Duration // for the driver to take a frame over, from its submission
+	scheduled time.Duration // the same, before device.ErrBusy: a window stands still
 }
 
 // macOS stops a frame that takes the card too long by itself. One that is
 // busy with a game may take a while all the same.
-var cardLimits = limits{slot: 2 * time.Second, frame: 10 * time.Second}
+var cardLimits = limits{slot: 2 * time.Second, frame: 10 * time.Second, taken: 4 * time.Second, scheduled: time.Second}

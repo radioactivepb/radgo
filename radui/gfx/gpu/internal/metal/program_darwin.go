@@ -163,11 +163,26 @@ func (d *Device) known(p device.Program, f device.Format) bool {
 func (r *recorder) split() error {
 	c, s := &r.d.call, &r.d.sel
 	r.endBlit()
+	r.before = append(r.before, c.msg(r.buffer, s.Retain))
 	c.msg(r.buffer, s.Commit)
 	if r.buffer = c.msg(r.d.queue, s.CommandBuffer); r.buffer == 0 {
 		return r.d.fail(errors.New("no command buffer"))
 	}
 	return nil
+}
+
+// A queue has room for 64 command buffers that aren't done. The next one is
+// waited for without a limit, so timing programs leaves enough for the last
+// one of each frame.
+const maxBefore = 64 - (maxFlying + extra)
+
+// roomy reports whether the queue has room for two splits. d.mu is held.
+func (r *recorder) roomy() bool {
+	n := len(r.before) + 2
+	for _, f := range r.d.flying {
+		n += len(f.ticket.before)
+	}
+	return n <= maxBefore
 }
 
 // run draws with a program. One that is timed gets a command buffer of its
@@ -176,7 +191,7 @@ func (r *recorder) run(o *device.Run) error {
 	r.endBlit()
 	d, c, s := r.d, &r.d.call, &r.d.sel
 	p, target := o.Program.(*program), o.Target.(*texture)
-	timed := p.timed == 0 && p.Begin(target.size)
+	timed := p.timed == 0 && r.roomy() && p.Begin(target.size)
 	if timed {
 		if err := r.split(); err != nil {
 			return err
@@ -207,21 +222,14 @@ func (r *recorder) run(o *device.Run) error {
 }
 
 // readTimes reads how long programs took in the frames that are done, up to
-// the given one. An error says that the card gave up a program: the frame's own
-// status doesn't tell that. d.mu is held.
-func (d *Device) readTimes(done uint64) (err error) {
+// the given one. Those went well. d.mu is held.
+func (d *Device) readTimes(done uint64) {
 	for _, p := range d.programs {
 		if p.timed == 0 || p.serial > done {
 			continue
 		}
 		pooled(func() {
-			took := time.Duration(0)
-			switch p.timed.SendUint("status") {
-			case statusCompleted:
-				took = time.Duration((p.timed.SendFloat("GPUEndTime") - p.timed.SendFloat("GPUStartTime")) * float64(time.Second))
-			case statusError:
-				err = nsError(p.timed.Send("error"), "the card gave a program up")
-			}
+			took := time.Duration((p.timed.SendFloat("GPUEndTime") - p.timed.SendFloat("GPUStartTime")) * float64(time.Second))
 			if took < 0 || took > time.Minute { // nonsense
 				took = 0
 			}
@@ -230,5 +238,4 @@ func (d *Device) readTimes(done uint64) (err error) {
 			p.timed = 0
 		})
 	}
-	return err
 }

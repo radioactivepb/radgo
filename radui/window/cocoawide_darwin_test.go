@@ -148,7 +148,9 @@ func TestWideSurfaceE2E(t *testing.T) {
 			what           string
 			from, to, most int
 		}{
-			{"opaque", 0, 2, 1},
+			// On a screen that has become brighter than white a grey of 48 was
+			// seen as {46 49 47}: the window server puts the steps together anew.
+			{"opaque", 0, 2, 2},
 			// A colour that is multiplied by its alpha and then rounded to a byte
 			// is off by more than one of a byte.
 			{"see-through", 2, 4, 2},

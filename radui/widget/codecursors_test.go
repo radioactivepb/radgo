@@ -426,6 +426,13 @@ func TestCodeCursorsLines(t *testing.T) {
 	c.Select(7+3, 7+3)
 	press(r, window.KeyUp, window.ModPrimary|window.ModAlt)
 	wantMarked(t, c, "abcd\nx|\nabc|d\nabcd")
+	// Shift+Alt does the same, for where Ctrl+Alt is taken.
+	c.Select(7+3, 7+3)
+	press(r, window.KeyDown, window.ModShift|window.ModAlt)
+	wantMarked(t, c, "abcd\nx\nabc|d\nabc|d")
+	c.Select(7+3, 7+3)
+	press(r, window.KeyUp, window.ModShift|window.ModAlt)
+	wantMarked(t, c, "abcd\nx|\nabc|d\nabcd")
 }
 
 func TestCodeCursorsColumns(t *testing.T) {

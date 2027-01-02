@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"unicode/utf8"
 )
 
 func TestMatchTable(t *testing.T) {
@@ -436,7 +437,8 @@ func FuzzPathMatch(f *testing.F) {
 	f.Fuzz(func(t *testing.T, pattern, name string) {
 		if strings.Contains(pattern, "**") || strings.ContainsAny(pattern, "{}") ||
 			strings.Contains(pattern, "[!") || strings.Contains(pattern, "[:") || strings.Contains(pattern, "[]") ||
-			strings.Contains(pattern, "-]") || strings.Contains(pattern, "[^]") || strings.Contains(name, "/") {
+			strings.Contains(pattern, "-]") || strings.Contains(pattern, "[^]") || strings.Contains(name, "/") ||
+			!utf8.ValidString(pattern) { // a byte of its own is one character here, part of a rune to path
 			return
 		}
 		want, perr := path.Match(pattern, name)
@@ -465,7 +467,7 @@ func FuzzIgnore(f *testing.F) {
 		for _, icase := range []bool{false, true} {
 			ig := NewIgnore(&IgnoreOptions{IgnoreCase: icase})
 			if err := ig.AddFile("", "f", []byte(data)); err != nil {
-				if len(data) <= DefaultMaxIgnoreFileSize {
+				if len(data) <= DefaultMaxIgnoreFileSize && !errors.Is(err, ErrTooLarge) {
 					t.Fatal(err)
 				}
 				return

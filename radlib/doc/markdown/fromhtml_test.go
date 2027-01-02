@@ -284,6 +284,8 @@ func TestFromHTMLRandom(t *testing.T) {
 	n := 8000
 	if testing.Short() {
 		n = 600
+	} else if testutil.RaceEnabled {
+		n = 1500
 	}
 	opts := []*FromHTMLOptions{{}, {Syntax: &CommonMark}, {KeepUnknown: true}}
 	for i := 0; i < n && !t.Failed(); i++ {

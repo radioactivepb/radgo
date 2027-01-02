@@ -19,7 +19,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 
 - video/mpeg4 (new, Experimental): decodes MPEG-4 Part 2, the video of DivX and Xvid files. video/decode plays it on every system (#734).
-- media (Experimental): CodecMPEG4 and CodecDVBSub. media/avi, media/matroska, media/mp4 and media/mpegts name MPEG-4 Part 2 tracks and give their headers; media/mpegts marks only real key pictures of it as Key (#734).
+- media (Experimental): CodecMPEG4 and CodecDVBSub. media/avi, media/matroska, media/mp4 and media/mpegts name MPEG-4 Part 2 tracks and give their headers, where media/matroska and media/mp4 gave the file's own names, such as "V_MPEG4/ISO/ASP" and "mp4v"; media/mpegts marks only real key pictures of it as Key (#734).
 - media/subtitle: PictureDecoder reads DVB subtitles (ETSI EN 300 743). media/matroska maps S_DVBSUB. media/mpegts has one track per subtitle service, with its page IDs in CodecPrivate, and gives the packets without the PES header bytes and end marker (#728).
 - net/airplay (new, Experimental): plays sound on AirPlay 2 speakers, one or several in step, with pause, jump, volume and reconnecting. The delay is 300 ms by default and can be set from 100 ms to 2 s. Checked by ear on one HomePod mini only (#708).
 - sys/sound (Experimental): CaptureProgram takes the sound that one program plays, on Linux (PulseAudio, PipeWire) and macOS 14.2 or later away from the speakers, and as a copy on Windows (#723).
@@ -37,7 +37,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - app/build: a step that is given no App panics with a message that says so.
 - app/update: Forge and NewForgeChecker are no longer Experimental.
 - text/buffer (Experimental): PosUnits and OffsetUnits count columns in grapheme clusters with the unit Graphemes (#739). Buffer.SetClean and IsClean mark the saved text and follow undo and redo (#744).
+- text/vt (#784): the first row of a two-line bash prompt no longer disappears after a resize when the next row starts with the same text. Broken in 1.3.4.
 - sys/term/lineedit (Experimental): Options.LiveResize draws the prompt while the window is dragged, off by default (#118).
+- Damaged and hostile input, found by fuzzing: archive/sevenzip no longer panics on a damaged header, and font/shape bounds the text that several lookups of a font make longer one after the other. text/diff writes no carriage return into a hunk line, intl/po's WriteMO returns an error for a NUL in a translation, where it wrote a file that could not be read, sys/term/lineedit's history keeps a carriage return at the end of an entry, and net/download's SafeName gives the same name for a name it has already cut.
 - text/vt/keys: a terminal's window size report is an Input.Reply (#118).
 - text/fts: an example that puts an exact symbol name first, then pages (#758).
 
@@ -50,6 +52,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget (Experimental): CodeEditor, TextArea and RichEditor have MarkSaved, Modified and WatchModified, and DocumentController.SetEditor follows them (#744).
 - widget: ImageCache loads the newest request first. New options (Experimental) bound the queue, set how many load at once, try again after temporary failures, rest failed sources and keep downloads on disk (#711).
 - examples/player: the graphics card draws the video, where the processor converted and scaled each picture (#736). widget/playerview, widget/videoview: the docs say what a window without a gpu renderer costs.
+- widget: typing over a selection in a CodeEditor is one undo step. The first undo left the first letter.
 - widget: a finger drags the scroll bar thumb of a Tree, TreeTable or ListOf.
 - a11y: on macOS VoiceOver says the prompt's row of a terminal that the focus comes to and then stops, also between two terminals of one window and after a palette closes (#700).
 - gfx/gpu: in Apple's App Sandbox the graphics driver runs in a helper too, if the app ships the program radui/gfx/gpu/gpuhelper (new, Experimental). On macOS the helper is reached without a registered name (#587).
@@ -64,6 +67,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### Project
 
 - A cookbook from tasks to packages and examples, checked by tests, and pages on app conventions, on what belongs in radgo and on API consistency (#738, #780, #781, #786, #790, #793).
+- Cookbook rows and examples for AirPlay, capture, effects, interlaced video, several cursors, sortable tables, the saved mark, LiveResize and the sandbox helper.
 - A generated API index (llms.txt, docs/api) with a search: `go run ./internal/apiindex -q "play sound"` (#785, #788).
 - apicompat checks type parameters of generic aliases, embedded field names through aliases, and linux/arm64 (#789). Every Go file is checked for outside imports and production cgo, and tests also run without cgo (#783). CI builds and vets one list of targets, now with linux/arm; SUPPORT.md has each platform's limits (#792).
 - Consumer apps in testdata and scripts/downstream.sh check apps and real consumer repositories against the candidate (#787). Benchmarks compare base and head in the same job, with allocations as the strict gate (#791).

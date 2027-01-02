@@ -132,7 +132,12 @@ func (b *buffer) sync() {
 	}
 	b.haveOutput = false
 	if b.successful {
+		// The rest of the input counts against the limit too: else
+		// each lookup that stays just below it adds as much again.
 		b.out = append(b.out, b.info[b.idx:]...)
+		b.checkLen()
+	}
+	if b.successful {
 		b.info, b.out = b.out, b.info[:0]
 	}
 	b.idx = 0

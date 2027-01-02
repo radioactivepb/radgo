@@ -333,7 +333,9 @@ func TestKilledAnywhere(t *testing.T) {
 		stop := time.AfterFunc(time.Duration(i)*300*time.Microsecond, d.Kill)
 		begin := time.Now()
 		var err error
-		for n := 0; err == nil && time.Since(begin) < 10*time.Second; n++ {
+		// A slow card may be busy with the frames so far: that isn't
+		// the end of the helper.
+		for n := 0; (err == nil || errors.Is(err, device.ErrBusy)) && time.Since(begin) < 10*time.Second; n++ {
 			var p *picture
 			if p, err = newPicture(d, 300+n%7, 200); err == nil {
 				_, err = p.fill(d, byte(n))

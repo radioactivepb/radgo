@@ -10,6 +10,8 @@ import (
 	"math/rand/v2"
 	"slices"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // checkCover checks that tris is an exact triangulation of p with p's
@@ -292,7 +294,7 @@ func roughen(rng *rand.Rand, p Polygon) Polygon {
 func TestTriangulateRandom(t *testing.T) {
 	rng := rand.New(rand.NewPCG(89, 2))
 	n := 150 * geomStress
-	if testing.Short() {
+	if testing.Short() || testutil.RaceEnabled {
 		n = 40
 	}
 	// Exact maps of small whole numbers: turned, sheared, mirrored, and

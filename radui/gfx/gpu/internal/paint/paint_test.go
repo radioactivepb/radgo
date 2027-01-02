@@ -86,10 +86,17 @@ func begin(t testing.TB, c *Canvas) {
 	}
 }
 
+// end sends a frame off and waits for it, as windows do: a slow card would
+// fall ever further behind otherwise, and End would fail with
+// device.ErrBusy.
 func end(t testing.TB, c *Canvas) {
 	t.Helper()
-	if _, err := c.End(nil); err != nil {
+	f, err := c.End(nil)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !f.Wait(time.Minute) {
+		t.Fatal("the card doesn't get done")
 	}
 }
 

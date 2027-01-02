@@ -21,6 +21,9 @@
 #
 # Environment: FUZZTIME (same as -t), FUZZ_MINIMIZETIME (default 5x:
 # more leaves large inputs, such as media files, hardly any time to fuzz).
+# FUZZ_BUDGET: seconds after which no further target is started; the run then
+# fails and says how many were left. For a runner with a time limit: one that
+# is stopped from outside reports nothing and uploads no crashers.
 set -u
 fuzztime="${FUZZTIME:-3m}"
 out=fuzz-crashers
@@ -49,6 +52,8 @@ trap 'rm -f "$before"' EXIT
 fail=0
 ran=0
 seen=0
+left=0
+budget=${FUZZ_BUDGET:-0}
 
 # Packages with at least one Fuzz function in their test files.
 if ! tested=$(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' "$@"); then
@@ -75,6 +80,10 @@ for pkg in $pkgs; do
 	targets=$(grep '^Fuzz' <<<"$list")
 	for target in $targets; do
 		((seen++ % n == k - 1)) || continue
+		if ((budget > 0 && SECONDS >= budget)); then
+			left=$((left + 1))
+			continue
+		fi
 		echo "== fuzz $pkg $target for $fuzztime"
 		find "$dir/testdata/fuzz" -type f 2>/dev/null | sort >"$before"
 		ran=$((ran + 1))
@@ -94,6 +103,10 @@ for pkg in $pkgs; do
 done
 if ((seen == 0)); then
 	echo "fuzz-all.sh: no fuzz target found in: $*" >&2
+	fail=1
+fi
+if ((left > 0)); then
+	echo "fuzz-all.sh: out of time after ${budget}s: $left target(s) of this part were not fuzzed; split into more parts" >&2
 	fail=1
 fi
 echo "fuzzed $ran of $seen target(s) (part $part), failures: $fail"

@@ -139,3 +139,13 @@ func FuzzDownloadMeta(f *testing.F) {
 		}
 	})
 }
+
+// A long name cut just after a no-break space kept it, and the next pass
+// took it off (found by FuzzDownloadDisposition).
+func TestSafeNameCutAtSpace(t *testing.T) {
+	name := strings.Repeat("a", maxNameBytes-6) + "\u00a0bbbbbbbb.txt"
+	got := SafeName(name)
+	if again := SafeName(got); again != got || !strings.HasSuffix(got, "a.txt") {
+		t.Fatalf("%q, then %q", got, again)
+	}
+}

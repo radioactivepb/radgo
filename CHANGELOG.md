@@ -44,6 +44,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/subtitle (Experimental): reads TTML.
 - media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
 - video/av1, video/vp9, video/mpeg2, video/mpeg4: pictures that a damaged packet shows before its fault come out with the error. They piled up in memory, which a hostile film could use.
+- video/av1: plays files whose pictures are larger than the stream announces, as SVT-AV1 1.7 writes them.
 - video/mpeg2: a packet with more than 4 pictures that together exceed 64 million pixels is refused.
 - video/av1: decodes 1.5 to 2.1 times as fast on four cores. Push reads the symbols of several frames at once, so it may report damage some calls later than before.
 - video/vp9: decodes 1.2 to 1.7 times as fast on four cores.
@@ -78,6 +79,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/playerview: a screen reader hears the player's name and the film's title, what a key changed (position, volume, mute, subtitles) and why a film can't play, and no longer the seek bar's time again and again. Keyboard focus that moves into faded controls brings them back.
 - widget: lists, tables, trees, grids and CodeEditor draw only the rows and cells that scrolled into view. List.PaintRow is called only for rows in the part that is painted.
 - widget: CodeEditor opens a file of 200 MB in 0.25 s, where it took 2.5 s, with half the memory. Dragging its scroll bar no longer waits for syntax colours.
+- widget: the title that List and GridView keep at the top, and GridView's selection frame, no longer leave a copy among the rows while scrolling.
 - text: a label that is cut is laid out about three times as fast.
 - a11y: Orca says a table's name and size and can get its cells and column names, says "expanded" when a tree row opens, and a slider's parts of one (3.1).
 - widget: a screen reader hears "Maximized" or "Restored" when Enter is pressed on an inner window's frame (Strings.Maximized, Restored, Experimental). Shift+Alt+Up and Down add a cursor in CodeEditor too, since Narrator takes Ctrl+Alt with arrows.

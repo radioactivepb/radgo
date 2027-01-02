@@ -66,17 +66,15 @@ const (
 
 	surfaceRendering, surfaceReady = 1, 4
 
-	memoryDRMPrime2                        = 0x40000000
-	exportReadOnly, exportSeparateLayers   = 1, 4
-	pictureInvalid                         = 1
-	h264TopField, h264BottomField          = 2, 4
-	h264ShortTerm, h264LongTerm            = 8, 16
-	hevcLongTerm                           = 8
-	hevcStCurrBefore, hevcStCurrAfter      = 0x10, 0x20
-	hevcLtCurr                             = 0x40
-	statusOperationFailed, statusSuccess   = 1, 0
-	statusAllocationFailed                 = 2
-	statusDecodingError, statusUnsupported = 0x17, 0x0c
+	memoryDRMPrime2                      = 0x40000000
+	exportReadOnly, exportSeparateLayers = 1, 4
+	pictureInvalid                       = 1
+	h264TopField, h264BottomField        = 2, 4
+	h264ShortTerm, h264LongTerm          = 8, 16
+	hevcLongTerm                         = 8
+	hevcStCurrBefore, hevcStCurrAfter    = 0x10, 0x20
+	hevcLtCurr                           = 0x40
+	statusSuccess                        = 0
 )
 
 // statusError is an error that a function of libva returned.

@@ -27,7 +27,6 @@ type session struct {
 	extent  image.Point // of the surfaces
 	blank   *surface    // that nothing is decoded to
 	keep    bool        // its pictures can stay on the card
-	retired bool        // another session has taken over
 	live    int         // how many surfaces there are
 
 	// image is what the pictures are copied to, for the processor to read.
@@ -239,7 +238,7 @@ func (d *Decoder) endSession() {
 	if s == nil {
 		return
 	}
-	d.s, s.retired = nil, true
+	d.s = nil
 	if s.blank != nil {
 		s.blank.release()
 	}

@@ -867,6 +867,12 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 			if n.States&se.s != 0 {
 				on = 1
 			}
+			// Clients change the states they hold by these events, so
+			// collapsed is told too, and before expanded, which Orca
+			// speaks: with both it says collapsed.
+			if se.s == Expanded && n.States&Expandable != 0 {
+				a.emit(path, evObject, "StateChanged", "collapsed", 1-on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+			}
 			a.emit(path, evObject, "StateChanged", se.name, on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 		}
 		if n.States&Disabled != o.States&Disabled {
@@ -877,7 +883,10 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 			a.emit(path, evObject, "StateChanged", "enabled", on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 			a.emit(path, evObject, "StateChanged", "sensitive", on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 		}
-		if n.States&Offscreen != o.States&Offscreen {
+		a.gridEvents(path, o.Grid, n.Grid)
+		// Not for cells: a sideways scroll would tell of every cell in
+		// view, and Orca asks for a cell's state when it gets to it.
+		if n.States&Offscreen != o.States&Offscreen && n.Role != RoleTableCell {
 			on := int32(1)
 			if n.States&Offscreen != 0 {
 				on = 0
@@ -1082,6 +1091,12 @@ func (a *Adapter) interfaces(t target) []string {
 	if _, _, ok := a.linkOf(t); ok {
 		out = append(out, ifLink)
 	}
+	if t.n.Grid != nil {
+		out = append(out, ifTable)
+	}
+	if c := t.n.Cell; c != nil && t.n.Role == RoleTableCell && c.Row >= 0 && t.tableOf() != nil {
+		out = append(out, ifTableCell)
+	}
 	return out
 }
 
@@ -1158,6 +1173,12 @@ func (a *Adapter) answer(t target, iface, member string, vs []any) (sig string, 
 	case ifLink:
 		sig, out, ok := a.hyperlink(t, member, vs)
 		return sig, out, nil, ok
+	case ifTable:
+		sig, out, ok := a.table(t, member, vs)
+		return sig, out, nil, ok
+	case ifTableCell:
+		sig, out, ok := a.tableCell(t, member)
+		return sig, out, nil, ok
 	}
 	return "", nil, nil, false
 }
@@ -1169,11 +1190,20 @@ var propertyNames = map[string][]string{
 	ifLink:   {"NAnchors", "StartIndex", "EndIndex"},
 	ifValue:  {"MinimumValue", "MaximumValue", "MinimumIncrement", "CurrentValue", "Text"},
 	ifText:   {"CharacterCount", "CaretOffset"},
+	ifTable: {"NRows", "NColumns", "Caption", "Summary", "NSelectedRows",
+		"NSelectedColumns"},
+	ifTableCell: {"ColumnSpan", "RowSpan", "Position", "Table"},
 }
 
 func (a *Adapter) property(t target, iface, name string) (any, bool) {
 	if !a.implements(t, iface) {
 		return nil, false
+	}
+	switch iface {
+	case ifTable:
+		return a.tableProperty(t, name)
+	case ifTableCell:
+		return a.tableCellProperty(t, name)
 	}
 	switch iface + "." + name {
 	case ifAcc + ".Name":

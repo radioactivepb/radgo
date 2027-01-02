@@ -7,7 +7,8 @@ import (
 )
 
 // CheckState is the state of a check box that can be partly on: that
-// of a parent row in a checkable Tree (Tree.Checkable).
+// of a parent row in a checkable Tree (Tree.Checkable), or of a
+// Checkbox (Checkbox.State).
 type CheckState uint8
 
 // CheckState values.

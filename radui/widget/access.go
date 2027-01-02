@@ -686,6 +686,15 @@ func accessChoice(c *AccessContext, b *Base, choice string) {
 func (d *Dropdown) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleComboBox
 	accessChoice(c, &d.Base, d.label())
+	// With nothing chosen the placeholder names an unlabelled box, and
+	// describes a labelled one that has no tooltip, as a TextField's.
+	if d.unchosen() {
+		if c.Node.Name == "" {
+			c.Node.Name = d.Placeholder
+		} else if d.Tooltip == "" {
+			c.Node.Description = d.Placeholder
+		}
+	}
 	c.Node.States |= a11y.HasPopup | a11y.Expandable
 	if d.menuOpen {
 		c.Node.States |= a11y.Expanded
@@ -718,7 +727,9 @@ func (t *toggle) Access(c *AccessContext) {
 	}
 	c.Node.Name = t.text
 	c.Node.States |= a11y.Checkable
-	if t.checked {
+	if t.mixed {
+		c.Node.States |= a11y.Mixed
+	} else if t.checked {
 		c.Node.States |= a11y.Checked
 	}
 	c.Node.Actions = []a11y.Action{a11y.Click}

@@ -150,7 +150,9 @@ func I(s string) Span { return Span{Text: s, Style: Italic} }
 // Code returns a monospace span on a faint background.
 func Code(s string) Span { return Span{Text: s, Style: Mono, Background: gfx.RGBA(128, 128, 128, 40)} }
 
-// Link returns a link span; target is passed to RichText.OnLink.
+// Link returns a link span; target is passed to RichText.OnLink, which
+// decides what a click does (radlib's sys/assoc.Open shows a URL in the
+// user's browser).
 func Link(s string, target any) Span { return Span{Text: s, Link: target} }
 
 // RichText is a wrapped paragraph of spans in several styles: bold,

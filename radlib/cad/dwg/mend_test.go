@@ -17,6 +17,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	"git.radon.win/radon/radgo/radlib/cad/dwg"
 	"git.radon.win/radon/radgo/radlib/cad/dxf"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // badDrawing returns a drawing with entities, names and strings that a file
@@ -92,6 +93,8 @@ func TestMendIsDXF(t *testing.T) {
 	n := 1500
 	if testing.Short() {
 		n = 150
+	} else if testutil.RaceEnabled {
+		n = 300 // one goroutine; all of them run without -race
 	}
 	left, refused := 0, 0
 	for seed := range n {

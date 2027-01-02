@@ -101,6 +101,7 @@ const (
 	kindDelete
 	kindTypeMany   // typing at several places (undojoin.Run)
 	kindDeleteMany // deleting at several places
+	kindTypeOver   // typing over a selection (undojoin.Type), kindType once it is made
 )
 
 type step struct {
@@ -128,6 +129,11 @@ func init() {
 		// Not by growing the step on top as typing does: push joins.
 		b.sealed = true
 		f()
+	}
+	undojoin.Type = func(buf any, off, n int, text string) {
+		b := buf.(*Buffer)
+		b.sealed = true
+		b.edit(off, n, []byte(text), kindTypeOver)
 	}
 	undojoin.Run = func(buf any, kind undojoin.Kind, tag any, f func()) any {
 		return buf.(*Buffer).runStep(kind, tag, f)
@@ -198,7 +204,7 @@ func foldChanges(old, next []Change) bool {
 		d := next[i]
 		at := c.Off + shift
 		switch {
-		case c.Removed == 0 && d.Removed == 0 && d.Off == at+c.Inserted:
+		case d.Removed == 0 && d.Off == at+c.Inserted:
 			c.Off = at
 			c.Inserted += d.Inserted
 			c.InsertedLines += d.InsertedLines
@@ -330,7 +336,10 @@ func (b *Buffer) edit(off, n int, text []byte, kind stepKind) {
 	}
 	b.cur.root = join2(l, r)
 
-	if n > 0 && len(text) > 0 {
+	switch {
+	case kind == kindTypeOver:
+		kind = kindType
+	case n > 0 && len(text) > 0:
 		kind = kindOther
 	}
 	if kind == kindType && c.InsertedLines > 0 {

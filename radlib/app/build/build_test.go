@@ -430,12 +430,18 @@ func TestPanics(t *testing.T) {
 	mustPanic("Sign without key", func() { b.Sign("sig", nil, exe) })
 	// A nil app panics with words, not with a fault: on some Windows
 	// machines Go can't recover from a fault (golang/go#81238).
-	defer func() {
-		if s, ok := recover().(string); !ok || !strings.Contains(s, "needs an app") {
-			t.Errorf("MacApp without an app: %q", s)
-		}
-	}()
-	b.MacApp("n", exe, nil, nil)
+	noApp := func(name string, f func()) {
+		t.Helper()
+		defer func() {
+			if s, ok := recover().(string); !ok || !strings.Contains(s, "needs an app") {
+				t.Errorf("%s without an app: %q", name, s)
+			}
+		}()
+		f()
+	}
+	noApp("MacApp", func() { b.MacApp("n1", exe, nil, nil) })
+	noApp("FlatpakManifest", func() { b.FlatpakManifest("n2", "app.json", nil, nil) })
+	noApp("AppImageFromDir", func() { b.AppImageFromDir("n3", "AppDir", nil, nil) })
 }
 
 func TestQuietOutput(t *testing.T) {

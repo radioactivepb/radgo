@@ -143,7 +143,10 @@ func (p *ptpClock) add(a netip.Addr, asks *atomic.Int64) {
 	peer := p.peers[a.Unmap()]
 	if peer == nil {
 		f, stubborn := p.stubborn[a.Unmap()]
-		f.open = false
+		if stubborn {
+			// Not to be followed before a Sync shows that it is the same.
+			f.open, f.old, f.last = false, true, -followQuiet
+		}
 		peer = &ptpPeer{addr: a.Unmap(), since: time.Now(), stubborn: stubborn, theirs: f}
 		p.peers[a.Unmap()] = peer
 	}

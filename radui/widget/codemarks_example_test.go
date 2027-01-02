@@ -99,3 +99,24 @@ func ExampleCodeEditor_ShowCompletions() {
 		// Apply the item's additional edits (an import), if any.
 	}
 }
+
+// An editor knows whether its text is saved, also after undo and redo.
+func ExampleCodeEditor_MarkSaved() {
+	code := widget.NewCodeEditor()
+	code.SetText("one\n") // as read from a file
+	code.MarkSaved()
+	cancel := code.WatchModified(func(modified bool) {
+		fmt.Println("modified:", modified) // such as for a dot in the title
+	})
+	defer cancel()
+
+	code.Replace(0, 0, "zero\n")
+	code.Undo() // back to the saved text
+	code.Redo()
+	code.MarkSaved() // after writing the file
+	// Output:
+	// modified: true
+	// modified: false
+	// modified: true
+	// modified: false
+}

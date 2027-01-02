@@ -77,6 +77,7 @@ Building an app: [apps.md](apps.md). Missing a piece: [library-first.md](library
 | Task | Package | Names | Example |
 | --- | --- | --- | --- |
 | Play a video, movie player | [widget/playerview](../radui/widget/playerview) | `New` | [Example](../radui/widget/playerview/example_test.go) |
+| Play a video from a web address, HLS or MPEG-DASH | [media/player/remote](../radlib/media/player/remote) | `Open` | [Example](../radlib/media/player/remote/example_test.go) |
 | Video picture with your own controls | [widget/videoview](../radui/widget/videoview) | `New` | [Example](../radui/widget/videoview/example_test.go) |
 | Play a sound, audio output, beep | [sys/sound](../radlib/sys/sound) | `Play`, `Open` | [ExamplePlay](../radlib/sys/sound/example_test.go) |
 | Play sound on a HomePod, AirPlay speaker | [net/airplay](../radlib/net/airplay) | `Browse`, `NewSender`, `Sender.Connect` | [Example](../radlib/net/airplay/example_test.go) |

@@ -136,6 +136,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`media/demux`](../media/demux) | opens a video or sound file without knowing what kind of file it is: MP4 and QuickTime, Matroska and WebM, Ogg, MPEG transport streams, MPEG program streams (.mpg, .vob), FLV and AVI. |
 | [`media/flac`](../media/flac) | decodes FLAC audio (RFC 9639): .flac files, and FLAC inside Ogg, Matroska and MP4. |
 | [`media/flv`](../media/flv) | reads FLV files (Flash Video), as recorders of live streams still write them, with the codecs of the first FLV and those that enhanced RTMP added. |
+| [`media/dash`](../media/dash) | plays MPEG-DASH (ISO/IEC 23009-1): the .mpd manifests that name a video's segments, in several qualities, on a web server. |
 | [`media/hls`](../media/hls) | plays HTTP Live Streaming (RFC 8216): the .m3u8 playlists that name a video's segments, transport streams or fragmented MP4, on a web server. |
 | [`media/matroska`](../media/matroska) | reads and writes Matroska (.mkv, .mka) and WebM files. |
 | [`media/mp3`](../media/mp3) | decodes MPEG audio: Layers I, II and III (.mp1, .mp2 and .mp3 files) of MPEG-1 (ISO 11172-3) and MPEG-2 (ISO 13818-3), and Layer III of the unofficial MPEG-2.5, from such files and from tracks of Matroska and MP4 files. |
@@ -145,7 +146,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`media/ogg`](../media/ogg) | reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings. |
 | [`media/opus`](../media/opus) | decodes Opus audio (RFC 6716 with the changes of RFC 8251) from .opus files, from tracks of WebM, Matroska and MP4 files, and from single packets of a network. |
 | [`media/player`](../media/player) | plays video and sound files: it reads the container, decodes picture and sound, plays the sound and says which picture belongs to it. |
-| [`media/player/remote`](../media/player/remote) | opens a video or sound on a web server for media/player: a file, or a stream of the HTTP Live Streaming kind (.m3u8). |
+| [`media/player/remote`](../media/player/remote) | opens a video or sound on a web server for media/player: a file, or a stream of the HTTP Live Streaming (.m3u8) or MPEG-DASH (.mpd) kind. |
 | [`media/subtitle`](../media/subtitle) | reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as tracks of video files. |
 | [`media/tags`](../media/tags) | reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art. |
 | [`media/vorbis`](../media/vorbis) | decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files. |

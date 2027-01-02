@@ -174,6 +174,7 @@ One line for each public package: what it does, and where it exists when that is
 - `radlib/media/audio/dsp` (experimental): Package dsp has the filters between an audio decoder and what takes its samples: a sample rate converter, a channel mapper, an equalizer, a gain with a limiter, a tempo changer and a mixer.
 - `radlib/media/avi` (experimental): Package avi reads AVI files (RIFF, with the OpenDML extension that lets them pass 2 GB).
 - `radlib/media/caf` (experimental): Package caf reads Core Audio Format files (.caf), Apple's container for sound, as a media.Demuxer and media.Seeker with one audio track, so that the codec packages can read what is in it.
+- `radlib/media/dash` (experimental): Package dash plays MPEG-DASH (ISO/IEC 23009-1): the .mpd manifests that name a video's segments, in several qualities, on a web server.
 - `radlib/media/demux` (experimental): Package demux opens a video or sound file without knowing what kind of file it is: MP4 and QuickTime, Matroska and WebM, Ogg, MPEG transport streams, MPEG program streams (.mpg, .vob), FLV and AVI.
 - `radlib/media/flac`: Package flac decodes FLAC audio (RFC 9639): .flac files, and FLAC inside Ogg, Matroska and MP4.
 - `radlib/media/flv` (experimental): Package flv reads FLV files (Flash Video), as recorders of live streams still write them, with the codecs of the first FLV and those that enhanced RTMP added.
@@ -186,7 +187,7 @@ One line for each public package: what it does, and where it exists when that is
 - `radlib/media/ogg`: Package ogg reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings.
 - `radlib/media/opus`: Package opus decodes Opus audio (RFC 6716 with the changes of RFC 8251) from .opus files, from tracks of WebM, Matroska and MP4 files, and from single packets of a network.
 - `radlib/media/player` (experimental): Package player plays video and sound files: it reads the container, decodes picture and sound, plays the sound and says which picture belongs to it.
-- `radlib/media/player/remote` (experimental): Package remote opens a video or sound on a web server for media/player: a file, or a stream of the HTTP Live Streaming kind (.m3u8).
+- `radlib/media/player/remote` (experimental): Package remote opens a video or sound on a web server for media/player: a file, or a stream of the HTTP Live Streaming (.m3u8) or MPEG-DASH (.mpd) kind.
 - `radlib/media/subtitle` (experimental): Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as tracks of video files.
 - `radlib/media/tags` (experimental): Package tags reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art.
 - `radlib/media/vorbis`: Package vorbis decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files.

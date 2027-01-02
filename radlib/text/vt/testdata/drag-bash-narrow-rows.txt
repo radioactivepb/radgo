@@ -1,0 +1,116 @@
+resize 80 24
+pty 80 24
+write "\x1b]133;D;0\a\x1b]133;A;redraw=0\a"
+write "\x1b[?2004h\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\a"
+write "for i in 1 2 3 4 5 6 7 8 9; do echo OUT-$i; done; echo SOAK-END\r\n\x1b[?2004l\r"
+write "\x1b]133;C\a"
+write "OUT-1\r\nOUT-2\r\nOUT-3\r\nOUT-4\r\nOUT-5\r\nOUT-6\r\nOUT-7\r\nOUT-8\r\nOUT-9\r\nSOAK-END\r\n"
+write "\x1b]133;D;0\a\x1b]133;A;redraw=0\a"
+write "\x1b[?2004h\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\a"
+write "echo typed text here, and not sent"
+edit
+resize 75 22
+resize 71 21
+resize 67 20
+resize 63 19
+resize 58 17
+pty 58 17
+write "\r\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed text here, and not sent"
+resize 54 16
+resize 50 15
+resize 46 14
+pty 46 14
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed text here, and not sent"
+resize 41 12
+resize 37 11
+resize 33 10
+pty 33 10
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed text here, and not sent"
+resize 29 9
+resize 24 7
+resize 20 6
+resize 16 5
+resize 12 4
+resize 17 5
+pty 17 5
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed text here, and not sent"
+resize 22 6
+resize 27 7
+resize 32 8
+pty 32 8
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed text here, and not sent"
+resize 37 9
+resize 42 10
+resize 47 11
+resize 52 12
+pty 52 12
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typ\r\n\red text here, and not sent"
+resize 57 13
+resize 63 14
+resize 60 13
+resize 58 12
+resize 56 11
+pty 56 11
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed t\r\n\rext here, and not sent"
+resize 53 11
+resize 51 10
+resize 49 9
+resize 46 8
+pty 46 8
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aec\r\n\rho typed text here, and not sent"
+resize 44 8
+resize 41 7
+resize 39 6
+resize 37 5
+resize 34 5
+pty 34 5
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed text here, and not sent"
+resize 42 8
+resize 50 11
+resize 58 14
+pty 58 14
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed tex\r\n\rt here, and not sent"
+resize 65 17
+resize 63 16
+resize 61 15
+pty 61 15
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed text h\r\n\rere, and not sent"
+resize 59 15
+resize 57 14
+resize 55 13
+resize 52 13
+pty 52 13
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typ\r\n\red text here, and not sent"
+resize 50 12
+resize 48 11
+resize 46 11
+resize 44 10
+pty 44 10
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/na\r\n\rme main\x1b[0m $ \x1b]133;B\aecho typed text here, and not sent"
+resize 42 9
+resize 39 9
+resize 37 8
+resize 35 7
+pty 35 7
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed text here, and not sent"
+resize 33 7
+resize 31 6
+resize 29 6
+resize 33 7
+resize 37 8
+pty 37 8
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed text here, and not sent"
+resize 42 9
+resize 46 11
+resize 50 12
+resize 55 13
+pty 55 13
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed \r\n\rtext here, and not sent"
+resize 59 14
+resize 63 16
+pty 63 16
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed text her\r\n\re, and not sent"
+resize 80 24
+pty 80 24
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[32mrad@go ~/some/dir/with/a/longer/name main\x1b[0m $ \x1b]133;B\aecho typed text here, and not sent"
+check

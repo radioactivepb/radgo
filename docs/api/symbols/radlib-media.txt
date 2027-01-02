@@ -775,6 +775,20 @@ field Options.HLS *hls.Options
 field Options.Header http.Header
 field Options.Player *player.Options
 
+== radlib/media/speex (experimental)
+var ErrFormat = errors.New("speex: not a valid Speex stream")
+var ErrTooLarge = errs.Kind("speex: too large", media.ErrTooLarge)
+var ErrUnsupported = errs.Kind("speex: unsupported stream", media.ErrUnsupported)
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
+type Options struct
+field Options.NoEnhancement bool
+type Reader struct
+func (r *Reader) Format() audio.Format
+func (r *Reader) Length() int64
+func (r *Reader) ReadFloat32(dst []float32) (int, error)
+func (r *Reader) SeekFrame(frame int64) error
+
 == radlib/media/subtitle (experimental)
 const ASS Format
 const Bottom Align

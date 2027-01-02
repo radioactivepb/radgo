@@ -60,6 +60,10 @@ Other compressed codecs (MP3 in WAVE, and the ADPCM of telephones, G.721 to G.72
 
 ADPCM stores 4 bits a sample in blocks that each decode alone; samples come as 16 bits. The last block of a file is decoded whole, so that a few frames of padding can follow the sound, as other decoders give it too. FFmpeg and this package round IMA ADPCM of WAVE files alike; SoX and libsndfile differ from both by a few units. QuickTime's "ima4" is decoded as they do, from the start of each block, which FFmpeg does a little differently.
 
+### Patents
+
+G.711 (A\-law and mu\-law) dates from 1972, and IMA and Microsoft ADPCM from the early 1990s: patents on them have run out. This is no legal advice.
+
 ### Status
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Checked against ffmpeg in both directions.
@@ -192,7 +196,7 @@ var (
 ```
 
 <a name="Options"></a>
-## type [Options](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/wav.go#L150-L156>)
+## type Options
 
 Options are the options of NewReader. A nil \*Options means the zero value.
 
@@ -207,7 +211,7 @@ type Options struct {
 ```
 
 <a name="Reader"></a>
-## type [Reader](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/wav.go#L160-L184>)
+## type Reader
 
 Reader decodes a WAVE file. It implements audio.Decoder and audio.IntSource. Use it from one goroutine at a time.
 
@@ -218,7 +222,7 @@ type Reader struct {
 ```
 
 <a name="NewReader"></a>
-### func [NewReader](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/wav.go#L199>)
+### func NewReader
 
 ```go
 func NewReader(r io.Reader, opt *Options) (*Reader, error)
@@ -229,7 +233,7 @@ NewReader reads the header of a WAVE file and returns a Reader at its first fram
 NewReader reads no more than the header, and the Reader does not close r. It returns an error that matches ErrFormat, ErrUnsupported or ErrTooLarge, or the error of r.
 
 <a name="NewTrackReader"></a>
-### func [NewTrackReader](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/track.go#L49>)
+### func NewTrackReader
 
 ```go
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
@@ -246,7 +250,7 @@ It returns an error that matches ErrFormat when there is no such track or no pac
 Experimental: new in 1.3, ADPCM new in 1.5.
 
 <a name="Reader.Format"></a>
-### func (\*Reader) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/wav.go#L458>)
+### func (\*Reader) Format
 
 ```go
 func (d *Reader) Format() audio.Format
@@ -255,7 +259,7 @@ func (d *Reader) Format() audio.Format
 Format describes the samples. BitsPerSample is the size a sample is stored in: 24 for a file that says it has 20 valid bits in 3 bytes. A\-law, mu\-law and ADPCM count as 16 bits, which holds them exactly.
 
 <a name="Reader.Length"></a>
-### func (\*Reader) [Length](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/wav.go#L462>)
+### func (\*Reader) Length
 
 ```go
 func (d *Reader) Length() int64
@@ -264,7 +268,7 @@ func (d *Reader) Length() int64
 Length returns the number of frames, or \-1 when the header does not say and the input cannot seek.
 
 <a name="Reader.ReadFloat32"></a>
-### func (\*Reader) [ReadFloat32](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/wav.go#L569>)
+### func (\*Reader) ReadFloat32
 
 ```go
 func (d *Reader) ReadFloat32(dst []float32) (int, error)
@@ -273,7 +277,7 @@ func (d *Reader) ReadFloat32(dst []float32) (int, error)
 ReadFloat32 implements audio.Source. 64\-bit floating\-point samples are rounded to 32 bits. A file that ends early gives io.EOF after its last whole frame.
 
 <a name="Reader.ReadInt32"></a>
-### func (\*Reader) [ReadInt32](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/wav.go#L617>)
+### func (\*Reader) ReadInt32
 
 ```go
 func (d *Reader) ReadInt32(dst []int32) (int, error)
@@ -282,7 +286,7 @@ func (d *Reader) ReadInt32(dst []int32) (int, error)
 ReadInt32 implements audio.IntSource. 8\-bit samples, which a file stores as 0 to 255, come as \-128 to 127. For a floating\-point file it returns an error that matches ErrUnsupported.
 
 <a name="Reader.SeekFrame"></a>
-### func (\*Reader) [SeekFrame](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/wav.go#L468>)
+### func (\*Reader) SeekFrame
 
 ```go
 func (d *Reader) SeekFrame(frame int64) error
@@ -291,7 +295,7 @@ func (d *Reader) SeekFrame(frame int64) error
 SeekFrame moves to a frame, counted from 0. A frame past the end is the end. It returns an error that matches audio.ErrNotSeekable, and changes nothing, when the input cannot seek. A negative frame is an error and changes nothing either.
 
 <a name="Writer"></a>
-## type [Writer](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/writer.go#L31-L45>)
+## type Writer
 
 Writer writes a WAVE file. Use it from one goroutine at a time.
 
@@ -302,7 +306,7 @@ type Writer struct {
 ```
 
 <a name="NewWriter"></a>
-### func [NewWriter](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/writer.go#L60>)
+### func NewWriter
 
 ```go
 func NewWriter(w io.Writer, f audio.Format, opt *WriterOptions) (*Writer, error)
@@ -315,7 +319,7 @@ The file gets the sample rate, channels and layout of f, and samples of f.BitsPe
 NewWriter returns an error for a format that a WAVE file cannot hold.
 
 <a name="Writer.Close"></a>
-### func (\*Writer) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/writer.go#L324>)
+### func (\*Writer) Close
 
 ```go
 func (e *Writer) Close() error
@@ -324,7 +328,7 @@ func (e *Writer) Close() error
 Close finishes the file: it writes the padding byte, if any, and, when the output can seek, the sizes in the header, and leaves the output at the end of the file. It does not close the output. It returns an error when the output cannot seek and the number of frames written is not WriterOptions.Frames, since the header is then wrong. A second Close does nothing.
 
 <a name="Writer.WriteFloat32"></a>
-### func (\*Writer) [WriteFloat32](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/writer.go#L244>)
+### func (\*Writer) WriteFloat32
 
 ```go
 func (e *Writer) WriteFloat32(src []float32) error
@@ -335,7 +339,7 @@ WriteFloat32 writes interleaved samples with full scale \-1 to 1, as audio.Sourc
 Nothing is written when the error is about the arguments or matches ErrTooLarge. An error of the output is returned by all later calls.
 
 <a name="Writer.WriteInt32"></a>
-### func (\*Writer) [WriteInt32](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/writer.go#L281>)
+### func (\*Writer) WriteInt32
 
 ```go
 func (e *Writer) WriteInt32(src []int32) error
@@ -344,7 +348,7 @@ func (e *Writer) WriteInt32(src []int32) error
 WriteInt32 writes interleaved samples as integers in the range of Format.BitsPerSample, as audio.IntSource gives them; ones outside it are clipped. For a floating\-point file it returns an error that matches ErrUnsupported. Otherwise it is like WriteFloat32.
 
 <a name="WriterOptions"></a>
-## type [WriterOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/media/wav/writer.go#L15-L28>)
+## type WriterOptions
 
 WriterOptions are the options of NewWriter. A nil \*WriterOptions means the zero value.
 

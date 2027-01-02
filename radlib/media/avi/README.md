@@ -115,7 +115,7 @@ var (
 ```
 
 <a name="Reader"></a>
-## type [Reader](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L114-L139>)
+## type Reader
 
 Reader reads an AVI file.
 
@@ -128,7 +128,7 @@ type Reader struct {
 ```
 
 <a name="NewReader"></a>
-### func [NewReader](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L143>)
+### func NewReader
 
 ```go
 func NewReader(r io.Reader) (*Reader, error)
@@ -137,7 +137,7 @@ func NewReader(r io.Reader) (*Reader, error)
 NewReader reads the headers of an AVI file. With an io.ReadSeeker the index at the end is read and Seek works.
 
 <a name="NewReaderOptions"></a>
-### func [NewReaderOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L146>)
+### func NewReaderOptions
 
 ```go
 func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
@@ -146,7 +146,7 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
 NewReaderOptions is NewReader with limits.
 
 <a name="Reader.Duration"></a>
-### func (\*Reader) [Duration](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L524>)
+### func (\*Reader) Duration
 
 ```go
 func (rd *Reader) Duration() time.Duration
@@ -155,7 +155,7 @@ func (rd *Reader) Duration() time.Duration
 Duration returns the length of the longest stream.
 
 <a name="Reader.ReadPacket"></a>
-### func (\*Reader) [ReadPacket](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L618>)
+### func (\*Reader) ReadPacket
 
 ```go
 func (rd *Reader) ReadPacket() (media.Packet, error)
@@ -164,7 +164,7 @@ func (rd *Reader) ReadPacket() (media.Packet, error)
 ReadPacket returns the next packet in file order.
 
 <a name="Reader.Seek"></a>
-### func (\*Reader) [Seek](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L837>)
+### func (\*Reader) Seek
 
 ```go
 func (rd *Reader) Seek(track int, t time.Duration) error
@@ -173,7 +173,7 @@ func (rd *Reader) Seek(track int, t time.Duration) error
 Seek moves to the last picture at or before t on the given track that decoding can begin with (0: the first video track, else the first track). The next ReadPacket returns it; packets of other tracks that come after it in the file follow. It needs an io.ReadSeeker.
 
 <a name="Reader.Tracks"></a>
-### func (\*Reader) [Tracks](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L521>)
+### func (\*Reader) Tracks
 
 ```go
 func (rd *Reader) Tracks() []media.Track
@@ -182,7 +182,7 @@ func (rd *Reader) Tracks() []media.Track
 Tracks returns the file's streams; their IDs count from 1. Do not change the slice.
 
 <a name="ReaderOptions"></a>
-## type [ReaderOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L58-L62>)
+## type ReaderOptions
 
 ReaderOptions bounds what a Reader loads into memory. A nil \*ReaderOptions, or a zero or negative field, means the default.
 

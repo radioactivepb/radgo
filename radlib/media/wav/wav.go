@@ -68,6 +68,11 @@
 // as they do, from the start of each block, which FFmpeg does a little
 // differently.
 //
+// # Patents
+//
+// G.711 (A-law and mu-law) dates from 1972, and IMA and Microsoft ADPCM from
+// the early 1990s: patents on them have run out. This is no legal advice.
+//
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and

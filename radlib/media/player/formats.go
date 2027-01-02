@@ -17,6 +17,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/flac"
 	"git.radon.win/radon/radgo/radlib/media/mp3"
 	"git.radon.win/radon/radgo/radlib/media/opus"
+	"git.radon.win/radon/radgo/radlib/media/speex"
 	"git.radon.win/radon/radgo/radlib/media/vorbis"
 	"git.radon.win/radon/radgo/radlib/media/wav"
 	"git.radon.win/radon/radgo/radlib/media/wavpack"
@@ -73,6 +74,7 @@ func openSoundFile(head []byte, r io.Reader) (audio.Decoder, error) {
 			{"OpusHead", func() (audio.Decoder, error) { return decoder(opus.NewReader(r, nil)) }},
 			{"\x01vorbis", func() (audio.Decoder, error) { return decoder(vorbis.NewReader(r, nil)) }},
 			{"\x7fFLAC", func() (audio.Decoder, error) { return decoder(flac.NewReader(r, nil)) }},
+			{"Speex   ", func() (audio.Decoder, error) { return decoder(speex.NewReader(r, nil)) }},
 		} {
 			if has(28, c.mark) {
 				return c.open()
@@ -129,6 +131,9 @@ var soundTracks = map[string]func(d media.Demuxer, id int) (audio.Decoder, error
 	"wave:0x0002": waveTrack,
 	"wave:0x0011": waveTrack,
 	"A_MS/ACM":    waveTrack,
+	"speex": func(d media.Demuxer, id int) (audio.Decoder, error) {
+		return decoder(speex.NewTrackReader(d, id, nil))
+	},
 	"A_WAVPACK4": func(d media.Demuxer, id int) (audio.Decoder, error) {
 		return decoder(wavpack.NewTrackReader(d, id))
 	},

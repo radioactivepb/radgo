@@ -148,7 +148,7 @@ var (
 ```
 
 <a name="Options"></a>
-## type [Options](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L130-L135>)
+## type Options
 
 Options are the options of NewReader. A nil \*Options means the zero value.
 
@@ -162,7 +162,7 @@ type Options struct {
 ```
 
 <a name="Reader"></a>
-## type [Reader](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L140-L158>)
+## type Reader
 
 Reader decodes an AIFF or AIFF\-C file. It implements audio.Decoder and audio.IntSource. Make one with NewReader. Use it from one goroutine at a time.
 
@@ -173,7 +173,7 @@ type Reader struct {
 ```
 
 <a name="NewReader"></a>
-### func [NewReader](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L179>)
+### func NewReader
 
 ```go
 func NewReader(r io.Reader, opt *Options) (*Reader, error)
@@ -184,7 +184,7 @@ NewReader reads the header of an AIFF file and returns a Reader at its first fra
 NewReader reads no more than the header, and the Reader does not close r. It returns an error that matches ErrFormat, ErrUnsupported or ErrTooLarge, or the error of r.
 
 <a name="Reader.Format"></a>
-### func (\*Reader) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L465>)
+### func (\*Reader) Format
 
 ```go
 func (d *Reader) Format() audio.Format
@@ -193,7 +193,7 @@ func (d *Reader) Format() audio.Format
 Format describes the samples. BitsPerSample is the size a sample is stored in: 24 for a file that says it has 20 bits, in 3 bytes. A\-law and mu\-law count as 16 bits, which holds them exactly. A sample rate that is not a whole number is rounded.
 
 <a name="Reader.Length"></a>
-### func (\*Reader) [Length](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L469>)
+### func (\*Reader) Length
 
 ```go
 func (d *Reader) Length() int64
@@ -202,7 +202,7 @@ func (d *Reader) Length() int64
 Length returns the number of frames, or \-1 when the header does not say and the input cannot seek.
 
 <a name="Reader.ReadFloat32"></a>
-### func (\*Reader) [ReadFloat32](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L558>)
+### func (\*Reader) ReadFloat32
 
 ```go
 func (d *Reader) ReadFloat32(dst []float32) (int, error)
@@ -211,7 +211,7 @@ func (d *Reader) ReadFloat32(dst []float32) (int, error)
 ReadFloat32 implements audio.Source. 64\-bit floating\-point samples are rounded to 32 bits. A file that ends early gives io.EOF after its last whole frame.
 
 <a name="Reader.ReadInt32"></a>
-### func (\*Reader) [ReadInt32](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L623>)
+### func (\*Reader) ReadInt32
 
 ```go
 func (d *Reader) ReadInt32(dst []int32) (int, error)
@@ -220,7 +220,7 @@ func (d *Reader) ReadInt32(dst []int32) (int, error)
 ReadInt32 implements audio.IntSource. For a floating\-point file it returns an error that matches ErrUnsupported.
 
 <a name="Reader.SeekFrame"></a>
-### func (\*Reader) [SeekFrame](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L475>)
+### func (\*Reader) SeekFrame
 
 ```go
 func (d *Reader) SeekFrame(frame int64) error

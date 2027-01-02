@@ -112,7 +112,7 @@ func checkOrders(t *testing.T, s *Screen, what string) {
 	got := map[int64]*RowOrder{}
 	for n := s.LastLine(); n >= s.FirstLine(); n-- {
 		if o := s.Order(n); o != nil {
-			got[n] = &RowOrder{slices.Clone(o.Col), slices.Clone(o.Cell), slices.Clone(o.RTL)}
+			got[n] = &RowOrder{slices.Clone(o.Col), slices.Clone(o.Cell), slices.Clone(o.RTL), o.FromRight}
 		}
 	}
 	for n := s.FirstLine(); n <= s.LastLine(); n++ {

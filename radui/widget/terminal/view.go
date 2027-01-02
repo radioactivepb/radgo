@@ -556,8 +556,12 @@ func (v *View) AccessRequest(key int, r a11y.Request) bool {
 
 // TextInputSpec puts the input method's window at the cursor.
 func (v *View) TextInputSpec() window.TextInputSpec {
-	cx, cy := v.c.scr.Cursor()
-	r := v.c.cellRect(v.c.scr.LastLine()-int64(v.c.rows)+1+int64(cy), cx)
+	cx, _ := v.c.scr.Cursor()
+	ln := v.c.cursorLine()
+	r := v.c.cellRect(ln, cx)
+	if l := v.c.rowLayout(ln, v.c.scr.AbsLine(ln)); l.rtl(cx) {
+		r.X += r.W - 1 // it is written from there
+	}
 	wr := v.WindowRect()
 	return window.TextInputSpec{CaretX: wr.X + r.X, CaretY: wr.Y + r.Y, CaretW: 1, CaretH: r.H, Multiline: true, Terminal: true}
 }

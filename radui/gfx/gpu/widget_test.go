@@ -693,8 +693,15 @@ type views struct {
 }
 
 func (v *views) build(cache *widget.ImageCache, file string) widget.Widget {
-	v.terminal = terminal.NewOutput(&terminal.Options{FontSize: 12})
+	v.terminal = terminal.NewOutput(&terminal.Options{FontSize: 12, Bidi: true})
 	for i := range 40 {
+		switch i % 10 { // the last ten are in view
+		case 2:
+			fmt.Fprintf(v.terminal, "\x1b#6twice as wide \x1b[4:3munder\x1b[0m ┌─┐ ░▒▓ \x1b[41mשלום\x1b[0m\r\n")
+		case 4, 5:
+			fmt.Fprintf(v.terminal, "\x1b#%dand high \x1b[4munder\x1b[0m ┌─┐ ░▒▓ \x1b[41mשלום\x1b[0m\r\n", i%10-1)
+			continue
+		}
 		fmt.Fprintf(v.terminal, "\x1b[%dmline %02d\x1b[0m \x1b[4;1;%dm under \x1b[0m ┌─┬─┐ ░▒▓█ \x1b[7mreverse\x1b[0m\r\n", 31+i%7, i, 41+i%7)
 	}
 	v.points = chart.NewSeries("Load", nil)

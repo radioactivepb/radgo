@@ -24,6 +24,10 @@ type RowOrder struct {
 	Col  []int  // the column that cell x is drawn in
 	Cell []int  // the cell that is drawn in column x
 	RTL  []bool // whether the text of cell x runs from right to left
+
+	// FromRight says that the row's paragraph goes from right to left: the
+	// row starts at its right end.
+	FromRight bool
 }
 
 // bidiState is what a Screen keeps for it.
@@ -99,7 +103,8 @@ func (s *Screen) SetBidi(on bool) {
 // as they lie, as those of nearly all lines are. It says where each cell goes:
 // the cells themselves, and with them the cursor, Pos, copying and searching,
 // are in the order of the text. To draw a character whose RTL is set, take its
-// mirror image if it has one (see bidi.Mirror), and join Arabic letters.
+// mirror image if it has one (see bidi.Mirror), and join Arabic letters (see
+// shape.Joins in package font/shape).
 //
 // A line that was wrapped is put in order with the rest of its paragraph, at
 // most 200 rows at a time. Paragraphs go from left to right unless a program
@@ -119,8 +124,15 @@ func (s *Screen) SetBidi(on bool) {
 //
 // Experimental: new in 1.6.
 func (s *Screen) Order(n int64) *RowOrder {
+	if !s.bidi.on { // inlined, as front ends ask for each row they draw
+		return nil
+	}
+	return s.orderOf(n)
+}
+
+func (s *Screen) orderOf(n int64) *RowOrder {
 	b := &s.bidi
-	if !b.on || !b.any && !s.bidiMode().rtl {
+	if !b.any && !s.bidiMode().rtl {
 		return nil
 	}
 	o, ok := b.orders[n]
@@ -395,6 +407,7 @@ func (p *bidiPara) rowOrder(res *bidi.Result, from int, r bidiRow, rtl bool) *Ro
 		}
 	}
 	o, col := newOrder(p.cols), 0
+	o.FromRight = rtl
 	if rtl {
 		for ; col < r.cols-r.used; col++ {
 			o.place(bidiUnit{r.cols - 1 - col, 1}, col, true)

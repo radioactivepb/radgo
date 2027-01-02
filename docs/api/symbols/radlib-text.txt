@@ -1169,6 +1169,7 @@ field Query.Text string
 type RowOrder struct  (experimental)
 field RowOrder.Cell []int  (experimental)
 field RowOrder.Col []int  (experimental)
+field RowOrder.FromRight bool  (experimental)
 field RowOrder.RTL []bool  (experimental)
 type Screen struct
 func (s *Screen) AbsLine(n int64) []Cell

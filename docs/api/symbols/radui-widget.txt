@@ -3580,11 +3580,13 @@ var LightPalette
 func NewOutput(opt *Options) *Output
 func NewView(opt *Options) *View
 type Options struct
+field Options.Bidi bool
 field Options.BoldFonts []*text.Font
 field Options.FontBoxDrawing bool
 field Options.FontSize float64
 field Options.Fonts []*text.Font
 field Options.MaxPending int
+field Options.NoLineSizes bool
 field Options.NoPictures bool
 field Options.OnLink func(uri string)
 field Options.Palette *Palette

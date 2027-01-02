@@ -18,6 +18,8 @@ const (
 // both column boundaries (Col from 0 to cols) on stable lines, so the
 // selection stays on its text while output arrives. wa and wb are the
 // word or line the selection started on, kept whole while dragging.
+// In a block the columns are those of the grid, which are not the cells of a
+// row that is drawn in another order or twice as wide (see rowLayout).
 type selection struct {
 	on     bool
 	block  bool
@@ -82,31 +84,26 @@ func (s *selection) dropGone(first int64) {
 	}
 }
 
-// contains reports whether the cell at line ln, column col is selected.
-func (s *selection) contains(ln int64, col int) bool {
+// selected reports whether the cell at p, in a row laid out as l, is selected.
+func (c *core) selected(p vt.Pos, l *rowLayout) bool {
+	s := &c.sel
 	if s.empty() {
 		return false
 	}
 	lo, hi := s.ordered()
-	if ln < lo.Line || ln > hi.Line {
+	if p.Line < lo.Line || p.Line > hi.Line {
 		return false
 	}
 	if s.block {
-		a, b := min(s.a.Col, s.b.Col), max(s.a.Col, s.b.Col)
-		return col >= a && col < b
+		v := l.col(p.Col) * l.wide
+		return v+l.wide > min(s.a.Col, s.b.Col) && v < max(s.a.Col, s.b.Col)
 	}
-	if ln == lo.Line && col < lo.Col {
-		return false
-	}
-	if ln == hi.Line && col >= hi.Col {
-		return false
-	}
-	return true
+	return !p.Less(lo) && p.Less(hi)
 }
 
 // startSel starts a selection at widget point p.
 func (c *core) startSel(p gfx.Point, clicks int, mods window.Mods) {
-	cell, edge := c.cellAt(p)
+	cell, edge, across := c.cellAt(p)
 	c.sel = selection{on: true, block: mods.Has(window.ModAlt)}
 	switch {
 	case clicks == 2:
@@ -123,6 +120,9 @@ func (c *core) startSel(p gfx.Point, clicks int, mods window.Mods) {
 		at := vt.Pos{Line: cell.Line, Col: edge}
 		c.sel.wa, c.sel.wb = at, at
 	}
+	if c.sel.block {
+		c.sel.wa, c.sel.wb = c.onGrid(c.sel.wa, c.sel.wb, across)
+	}
 	c.sel.a, c.sel.b = c.sel.wa, c.sel.wb
 	c.refresh()
 }
@@ -132,7 +132,7 @@ func (c *core) extendSel(p gfx.Point) {
 	if !c.sel.on {
 		return
 	}
-	cell, edge := c.cellAt(p)
+	cell, edge, across := c.cellAt(p)
 	var a, b vt.Pos
 	switch c.sel.unit {
 	case selWords:
@@ -142,6 +142,9 @@ func (c *core) extendSel(p gfx.Point) {
 	default:
 		a = vt.Pos{Line: cell.Line, Col: edge}
 		b = a
+	}
+	if c.sel.block {
+		a, b = c.onGrid(a, b, across)
 	}
 	c.sel.kept = [4]bool{} // a size that is still waiting has the old ones
 	// Keep the unit the selection started on whole.
@@ -195,7 +198,7 @@ func (c *core) selectedText() string {
 		if a == b {
 			return ""
 		}
-		return c.scr.RectText(vt.Pos{Line: lo.Line, Col: a}, vt.Pos{Line: hi.Line, Col: b - 1})
+		return c.boxText(lo.Line, hi.Line, a, b)
 	}
 	end := vt.Pos{Line: hi.Line, Col: hi.Col - 1}
 	if hi.Col == 0 {

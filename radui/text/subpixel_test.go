@@ -104,7 +104,7 @@ func TestSubpixelFallback(t *testing.T) {
 		{"gradient", white, grad, none, false},
 		{"layer", white, black, func(s *gfx.Surface) { s.SaveLayer(0.5, gfx.SrcOver) }, false},
 		{"rotated", white, black, func(s *gfx.Surface) { s.SetTransform(gfx.Rotate(0.1)) }, false},
-		{"stretched", white, black, func(s *gfx.Surface) { s.SetTransform(gfx.Scale(1.5, 1)) }, false},
+		{"stretched", white, black, func(s *gfx.Surface) { s.SetTransform(gfx.Scale(1.5, 1)) }, true},
 	} {
 		if got := coloured(draw(tc.bg, tc.paint, tc.set)); got != tc.want {
 			t.Errorf("%s: coloured %v, want %v", tc.name, got, tc.want)

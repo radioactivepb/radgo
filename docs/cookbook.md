@@ -26,6 +26,7 @@ New to RadUI: take [the tour](tour/README.md). Building an app: [apps.md](apps.m
 | Draw your own shapes, canvas, custom drawing | [widget](../radui/widget) | `NewDrawing`, `Painter` | [ExampleNewDrawing](../radui/widget/drawing_example_test.go) |
 | Tabs at the bottom or at a side, side tabs | [widget](../radui/widget) | `NewTabs`, `Tabs.Side` | [ExampleTabs_side](../radui/widget/containers_example_test.go) |
 | Type a date, date entry, birthday, expiry | [widget](../radui/widget) | `NewDateField`, `DateField.Calendar` | [ExampleNewDateField](../radui/widget/containers_example_test.go) |
+| Terminal, run a shell or a command, coloured output of a program | [terminal](../radui/widget/terminal) | `NewView`, `View.Start`, `NewOutput` | [ExampleNewOutput](../radui/widget/terminal/example_test.go) |
 | Card, titled box, panel that follows dark mode | [widget](../radui/widget) | `NewCard` | [ExampleNewCard](../radui/widget/containers_example_test.go) |
 | Document tabs with pages and a + button | [widget](../radui/widget) | `NewDocTabs`, `TabBar.OnNew` | [ExampleNewDocTabs](../radui/widget/containers_example_test.go) |
 | Windows inside a window, MDI, palettes | [widget](../radui/widget) | `NewDesk`, `Desk.Open`, `InnerWindow` | [ExampleNewDesk](../radui/widget/containers_example_test.go) |

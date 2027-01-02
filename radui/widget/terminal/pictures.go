@@ -532,21 +532,21 @@ func (c *core) paintPictures(p *widget.Painter, ps *paintState, ln int64, y int,
 }
 
 // paintPlaceholders draws the pieces of pictures that the cells of a row at y
-// stand for.
-func (c *core) paintPlaceholders(p *widget.Painter, ps *paintState, line []vt.Cell, y int) {
+// stand for. The canvas has the rpx transform.
+func (c *core) paintPlaceholders(p *widget.Painter, ps *paintState, l *rowLayout, line []vt.Cell, y int) {
 	if c.opt.NoPictures {
 		return
 	}
 	cells := c.scr.Placeholders(line)
 	for i := 0; i < len(cells); {
 		a, n := cells[i], 1
-		for i+n < len(cells) && cells[i+n].P == a.P && cells[i+n].PR == a.PR && cells[i+n].PC == a.PC+n && cells[i+n].Col == a.Col+n {
+		for l.order == nil && i+n < len(cells) && cells[i+n].P == a.P && cells[i+n].PR == a.PR && cells[i+n].PC == a.PC+n && cells[i+n].Col == a.Col+n {
 			n++
 		}
 		i += n
 		pic, box := c.placeholder(a.P)
-		x := a.Col * ps.w
-		if pic == nil || x >= ps.clip.Max.X || x+n*ps.w <= ps.clip.Min.X {
+		x := l.col(a.Col) * ps.w
+		if pic == nil || x*ps.rx >= ps.clip.Max.X || (x+n*ps.w)*ps.rx <= ps.clip.Min.X {
 			continue
 		}
 		p.Save()

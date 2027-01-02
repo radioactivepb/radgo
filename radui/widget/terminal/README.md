@@ -17,6 +17,10 @@ Box drawing characters, block elements, Braille patterns (U\+2500 to U\+259F, U\
 
 With Options.TextSizing programs can draw text up to seven times as large or smaller than normal, such as headings and superscripts, with kitty's text sizing protocol (OSC 66). Such text is selected, copied and found like any other, a block of it always whole, and the cursor covers the block it is on. Text too wide for its block is made smaller.
 
+Lines of double width and height (DECDWL, DECDHL) are drawn so, from the font's outlines and as sharp as other text. Options.NoLineSizes gives them the normal size. Mouse reports count the screen's columns there, of which each character has two, as in xterm. Pictures keep their size.
+
+With Options.Bidi right\-to\-left text, such as Hebrew and Arabic, is drawn in the order it is read in, and Arabic letters are joined. Where a letter is narrower than its cell the line to the next one is made longer, and a letter that is wider is made narrower. Letters at the ends of two rows are not joined. The pointer, the selection, links, find marks and the cursor go with the text. What is copied, found and read by a screen reader is in the order of the text as before; a selection by block takes what is drawn in it.
+
 The widgets draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers (z), animations, Unicode placeholders and pictures placed relative to others, and they scroll with the text. With Options.NoPictures programs are told that there are no pictures, so that they can show text instead, and pictures that come all the same are ignored. After a change of the font or the scale they still cover the same cells. A large one is decoded and brought to its size on other goroutines, and what the program prints after it shows once it is decoded; the window goes on meanwhile. An animation stands still while it is scrolled off the screen.
 
 ### Shell integration
@@ -177,6 +181,21 @@ type Options struct {
     //
     // Experimental: new in 0.6.
     TextSizing bool
+    // NoLineSizes gives all lines the normal size. Otherwise programs can draw
+    // lines twice as wide, or twice as wide and high (DECDWL, DECDHL): see
+    // vt.Options.LineSizes.
+    //
+    // Experimental: new in 1.6.
+    NoLineSizes bool
+    // Bidi draws Hebrew, Arabic and other right-to-left text in the order it
+    // is read in, and joins Arabic letters: see vt.Screen.SetBidi, which also
+    // turns it on or off later, followed by Invalidate. Without it each
+    // character is drawn on the right of the one before. Leave it to the user:
+    // a program that puts such text in order itself and doesn't tell the
+    // terminal is drawn wrong with it.
+    //
+    // Experimental: new in 1.6.
+    Bidi bool
     // NoPictures leaves out the pictures that programs show with kitty's
     // graphics protocol, sixel or iTerm2's inline images. Programs that ask
     // are told then that there are none, and pictures that come all the same

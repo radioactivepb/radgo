@@ -346,13 +346,13 @@ func (s *Screen) bidiRow(l []Cell, wrapped bool) (foreign bool) {
 			}
 			c = s.Base(c)
 		case c >= 0x2500 && c <= 0x259f:
-			c = '\t'
+			c = '\u2029' // a paragraph of its own on either side
 		default:
 			c = s.Base(c)
 		}
 		if mayBeRTL(c) {
 			foreign = true
-		} else if c >= 0x7f && bidi.LookupClass(c) == bidi.B || c >= 0x200e && c <= 0x2069 && bidi.LookupClass(c) >= bidi.LRE {
+		} else if c >= 0x7f && c != '\u2029' && bidi.LookupClass(c) == bidi.B || c >= 0x200e && c <= 0x2069 && bidi.LookupClass(c) >= bidi.LRE {
 			c = ' ' // no cell should hold one
 		}
 		b.text = utf8.AppendRune(b.text, c)
@@ -376,9 +376,11 @@ func (o *RowOrder) place(u bidiUnit, col int, rtl bool) {
 // direction of the paragraph.
 func (p *bidiPara) rowOrder(res *bidi.Result, from int, r bidiRow, rtl bool) *RowOrder {
 	var levels []uint8
-	var order []int
 	if res != nil {
-		levels, order = res.LineLevels(from, r.end)
+		for from+len(levels) < r.end {
+			part, _ := res.LineLevels(from+len(levels), r.end) // up to a line drawing character
+			levels = append(levels, part...)
+		}
 		if !rtl && !slices.ContainsFunc(levels, func(l uint8) bool { return l&1 == 1 }) {
 			return nil
 		}
@@ -394,10 +396,30 @@ func (p *bidiPara) rowOrder(res *bidi.Result, from int, r bidiRow, rtl bool) *Ro
 			o.place(u, r.cols-u.x-u.w, true)
 		}
 	}
-	for _, k := range order {
+	for _, k := range visualOrder(levels) {
 		u := p.units[from+k]
 		o.place(u, col, levels[k]&1 == 1)
 		col += u.w
 	}
 	return o
+}
+
+// visualOrder is rule L2 of the algorithm: the characters with these levels
+// from left to right.
+func visualOrder(levels []uint8) []int {
+	order := make([]int, len(levels))
+	most := uint8(0)
+	for i, l := range levels {
+		order[i], most = i, max(most, l)
+	}
+	for ; most > 0; most-- {
+		for i := 0; i < len(levels); i++ {
+			first := i
+			for i < len(levels) && levels[i] >= most {
+				i++
+			}
+			slices.Reverse(order[first:i])
+		}
+	}
+	return order
 }

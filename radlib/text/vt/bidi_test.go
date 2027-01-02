@@ -53,6 +53,8 @@ func TestOrder(t *testing.T) {
 		{"marks stay with their letter", "א\u05b8ב", "בא\u05b8+"},
 		{"a wide character", "א＜ב", "ב＜א+"},
 		{"line drawing separates", "אב│גד", "בא│דג+"},
+		{"with blanks beside it", "אב │ גד │", "בא │ דג │+"},
+		{"and from right to left", "\x1b[2 kאב │ x", "    x │ בא+|          +|          +"},
 		{"line drawing as tmux sends it", "אב\x1b(0x\x1b(Bגד", "בא│דג+"},
 		{"words with other text between", "אב x גד", "בא x דג+"},
 		{"wrapped", "abcdefgאבגדה", "abcdefgגבא+|הד+"},

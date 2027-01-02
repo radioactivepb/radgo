@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 )
 
 // noise is a picture without two pixels alike.
@@ -120,6 +121,7 @@ func TestSampledPart(t *testing.T) {
 // Parts of large pictures whose pixels change without a word look as if
 // they were new each time.
 func TestLargePicture(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestLargePicture(t) })()
 	const w, h = 320, 240
 	d := open(t)
 	p, forgetful := New(d, 16<<20), New(d, 16<<20)
@@ -182,6 +184,7 @@ func TestLargePicture(t *testing.T) {
 // A frozen picture isn't read again, whatever its size, and drawn as it was
 // when it was frozen last.
 func TestFrozenPicture(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestFrozenPicture(t) })()
 	d := open(t)
 	p := New(d, 16<<20)
 	defer p.Close()
@@ -254,7 +257,9 @@ func TestFrozenPictureMoves(t *testing.T) {
 		size        int // of the frozen one
 		n, w, h, of int // others are drawn n times, of a frame
 	}{{"emptied", 64 << 20, 128, 700, 128, 128, 50}, {"freed", 40 << 20, 32, 8, 1500, 1400, 1}} {
-		t.Run(z.name, func(t *testing.T) {
+		var scene func(t *testing.T)
+		scene = func(t *testing.T) {
+			defer hangtest.Scene(t, func() { scene(t) })()
 			p := New(open(t), z.cache)
 			defer p.Close()
 			c := newCanvas(t, p, 128, 128)
@@ -292,13 +297,15 @@ func TestFrozenPictureMoves(t *testing.T) {
 			if wrong > 0 {
 				t.Errorf("%d of %d pixels are wrong", wrong, s.W*s.H)
 			}
-		})
+		}
+		t.Run(z.name, scene)
 	}
 }
 
 // Only what is drawn of a large picture is read, and one that changes in
 // the same frame is drawn each time as it is then.
 func TestLargePictureTiles(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestLargePictureTiles(t) })()
 	p := New(open(t), 64<<20)
 	defer p.Close()
 	c := newCanvas(t, p, 64, 64)

@@ -9,6 +9,7 @@ import (
 	blurcore "git.radon.win/radon/radgo/internal/blur"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 )
 
 // picture returns shapes in many colours, some of them see-through, to
@@ -27,9 +28,14 @@ func (g *gen) picture(w, h, n int) *gfx.Surface {
 
 // Effects on the same pixels look as on a Surface.
 func TestEffects(t *testing.T) {
+	t.Parallel()
+	drawEffects(t)
+}
+
+func drawEffects(t *testing.T) {
+	defer hangtest.Scene(t, func() { drawEffects(t) })()
 	const w, h = 160, 120
 	d := open(t)
-	t.Parallel()
 	p := New(d, 1<<20)
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
@@ -159,9 +165,14 @@ func TestEffects(t *testing.T) {
 // clip, and a filter layer holds all that its blurs read: a part that is
 // repainted gets the pixels of the whole.
 func TestEffectDamage(t *testing.T) {
+	t.Parallel()
+	drawEffectDamage(t)
+}
+
+func drawEffectDamage(t *testing.T) {
+	defer hangtest.Scene(t, func() { drawEffectDamage(t) })()
 	const w, h = 260, 200
 	d := open(t)
-	t.Parallel()
 	p := New(d, 1<<20)
 	defer p.Close()
 	a, b := newCanvas(t, p, w, h), newCanvas(t, p, w, h)
@@ -219,9 +230,14 @@ func TestEffectDamage(t *testing.T) {
 // Shadows and filters that show nothing, or almost: the unbounded modes
 // still clear, and matrices can make something of nothing.
 func TestEffectEdges(t *testing.T) {
+	t.Parallel()
+	drawEffectEdges(t)
+}
+
+func drawEffectEdges(t *testing.T) {
+	defer hangtest.Scene(t, func() { drawEffectEdges(t) })()
 	const w, h = 90, 70
 	d := open(t)
-	t.Parallel()
 	p := New(d, 1<<20)
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
@@ -318,6 +334,7 @@ func TestEffectEdges(t *testing.T) {
 // A layer with a blur on a canvas as wide as textures can be has no room
 // for what the blur reaches, and is drawn with what there is.
 func TestWideCanvas(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestWideCanvas(t) })()
 	d := open(t)
 	p := New(d, 1<<20)
 	defer p.Close()
@@ -378,6 +395,7 @@ func part(s *gfx.Surface, r image.Rectangle) *gfx.Surface {
 // Two canvases that are drawn at once borrow textures for their effects
 // from the same painter.
 func TestEffectsTwoCanvases(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestEffectsTwoCanvases(t) })()
 	const w, h = 120, 90
 	d := open(t)
 	p := New(d, 1<<20)
@@ -480,6 +498,7 @@ func BenchmarkEffects(b *testing.B) {
 // Content farther than gfx.MaxFilterReach from the canvas doesn't show on a
 // Surface; nor may it on the card.
 func TestFarContent(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestFarContent(t) })()
 	const w, h = 200, 60
 	d := open(t)
 	p := New(d, 1<<20)
@@ -513,6 +532,7 @@ func TestFarContent(t *testing.T) {
 
 // A colour matrix after a blur multiplies what the blur is off by.
 func TestBlurThenContrast(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestBlurThenContrast(t) })()
 	const w, h = 320, 240
 	p := New(open(t), 1<<20)
 	defer p.Close()
@@ -543,6 +563,7 @@ func TestBlurThenContrast(t *testing.T) {
 // However many large blurs a filter has, its layer is no larger than what a
 // Surface looks at.
 func TestFilterMemory(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestFilterMemory(t) })()
 	d := &largest{Device: open(t)}
 	p := New(d, 1<<20)
 	defer p.Close()

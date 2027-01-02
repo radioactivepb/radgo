@@ -7,6 +7,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 )
 
 // readable is a device that can be read from, which drawing never does.
@@ -28,6 +29,7 @@ func pixelsOf(t *testing.T, c *Canvas) *gfx.Surface {
 // A canvas moves to another device with all pixels, and what it knows of
 // them: text in colour goes on where it was allowed.
 func TestMoveTo(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestMoveTo(t) })()
 	a, b := open(t).(*noRead), open(t).(*noRead)
 	p, q := New(readable{a}, 1<<20), New(readable{b}, 1<<20)
 	defer p.Close()

@@ -19,6 +19,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -295,6 +296,7 @@ func (c *testChain) read() *gfx.Surface {
 	z := c.shown.size
 	s := gfx.NewSurface(z.X, z.Y)
 	if err := c.card.Read(c.shown.tex, image.Rectangle{Max: z}, s.Pix, s.Stride); err != nil {
+		hangtest.Check(c.t, err)
 		c.t.Fatal(err)
 	}
 	return s
@@ -353,9 +355,14 @@ func newFixture(t *testing.T, ring int) *fixture {
 		default:
 		}
 	}}
+	closed := sync.OnceFunc(f.d.Close)
+	hangtest.Before(t, closed)
 	t.Cleanup(func() {
-		f.d.Close()
-		gone(t)
+		closed()
+		// What a run that hung left is open until the test ends.
+		if !hangtest.Redrawn(t) {
+			gone(t)
+		}
 	})
 	return f
 }
@@ -410,10 +417,12 @@ func begin(t *testing.T, s *surface, size image.Point, content image.Rectangle) 
 		ok, err = s.Ready(size)
 	}
 	if !ok || err != nil {
+		hangtest.Check(t, err)
 		t.Fatalf("Ready = %v, %v", ok, err)
 	}
 	c, err := s.Begin(size, content)
 	if err != nil {
+		hangtest.Check(t, err)
 		t.Fatal(err)
 	}
 	return c
@@ -422,6 +431,7 @@ func begin(t *testing.T, s *surface, size image.Point, content image.Rectangle) 
 func end(t *testing.T, s *surface, damage []image.Rectangle, border *gfx.Surface) {
 	t.Helper()
 	if err := s.End(damage, border); err != nil {
+		hangtest.Check(t, err)
 		t.Fatal(err)
 	}
 }
@@ -491,6 +501,7 @@ func draw(r *rand.Rand, size image.Point, n int, cs ...gfx.Canvas) []image.Recta
 
 // The content goes to its place in the buffer, and the border around it.
 func TestSurfaceBorder(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestSurfaceBorder(t) })()
 	f := newFixture(t, 1)
 	s := f.window(render.WindowOptions{Decorated: true})
 	defer s.Close()
@@ -523,6 +534,7 @@ func TestSurfaceBorder(t *testing.T) {
 
 // Round corners are cut out of what is shown, and only once.
 func TestSurfaceCorners(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestSurfaceCorners(t) })()
 	f := newFixture(t, 2)
 	s := f.window(render.WindowOptions{Decorated: true})
 	defer s.Close()
@@ -559,6 +571,7 @@ func TestSurfaceCorners(t *testing.T) {
 // Only what the damage names is copied into a picture that has the last
 // frame, and damage outside the content is cut off.
 func TestSurfaceDamage(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestSurfaceDamage(t) })()
 	f := newFixture(t, 1)
 	s := f.window(render.WindowOptions{Decorated: true})
 	defer s.Close()
@@ -605,7 +618,9 @@ func TestSurfaceDamage(t *testing.T) {
 // shown: every frame shows all of it.
 func TestSurfaceStalePictures(t *testing.T) {
 	for _, ring := range []int{2, 3} {
-		t.Run(strconv.Itoa(ring), func(t *testing.T) {
+		var scene func(t *testing.T)
+		scene = func(t *testing.T) {
+			defer hangtest.Scene(t, func() { scene(t) })()
 			f := newFixture(t, ring)
 			s := f.window(render.WindowOptions{Decorated: true})
 			defer s.Close()
@@ -646,13 +661,15 @@ func TestSurfaceStalePictures(t *testing.T) {
 					return
 				}
 			}
-		})
+		}
+		t.Run(strconv.Itoa(ring), scene)
 	}
 }
 
 // A content of a new size, or one that moves, makes a frame that must be
 // drawn all over.
 func TestSurfaceResize(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestSurfaceResize(t) })()
 	f := newFixture(t, 2)
 	s := f.window(render.WindowOptions{Decorated: true})
 	defer s.Close()
@@ -779,6 +796,7 @@ func TestSurfaceChainErrors(t *testing.T) {
 // A window takes LCD text also if it can be seen through: the canvas knows
 // where it can't.
 func TestSurfaceLCDText(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestSurfaceLCDText(t) })()
 	f := newFixture(t, 1)
 	for _, translucent := range []bool{false, true} {
 		s := f.window(render.WindowOptions{Translucent: translucent})
@@ -969,6 +987,7 @@ func TestNewOptions(t *testing.T) {
 // Root whose widget closes the window from Paint, must draw nothing, as on
 // a Framebuffer (#158), and not crash.
 func TestCanvasAfterFrame(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestCanvasAfterFrame(t) })()
 	f := newFixture(t, 1)
 	for _, how := range []string{"Close", "End", "Drop"} {
 		s := f.window(render.WindowOptions{})

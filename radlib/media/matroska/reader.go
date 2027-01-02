@@ -371,7 +371,8 @@ func (rd *Reader) parseTracks(p []byte) error {
 		t := media.Track{Default: true, Language: "eng"}
 		ti := &trackInfo{lacing: true}
 		var num uint64
-		var sbr bool // see frameSamples
+		var sbr bool      // see frameSamples
+		var fields uint64 // see parseVideo
 		var codecID string
 		var bcp47 string
 		seenEnc := false
@@ -417,7 +418,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 			case idSeekPreRoll:
 				t.SeekPreroll = int64(readUint(d))
 			case idVideo:
-				parseVideo(&t, d)
+				fields = parseVideo(&t, d)
 			case idAudio:
 				sbr = parseAudio(&t, d)
 			case idContentEncodings:
@@ -480,11 +481,27 @@ func (rd *Reader) parseTracks(p []byte) error {
 			// A BITMAPINFOHEADER, which has the name of the codec, and what the
 			// codec has of its own. Packets of other codecs than this one may
 			// need changes.
-			if vfw.Codec(string(t.CodecPrivate[16:20])) == media.CodecMPEG4 {
-				t.Codec = media.CodecMPEG4
+			switch codec := vfw.Codec(string(t.CodecPrivate[16:20])); codec {
+			case media.CodecMJPEG:
+				t.Codec = codec
+			case media.CodecMPEG4:
+				t.Codec = codec
 				if t.CodecPrivate = t.CodecPrivate[40:]; len(t.CodecPrivate) == 0 {
 					t.CodecPrivate = nil
 				}
+			}
+		}
+		if codecID == "V_QUICKTIME" && len(t.CodecPrivate) >= 8 {
+			// A sample description, as in a MOV file.
+			switch string(t.CodecPrivate[4:8]) {
+			case "jpeg", "mjpa", "mjpb":
+				t.Codec = media.CodecMJPEG
+			}
+		}
+		if t.Codec == media.CodecMJPEG {
+			// Matroska's other numbers aren't QuickTime's.
+			if t.CodecPrivate = nil; fields == 1 || fields == 6 {
+				t.CodecPrivate = []byte{2, byte(fields)}
 			}
 		}
 		if t.Codec == media.CodecPCM {
@@ -528,12 +545,16 @@ func (rd *Reader) parseTracks(p []byte) error {
 	})
 }
 
-func parseVideo(t *media.Track, d []byte) {
+// parseVideo reads the format of pictures. order is how the fields of a frame
+// are stored.
+func parseVideo(t *media.Track, d []byte) (order uint64) {
 	unit := uint64(0)
 	children(d, func(id uint32, d []byte) error {
 		switch id {
 		case idPixelWidth:
 			t.Width = int(min(readUint(d), 1<<20))
+		case idFieldOrder:
+			order = readUint(d)
 		case idPixelHeight:
 			t.Height = int(min(readUint(d), 1<<20))
 		case idDisplayWidth:
@@ -572,6 +593,7 @@ func parseVideo(t *media.Track, d []byte) {
 	if t.DisplayWidth == t.Width && t.DisplayHeight == t.Height {
 		t.DisplayWidth, t.DisplayHeight = 0, 0
 	}
+	return order
 }
 
 // parseAudio reads the format of sound. sbr is frameSamples's.
@@ -722,6 +744,8 @@ func codecName(id string) string {
 		return media.CodecMPEG2
 	case id == "V_MPEG4/ISO/SP", id == "V_MPEG4/ISO/ASP", id == "V_MPEG4/ISO/AP":
 		return media.CodecMPEG4
+	case id == "V_MJPEG":
+		return media.CodecMJPEG
 	case id == "S_TEXT/UTF8":
 		return media.CodecText
 	case id == "S_TEXT/WEBVTT", id == "D_WEBVTT/SUBTITLES", id == "D_WEBVTT/CAPTIONS", id == "D_WEBVTT/DESCRIPTIONS":
@@ -787,6 +811,8 @@ func codecID(t media.Track) string {
 		return "V_MPEG2"
 	case media.CodecMPEG4:
 		return "V_MPEG4/ISO/ASP"
+	case media.CodecMJPEG:
+		return "V_MJPEG"
 	case media.CodecText:
 		return "S_TEXT/UTF8"
 	case media.CodecWebVTT:

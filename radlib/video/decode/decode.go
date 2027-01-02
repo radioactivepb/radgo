@@ -2,8 +2,9 @@
 // VideoToolbox on macOS, Media Foundation on Windows, Vulkan Video on Linux.
 // They use the graphics card's video unit where there is one, so a film costs
 // next to no processor time. Where the system has none, AV1, VP9, VP8, MPEG-2,
-// MPEG-1 and MPEG-4 Part 2 (DivX, Xvid) fall back to this module's own decoders
-// (radlib/video/av1, vp9, vp8, mpeg2 and mpeg4), which need nothing from it.
+// MPEG-1, MPEG-4 Part 2 (DivX, Xvid), Theora and Motion JPEG fall back to this
+// module's own decoders (radlib/video/av1, vp9, vp8, mpeg2, mpeg4, theora and
+// mjpeg), which need nothing from it.
 //
 // # Quick start
 //

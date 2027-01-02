@@ -669,8 +669,9 @@ func (rd *Reader) step() error {
 			p.Key = keyPicture(t.Codec, data)
 		}
 	}
-	// The index knows better than the bytes what is a key.
-	if i, ok := slices.BinarySearchFunc(s.index, at, func(e entry, at int64) int { return int(min(max(e.off-at, -1), 1)) }); ok && t.Kind == media.KindVideo {
+	// The index knows better than the bytes what is a key. (But not of Motion
+	// JPEG, which has nothing else.)
+	if i, ok := slices.BinarySearchFunc(s.index, at, func(e entry, at int64) int { return int(min(max(e.off-at, -1), 1)) }); ok && t.Kind == media.KindVideo && t.Codec != media.CodecMJPEG {
 		p.Key = s.index[i].key
 	}
 	p.DTS = p.PTS
@@ -686,7 +687,7 @@ func (rd *Reader) step() error {
 // keyPicture reports whether a picture of a codec needs no other.
 func keyPicture(codec string, d []byte) bool {
 	switch codec {
-	case "mjpeg", "rawvideo":
+	case media.CodecMJPEG, "rawvideo":
 		return true
 	case media.CodecVP8:
 		return len(d) > 0 && d[0]&1 == 0

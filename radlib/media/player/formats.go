@@ -30,7 +30,8 @@ const headSize = 2048
 // openContainer returns the demuxer for a file that begins with head, or nil,
 // with r untouched, if it isn't a container that can hold video.
 func openContainer(head []byte, r io.Reader) (media.Demuxer, error) {
-	if bytes.HasPrefix(head, []byte("OggS")) {
+	// The first pages of an Ogg file name all of its streams.
+	if bytes.HasPrefix(head, []byte("OggS")) && !bytes.Contains(head, []byte("\x80theora")) {
 		return nil, nil // sound, whose decoders read it
 	}
 	// The head alone can't be opened, but tells whether it is worth a try.

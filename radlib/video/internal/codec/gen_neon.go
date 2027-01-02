@@ -43,7 +43,7 @@ var encodings = map[string]uint32{
 var (
 	operand = regexp.MustCompile(`^[vqdwx](\d+)(?:\.(\w+))?(?:\[(\d)\])?$`)
 	near    = regexp.MustCompile(`^ldur ([qd])(\d+), \[x(\d+), #(-?\d+)\]$`)
-	memory  = regexp.MustCompile(`^(ldr|str) ([qd])(\d+), \[x(\d+)(?:, (?:#(\d+)|x(\d+)))?\]$`)
+	memory  = regexp.MustCompile(`^(ldr|str) ([qds])(\d+), \[x(\d+)(?:, (?:#(\d+)|x(\d+)))?\]$`)
 )
 
 func number(s string) uint32 {
@@ -59,6 +59,9 @@ func encode(line string) uint32 {
 		enc, size := uint32(0x3d800000), uint32(16)
 		if m[2] == "d" {
 			enc, size = 0xfd000000, 8
+		}
+		if m[2] == "s" {
+			enc, size = 0xbd000000, 4
 		}
 		if m[1] == "ldr" {
 			enc |= 0x00400000
@@ -156,25 +159,6 @@ func encode(line string) uint32 {
 	return base | enc
 }
 
-const filterArgs = `	MOVD dst+0(FP), R0
-	MOVD ds+8(FP), R1
-	MOVD src+16(FP), R2
-	MOVD ss+24(FP), R3
-	MOVD w+32(FP), R4
-	MOVD h+40(FP), R5
-	MOVD f+48(FP), R6
-	@ ldr q15, [x6]
-	MOVW rnd+56(FP), R7
-	@ dup v14.4s, w7
-	MOVW shift+60(FP), R7
-	NEG R7, R7
-	@ dup v13.4s, w7
-	MOVW lo+64(FP), R7
-	@ dup v12.8h, w7
-	MOVW hi+68(FP), R7
-	@ dup v11.8h, w7
-`
-
 // finish turns the sums in v16 and v17 into samples in v16.
 const finish = `	@ add v16.4s, v16.4s, v14.4s
 	@ add v17.4s, v17.4s, v14.4s
@@ -205,32 +189,6 @@ func store(label string) string {
 func source() string {
 	var b strings.Builder
 	p := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
-
-	p("// func filterHNEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *[8]int16, rnd, shift, lo, hi int32)\n")
-	p("TEXT ·filterHNEON(SB), NOSPLIT, $0-72\n%s", filterArgs)
-	p("hrow:\n\tMOVD R0, R8\n\tMOVD R4, R9\n\tMOVD R2, R10\nhcol:\n")
-	p("\t@ ldr q0, [x10]\n\t@ ldr q1, [x10, #16]\n\tADD $16, R10\n")
-	p("\t@ smull v16.4s, v0.4h, v15.h[0]\n\t@ smull2 v17.4s, v0.8h, v15.h[0]\n")
-	for k := 1; k < 8; k++ {
-		p("\t@ ext v2.16b, v0.16b, v1.16b, #%d\n", 2*k)
-		p("\t@ smlal v16.4s, v2.4h, v15.h[%d]\n\t@ smlal2 v17.4s, v2.8h, v15.h[%d]\n", k, k)
-	}
-	p("%s%s", finish, store("hcol"))
-	p("\tADD R1, R0\n\tADD R3, R2\n\tSUBS $1, R5\n\tBNE hrow\n\tRET\n\n")
-
-	p("// func filterVNEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *[8]int16, rnd, shift, lo, hi int32)\n")
-	p("TEXT ·filterVNEON(SB), NOSPLIT, $0-72\n%s", filterArgs)
-	p("vrow:\n\tMOVD R0, R8\n\tMOVD R4, R9\n\tMOVD R2, R10\nvcol:\n\tMOVD R10, R11\n\tADD $16, R10\n")
-	for k := 0; k < 8; k++ {
-		op := "smlal"
-		if k == 0 {
-			op = "smull"
-		}
-		p("\t@ ldr q0, [x11]\n\tADD R3, R11\n")
-		p("\t@ %s v16.4s, v0.4h, v15.h[%d]\n\t@ %s2 v17.4s, v0.8h, v15.h[%d]\n", op, k, op, k)
-	}
-	p("%s%s", finish, store("vcol"))
-	p("\tADD R1, R0\n\tADD R3, R2\n\tSUBS $1, R5\n\tBNE vrow\n\tRET\n\n")
 
 	const inputs = `	MOVD dst+0(FP), R0
 	MOVD ds+8(FP), R1

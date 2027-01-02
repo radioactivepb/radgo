@@ -94,9 +94,103 @@ func addWords(dst *uint16, ds int, src *int16, ss, w, h, mul, hi int) {
 }
 
 //go:noescape
+func filterH4NEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int)
+
+func filterH4(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	filterH4NEON(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
+}
+
+//go:noescape
+func filterV4NEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int)
+
+func filterV4(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	filterV4NEON(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
+}
+
+//go:noescape
+func filterH6NEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int)
+
+func filterH6(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	filterH6NEON(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
+}
+
+//go:noescape
+func filterV6NEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int)
+
+func filterV6(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	filterV6NEON(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
+}
+
+//go:noescape
+func filterH8NEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int)
+
+func filterH8(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	filterH8NEON(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
+}
+
+//go:noescape
+func filterV8NEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int)
+
+func filterV8(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	filterV8NEON(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
+}
+
+//go:noescape
 func addFlatNEON(dst *uint16, ds, w, h, v, hi int)
 
 func addFlat(dst *uint16, ds, w, h, v, hi int) { addFlatNEON(dst, ds, w, h, v, hi) }
+
+//go:noescape
+func boxRow3NEON(sum, squares *int32, src *uint16, n int)
+
+func boxRow3(sum, squares *int32, src *uint16, n int) { boxRow3NEON(sum, squares, src, n) }
+
+//go:noescape
+func boxWeights3NEON(a, b, sum, squares *int32, stride, n, count, scale, recip, depth, roundSquares, roundSum int)
+
+func boxWeights3(a, b, sum, squares *int32, stride, n, count, scale, recip, depth, roundSquares, roundSum int) {
+	boxWeights3NEON(a, b, sum, squares, stride, n, count, scale, recip, depth, roundSquares, roundSum)
+}
+
+//go:noescape
+func boxRow5NEON(sum, squares *int32, src *uint16, n int)
+
+func boxRow5(sum, squares *int32, src *uint16, n int) { boxRow5NEON(sum, squares, src, n) }
+
+//go:noescape
+func boxWeights5NEON(a, b, sum, squares *int32, stride, n, count, scale, recip, depth, roundSquares, roundSum int)
+
+func boxWeights5(a, b, sum, squares *int32, stride, n, count, scale, recip, depth, roundSquares, roundSum int) {
+	boxWeights5NEON(a, b, sum, squares, stride, n, count, scale, recip, depth, roundSquares, roundSum)
+}
+
+//go:noescape
+func guideAllNEON(dst, a, b *int32, stride int, src *uint16, n int)
+
+func guideAll(dst, a, b *int32, stride int, src *uint16, n int) {
+	guideAllNEON(dst, a, b, stride, src, n)
+}
+
+//go:noescape
+func guideTwoNEON(dst, a, b *int32, stride int, src *uint16, n int)
+
+func guideTwo(dst, a, b *int32, stride int, src *uint16, n int) {
+	guideTwoNEON(dst, a, b, stride, src, n)
+}
+
+//go:noescape
+func guideOneNEON(dst, a, b *int32, stride int, src *uint16, n int)
+
+func guideOne(dst, a, b *int32, stride int, src *uint16, n int) {
+	guideOneNEON(dst, a, b, stride, src, n)
+}
+
+//go:noescape
+func guideMixNEON(dst, src *uint16, f0, f1 *int32, n, k, k0, k1, hi int)
+
+func guideMix(dst, src *uint16, f0, f1 *int32, n, k, k0, k1, hi int) {
+	guideMixNEON(dst, src, f0, f1, n, k, k0, k1, hi)
+}
 
 // The transforms by size, 4<<i numbers, and for how many of the input may not
 // be zero: 8, 16 or all.

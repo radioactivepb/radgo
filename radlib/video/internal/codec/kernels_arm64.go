@@ -23,12 +23,6 @@ func vectorWidth(w int) int {
 }
 
 //go:noescape
-func filterHNEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *[8]int16, rnd, shift, lo, hi int32)
-
-//go:noescape
-func filterVNEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *[8]int16, rnd, shift, lo, hi int32)
-
-//go:noescape
 func weighNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h int, w01 uint32, rnd, shift, hi int32)
 
 //go:noescape
@@ -38,39 +32,7 @@ func blendNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uin
 func cdefNEON(dst *uint16, ds int, src *uint16, ss, w, h int, p *CdefParams)
 
 // Where the samples of src end too soon after the last one that is needed for
-// vectors to read, the filters and Cdef are done in Go.
-
-func FilterH(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
-	for {
-		n := vectorWidth(w)
-		if n == 0 || h <= 0 || cap(src) < (h-1)*ss+max(n, 8)+8 {
-			filterHGo(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
-			return
-		}
-		_, _ = dst[(h-1)*ds+n-1], src[(h-1)*ss+n+6]
-		filterHNEON(&dst[0], 2*ds, &src[0], 2*ss, n, h, f, rnd, int32(shift), lo, hi)
-		if w -= n; w == 0 {
-			return
-		}
-		dst, src = dst[n:], src[n:]
-	}
-}
-
-func FilterV(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
-	for {
-		n := vectorWidth(w)
-		if n == 0 || h <= 0 || cap(src) < (h+6)*ss+max(n, 8) {
-			filterVGo(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
-			return
-		}
-		_, _ = dst[(h-1)*ds+n-1], src[(h+6)*ss+n-1]
-		filterVNEON(&dst[0], 2*ds, &src[0], 2*ss, n, h, f, rnd, int32(shift), lo, hi)
-		if w -= n; w == 0 {
-			return
-		}
-		dst, src = dst[n:], src[n:]
-	}
-}
+// vectors to read, Cdef is done in Go.
 
 // wholeVectors reports whether Weigh and Blend can do blocks of this size
 // without writing past their rows.

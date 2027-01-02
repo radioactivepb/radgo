@@ -8,7 +8,51 @@ func scaleWords(dst, src *int16, vectors, mul, times int) { panic("no vectors") 
 
 func addWords(dst *uint16, ds int, src *int16, ss, w, h, mul, hi int) { panic("no vectors") }
 
+func filterH4(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	panic("no vectors")
+}
+
+func filterV4(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	panic("no vectors")
+}
+
+func filterH6(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	panic("no vectors")
+}
+
+func filterV6(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	panic("no vectors")
+}
+
+func filterH8(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	panic("no vectors")
+}
+
+func filterV8(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	panic("no vectors")
+}
+
 func addFlat(dst *uint16, ds, w, h, v, hi int) { panic("no vectors") }
+
+func boxRow3(sum, squares *int32, src *uint16, n int) { panic("no vectors") }
+
+func boxWeights3(a, b, sum, squares *int32, stride, n, count, scale, recip, depth, roundSquares, roundSum int) {
+	panic("no vectors")
+}
+
+func boxRow5(sum, squares *int32, src *uint16, n int) { panic("no vectors") }
+
+func boxWeights5(a, b, sum, squares *int32, stride, n, count, scale, recip, depth, roundSquares, roundSum int) {
+	panic("no vectors")
+}
+
+func guideAll(dst, a, b *int32, stride int, src *uint16, n int) { panic("no vectors") }
+
+func guideTwo(dst, a, b *int32, stride int, src *uint16, n int) { panic("no vectors") }
+
+func guideOne(dst, a, b *int32, stride int, src *uint16, n int) { panic("no vectors") }
+
+func guideMix(dst, src *uint16, f0, f1 *int32, n, k, k0, k1, hi int) { panic("no vectors") }
 
 // The transforms by size, 4<<i numbers, and for how many of the input may not
 // be zero: 8, 16 or all.

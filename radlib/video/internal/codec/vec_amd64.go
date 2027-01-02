@@ -94,9 +94,103 @@ func addWords(dst *uint16, ds int, src *int16, ss, w, h, mul, hi int) {
 }
 
 //go:noescape
+func filterH4AVX2(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int)
+
+func filterH4(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	filterH4AVX2(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
+}
+
+//go:noescape
+func filterV4AVX2(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int)
+
+func filterV4(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	filterV4AVX2(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
+}
+
+//go:noescape
+func filterH6AVX2(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int)
+
+func filterH6(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	filterH6AVX2(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
+}
+
+//go:noescape
+func filterV6AVX2(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int)
+
+func filterV6(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	filterV6AVX2(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
+}
+
+//go:noescape
+func filterH8AVX2(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int)
+
+func filterH8(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	filterH8AVX2(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
+}
+
+//go:noescape
+func filterV8AVX2(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int)
+
+func filterV8(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int) {
+	filterV8AVX2(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
+}
+
+//go:noescape
 func addFlatAVX2(dst *uint16, ds, w, h, v, hi int)
 
 func addFlat(dst *uint16, ds, w, h, v, hi int) { addFlatAVX2(dst, ds, w, h, v, hi) }
+
+//go:noescape
+func boxRow3AVX2(sum, squares *int32, src *uint16, n int)
+
+func boxRow3(sum, squares *int32, src *uint16, n int) { boxRow3AVX2(sum, squares, src, n) }
+
+//go:noescape
+func boxWeights3AVX2(a, b, sum, squares *int32, stride, n, count, scale, recip, depth, roundSquares, roundSum int)
+
+func boxWeights3(a, b, sum, squares *int32, stride, n, count, scale, recip, depth, roundSquares, roundSum int) {
+	boxWeights3AVX2(a, b, sum, squares, stride, n, count, scale, recip, depth, roundSquares, roundSum)
+}
+
+//go:noescape
+func boxRow5AVX2(sum, squares *int32, src *uint16, n int)
+
+func boxRow5(sum, squares *int32, src *uint16, n int) { boxRow5AVX2(sum, squares, src, n) }
+
+//go:noescape
+func boxWeights5AVX2(a, b, sum, squares *int32, stride, n, count, scale, recip, depth, roundSquares, roundSum int)
+
+func boxWeights5(a, b, sum, squares *int32, stride, n, count, scale, recip, depth, roundSquares, roundSum int) {
+	boxWeights5AVX2(a, b, sum, squares, stride, n, count, scale, recip, depth, roundSquares, roundSum)
+}
+
+//go:noescape
+func guideAllAVX2(dst, a, b *int32, stride int, src *uint16, n int)
+
+func guideAll(dst, a, b *int32, stride int, src *uint16, n int) {
+	guideAllAVX2(dst, a, b, stride, src, n)
+}
+
+//go:noescape
+func guideTwoAVX2(dst, a, b *int32, stride int, src *uint16, n int)
+
+func guideTwo(dst, a, b *int32, stride int, src *uint16, n int) {
+	guideTwoAVX2(dst, a, b, stride, src, n)
+}
+
+//go:noescape
+func guideOneAVX2(dst, a, b *int32, stride int, src *uint16, n int)
+
+func guideOne(dst, a, b *int32, stride int, src *uint16, n int) {
+	guideOneAVX2(dst, a, b, stride, src, n)
+}
+
+//go:noescape
+func guideMixAVX2(dst, src *uint16, f0, f1 *int32, n, k, k0, k1, hi int)
+
+func guideMix(dst, src *uint16, f0, f1 *int32, n, k, k0, k1, hi int) {
+	guideMixAVX2(dst, src, f0, f1, n, k, k0, k1, hi)
+}
 
 // The transforms by size, 4<<i numbers, and for how many of the input may not
 // be zero: 8, 16 or all.

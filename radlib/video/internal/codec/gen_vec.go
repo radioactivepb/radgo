@@ -313,6 +313,12 @@ func (c *vec) andnot(a, b v) v {
 	return c.op("VPANDN {b}, {a}, {d}", "bic {d}.16b, {b}.16b, {a}.16b", a, b)
 }
 
+func (c *vec) float(a v) v    { return c.op("VCVTDQ2PS {a}, {d}", "ucvtf {d}.4s, {a}.4s", a) }
+func (c *vec) truncate(a v) v { return c.op("VCVTTPS2DQ {a}, {d}", "fcvtzu {d}.4s, {a}.4s", a) }
+func (c *vec) divide(a, b v) v {
+	return c.two("VDIVPS", "fdiv", "4s", a, b)
+}
+
 // small32 is mul32 of numbers that have 16 bits with their sign, of which at
 // least one is not negative.
 func (c *vec) small32(a, b v) v { return c.two("VPMADDWD", "mul", "4s", a, b) }
@@ -434,6 +440,38 @@ func (c *vec) part(p g, offset, n int) v {
 
 func lower(p g) string { return "x" + strings.TrimPrefix(string(p), "R") }
 
+// loadRow loads a vector, or on amd64 with two rows of 8 words at once: one
+// at p and one at p plus stride.
+func (c *vec) loadRow(p g, offset int, two bool, stride g) v {
+	if !two || c.arm {
+		return c.load(p, offset)
+	}
+	d := c.new()
+	c.emit(fmt.Sprintf("VMOVDQU %d(%s), {d:x}", offset, p), d)
+	c.ops = append(c.ops, vecOp{text: fmt.Sprintf("VINSERTI128 $1, %d(%s)(%s*1), {d}, {d}", offset, p, stride), d: d, keep: true})
+	return d
+}
+
+// storeRow is store for loadRow.
+func (c *vec) storeRow(x v, p g, n int, two bool, stride g) {
+	if !two || c.arm {
+		c.store(x, p, 0, n)
+		return
+	}
+	if n == 16 {
+		c.store(x, p, 0, n)
+		c.emit(fmt.Sprintf("VEXTRACTI128 $1, {a}, (%s)(%s*1)", p, stride), none, x)
+		return
+	}
+	c.store(x, p, 0, n)
+	y := c.op("VEXTRACTI128 $1, {a}, {d:x}", "", x)
+	move := "VMOVQ"
+	if n == 4 {
+		move = "VMOVD"
+	}
+	c.emit(fmt.Sprintf("%s {a:x}, (%s)(%s*1)", move, p, stride), none, y)
+}
+
 // all16 has the word at an address in every word.
 func (c *vec) all16(p g, offset int) v {
 	d := c.new()
@@ -479,12 +517,16 @@ func (c *vec) store(x v, p g, offset, n int) {
 	switch {
 	case c.arm && n == 16:
 		c.emit(fmt.Sprintf("@ str q{a#}, [%s, #%d]", lower(p), offset), none, x)
+	case c.arm && n == 4:
+		c.emit(fmt.Sprintf("@ str s{a#}, [%s, #%d]", lower(p), offset), none, x)
 	case c.arm:
 		c.emit(fmt.Sprintf("@ str d{a#}, [%s, #%d]", lower(p), offset), none, x)
 	case n == 32:
 		c.emit(fmt.Sprintf("VMOVDQU {a}, %d(%s)", offset, p), none, x)
 	case n == 16:
 		c.emit(fmt.Sprintf("VMOVDQU {a:x}, %d(%s)", offset, p), none, x)
+	case n == 4:
+		c.emit(fmt.Sprintf("VMOVD {a:x}, %d(%s)", offset, p), none, x)
 	default:
 		c.emit(fmt.Sprintf("VMOVQ {a:x}, %d(%s)", offset, p), none, x)
 	}
@@ -793,7 +835,7 @@ func (c *vec) text(args string, size int) string {
 			continue
 		}
 		if strings.HasSuffix(text, ":") {
-			out.WriteString(text + "\n")
+			out.WriteString(strings.TrimPrefix(text, "inner ") + "\n")
 			continue
 		}
 		var pinned []int

@@ -236,6 +236,7 @@ func main() {
   - [func (s \*Screen) ResizeAtRedraw(cols, rows int, track ...\*Pos)](<#Screen.ResizeAtRedraw>)
   - [func (s \*Screen) ResizePending() bool](<#Screen.ResizePending>)
   - [func (s \*Screen) Resume()](<#Screen.Resume>)
+  - [func (s \*Screen) SetAmbiguousWide(on bool)](<#Screen.SetAmbiguousWide>)
   - [func (s \*Screen) SetCellPixels(w, h int)](<#Screen.SetCellPixels>)
   - [func (s \*Screen) SetClearKeeps(on bool)](<#Screen.SetClearKeeps>)
   - [func (s \*Screen) SetClipboardHandler(f func(ClipboardRequest))](<#Screen.SetClipboardHandler>)
@@ -1425,6 +1426,19 @@ func (s *Screen) Resume()
 Resume shows the picture the screen has waited for and goes on with the output that came after it. Call it after OnResume, on the goroutine that owns the Screen, and then look at all that is looked at after a Write: notifications, events, the bell and so on. The output can hold another picture that takes long: then the screen waits again (Waiting) and OnResume comes once more. Resume does nothing while the picture is not ready, and when the screen does not wait.
 
 Experimental: new in 0.7.
+
+<a name="Screen.SetAmbiguousWide"></a>
+### func (\*Screen) SetAmbiguousWide
+
+```go
+func (s *Screen) SetAmbiguousWide(on bool)
+```
+
+SetAmbiguousWide sets whether characters of ambiguous width (see width.Ambiguous) take two cells, as some programs have it in Chinese, Japanese and Korean setups: Vim with ambiwidth=double, for one. They take one cell unless set. It changes what is printed from now on; what is on the screen and in the history stays as it is.
+
+The line drawing characters of ESC ( 0 always take one cell, as the program sends an ASCII character for each. SetLineEditorWidth goes first where it has an answer. It is a setting of the front end: no program can change it, and a reset leaves it alone.
+
+Experimental: new in 1.5.
 
 <a name="Screen.SetCellPixels"></a>
 ### func (\*Screen) SetCellPixels

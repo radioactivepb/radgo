@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
-	uw "git.radon.win/radon/radgo/radlib/unicode/width"
 )
 
 // Text of other sizes (kitty's text sizing protocol, OSC 66). A piece of
@@ -187,7 +186,7 @@ func (t *sizedTable) collect(used []bool) {
 func (s *Screen) printSized(text string, size sizedKey, part sizedPart) {
 	if size.width == 0 {
 		for g := range segment.Graphemes(text) {
-			size.width = uint8(min(uw.Cluster(g), 7))
+			size.width = uint8(min(s.clusterWidth(g), 7))
 			if size.width == 0 { // a mark on its own
 				s.printPlain(g)
 				continue
@@ -211,11 +210,11 @@ func (s *Screen) printPlain(text string) {
 // printCell prints a character that takes w cells by itself, however many
 // runes it has, and reports false if text is anything else.
 func (s *Screen) printCell(text string, w int) bool {
-	if w > 2 || uw.Cluster(text) != w || segment.FirstGrapheme(text) != len(text) || utf8.RuneCountInString(text) > maxRunes {
+	if w > 2 || s.clusterWidth(text) != w || segment.FirstGrapheme(text) != len(text) || utf8.RuneCountInString(text) > maxRunes {
 		return false
 	}
 	r, n := utf8.DecodeRuneInString(text)
-	if fw := uw.Rune(r); fw == 0 || fw > w {
+	if fw := s.clusterWidth(text[:n]); fw == 0 || fw > w {
 		return false
 	}
 	s.print(r)
@@ -481,7 +480,7 @@ func (s *Screen) plainCells(text string, c Cell) (out []Cell) {
 	defer func(old bool) { s.keepRefs = old }(s.keepRefs)
 	s.keepRefs = true
 	for g := range segment.Graphemes(text) {
-		w := uw.Cluster(g)
+		w := s.clusterWidth(g)
 		r, n := decodeText(g)
 		for n < len(g) {
 			m, k := decodeText(g[n:])

@@ -57,6 +57,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - gfx/effect (Experimental): an effect that suddenly asks far too much no longer loses the graphics card; it stands still until it asks for less (#709). After a lost card only the effect that caused it goes to the processor.
 - widget (Experimental): DocView and MarkdownView zoom their text with a pinch when Zoomable is set.
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
+- docs/tour (new): a tour of RadUI, from a first window to a packaged app, with a tested program for each chapter in examples/tour.
 - examples/gallery (new): a program that shows every widget with the code that makes it, with switches for theme, size and direction.
 
 ## 1.4.0 (2027-01-01)

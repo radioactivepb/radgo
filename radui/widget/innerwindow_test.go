@@ -1,0 +1,164 @@
+package widget_test
+
+import (
+	"testing"
+
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/widgettest"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// Windows of a Desk are moved by the title and resized by the edges,
+// come to the front when used, maximize, close, and do all that from
+// the keyboard too.
+func TestDesk(t *testing.T) {
+	desk := widget.NewDesk()
+	h := widgettest.New(t, desk, &widgettest.Options{Width: 800, Height: 600})
+	nameA := widget.NewTextField("name")
+	a := desk.Open("Alpha", widget.Column(nameA))
+	h.Frame()
+	pressed := 0
+	b := desk.Open("Beta", widget.Column(widget.NewButton("Go", func() { pressed++ }), widget.NewLabel("text")))
+	h.Frame()
+	top := func() string {
+		ws := desk.Windows()
+		return ws[len(ws)-1].Title()
+	}
+	ra, rb := a.Rect(), b.Rect()
+	if ra.X != 16 || ra.Y != 16 || rb.X != 40 || rb.Y != 40 || ra.W != 240 || ra.H != 160 || top() != "Beta" {
+		t.Fatalf("placed %v and %v, top %s", ra, rb, top())
+	}
+	if nameA.Focused() {
+		t.Error("the back window has the focus")
+	}
+
+	// A press on what shows of Alpha raises it.
+	h.Click(ra.X+10, ra.Y+ra.H/2)
+	h.Frame()
+	if top() != "Alpha" {
+		t.Fatalf("click on Alpha: top %s", top())
+	}
+	// Its title bar moves it, and the other stays.
+	h.Drag(ra.X+60, ra.Y+16, ra.X+360, ra.Y+216, 6)
+	h.Frame()
+	if got := a.Rect(); got.X != ra.X+300 || got.Y != ra.Y+200 || got.W != ra.W || b.Rect() != rb {
+		t.Fatalf("moved to %v (b %v)", got, b.Rect())
+	}
+	// Not out of reach.
+	h.Drag(a.Rect().X+60, a.Rect().Y+16, -500, -500, 4)
+	h.Frame()
+	if got := a.Rect(); got.Y != 0 || got.X != 48-got.W {
+		t.Errorf("dragged away: %v", got)
+	}
+	a.SetPlace(gfx.Rect{X: 300, Y: 200, W: 240, H: 160})
+	h.Frame()
+	// The right bottom corner resizes both ways, the left edge keeps
+	// the right one, and there is a smallest size.
+	h.Drag(539, 359, 599, 399, 4)
+	h.Frame()
+	if got := a.Rect(); got != (gfx.Rect{X: 300, Y: 200, W: 300, H: 200}) {
+		t.Fatalf("corner: %v", got)
+	}
+	h.Drag(301, 300, 251, 300, 4)
+	h.Frame()
+	if got := a.Rect(); got != (gfx.Rect{X: 250, Y: 200, W: 350, H: 200}) {
+		t.Fatalf("left edge: %v", got)
+	}
+	h.Drag(599, 399, 0, 0, 4)
+	h.Frame()
+	if got := a.Rect(); got.W != 160 || got.H != 80 {
+		t.Errorf("smallest: %v", got)
+	}
+	a.SetPlace(gfx.Rect{X: 300, Y: 200, W: 240, H: 160})
+	h.Frame()
+
+	// Maximize by the button and back by a double click on the title.
+	// button is the title button named name of the window at r.
+	button := func(name string, w *widget.InnerWindow) *widgettest.Element {
+		t.Helper()
+		r := w.Rect()
+		for _, e := range h.FindAll(a11y.RoleButton, name) {
+			if c := e.Bounds(); c.X >= r.X && c.X < r.X+r.W && c.Y >= r.Y && c.Y < r.Y+32 {
+				return e
+			}
+		}
+		t.Fatalf("no button %s on %s", name, w.Title())
+		return nil
+	}
+	button("Maximize", a).Do(a11y.Click)
+	h.Frame()
+	if !a.Maximized() || a.Rect() != (gfx.Rect{W: 800, H: 600}) {
+		t.Fatalf("maximized: %v %v", a.Maximized(), a.Rect())
+	}
+	button("Restore", a)
+	h.DoubleClick(100, 16)
+	h.Frame()
+	if a.Maximized() || a.Rect() != (gfx.Rect{X: 300, Y: 200, W: 240, H: 160}) {
+		t.Fatalf("restored: %v %v", a.Maximized(), a.Rect())
+	}
+
+	// A widget inside works, and using it raises its window.
+	h.Find(a11y.RoleButton, "Go").Do(a11y.Click)
+	h.Find(a11y.RoleButton, "Go").Focus()
+	h.Frame()
+	if pressed != 1 || top() != "Beta" {
+		t.Fatalf("button: pressed %d, top %s", pressed, top())
+	}
+	// Ctrl+F6 goes round, the focus with it.
+	h.Press(window.KeyF6, window.ModCtrl)
+	h.Frame()
+	if top() != "Alpha" || !nameA.Focused() {
+		t.Fatalf("Ctrl+F6: top %s, focus in Alpha %v", top(), nameA.Focused())
+	}
+	// Raise takes the focus along.
+	b.Raise()
+	h.Frame()
+	if top() != "Beta" || nameA.Focused() {
+		t.Errorf("Raise: top %s, focus still in Alpha %v", top(), nameA.Focused())
+	}
+
+	// The frame's keys. A press on the title focuses the frame.
+	h.Click(rb.X+60, rb.Y+16)
+	h.Frame()
+	if !b.Focused() {
+		t.Fatal("a press on the title did not focus the window")
+	}
+	h.Press(window.KeyRight, 0)
+	h.Press(window.KeyDown, window.ModShift)
+	h.Frame()
+	if got := b.Rect(); got != (gfx.Rect{X: rb.X + 8, Y: rb.Y, W: rb.W, H: rb.H + 8}) {
+		t.Errorf("keys: %v from %v", got, rb)
+	}
+	h.Press(window.KeyEnter, 0)
+	h.Frame()
+	if !b.Maximized() {
+		t.Error("Enter did not maximize")
+	}
+
+	// Closing: refused, then done; the focus goes to the next window.
+	keep, closed := true, 0
+	b.OnClose = func() bool { return !keep }
+	b.OnClosed = func() { closed++ }
+	h.Press(window.KeyW, window.ModCtrl)
+	if len(desk.Windows()) != 2 {
+		t.Fatal("closed against OnClose")
+	}
+	keep = false
+	b.SetMaximized(false)
+	h.Frame()
+	button("Close", b).Do(a11y.Click)
+	h.Frame()
+	if len(desk.Windows()) != 1 || closed != 1 || !nameA.Focused() {
+		t.Errorf("closed: %d left, told %d, focus %v", len(desk.Windows()), closed, nameA.Focused())
+	}
+	b.Close() // again: nothing
+	a.SetNoClose(true)
+	h.Frame()
+	for _, n := range h.Tree().Nodes {
+		if n.Role == a11y.RoleButton && n.Name == "Close" {
+			t.Error("a close button on a window that stays")
+		}
+	}
+}

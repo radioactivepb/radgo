@@ -396,7 +396,7 @@ func (d *TeletextDecoder) cues(start time.Duration) []Cue {
 			}
 		}
 		if set.rightToLeft {
-			logical(line)
+			line = logical(line)
 		}
 		r := gridRow{at: y, height: 1, cells: line}
 		if double[y] {
@@ -450,11 +450,11 @@ func (d *TeletextDecoder) enhancements(set charset, cells *[lastRow + 1][colsTel
 // logical turns a row of right to left text, which teletext stores as it is
 // seen, into the order of reading: the renderer turns it back. Numbers and
 // words in Latin letters keep their order.
-func logical(line []cell) {
-	from, to := ink(line)
-	line = line[from:to]
-	if !slices.ContainsFunc(line, func(c cell) bool { return unicode.Is(unicode.Hebrew, c.r) }) {
-		return
+func logical(row []cell) []cell {
+	from, to := ink(row)
+	line := row[from:to]
+	if !slices.ContainsFunc(line, func(c cell) bool { return unicode.In(c.r, unicode.Hebrew, unicode.Arabic) }) {
+		return row
 	}
 	slices.Reverse(line)
 	left := func(r rune) bool { return unicode.IsDigit(r) || unicode.Is(unicode.Latin, r) }
@@ -470,4 +470,18 @@ func logical(line []cell) {
 		slices.Reverse(line[i:j])
 		i = j
 	}
+	out := slices.Clone(row[:from])
+	for _, c := range line {
+		switch c.r {
+		case '\ufe73': // the tail of the letter before, as it is read
+		case '\ufefb':
+			c.r = 'ل'
+			out = append(out, c)
+			c.r = 'ا'
+			out = append(out, c)
+		default:
+			out = append(out, c)
+		}
+	}
+	return append(out, row[to:]...)
 }

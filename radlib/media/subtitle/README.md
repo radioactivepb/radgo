@@ -67,7 +67,7 @@ for _, s := range screens {
 }
 ```
 
-Teletext in Arabic and the block graphics of teletext are not shown, captions carried the older SCTE 20 way are not read, and AVI files do not say when a picture is shown, so their captions can come out of order.
+Arabic teletext sends shaped letters; they are given as plain letters, in the order of reading, for the renderer to shape. The block graphics of teletext are not shown, captions carried the older SCTE 20 way are not read, and AVI files do not say when a picture is shown, so their captions can come out of order.
 
 Teletext is from the 1970s, CEA\-608 from the 1980s and CEA\-708 from the 1990s, all longer ago than a patent lasts, and a search in January 2027 found no licence that is asked for reading them.
 

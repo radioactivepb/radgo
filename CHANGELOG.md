@@ -29,6 +29,7 @@ See the [release notes](release/v1.6.0-notes.md).
 - media/audio/dsp (Experimental): NewPCM16 gives a source as 16 bit samples, as net/airplay takes them.
 - media (Experimental): CodecSpeex and CodecWavPack. media/matroska calls WavPack tracks "wavpack"; 1.5.0 said "A_WAVPACK4".
 - media/matroska: MPEG-4 video from AVI files is written with the times of showing. The Writer holds a picture until it knows its time.
+- encoding/yaml: a key of over 1000 characters in a flow mapping is written with "? ", so that it reads back.
 
 ### RadUI
 

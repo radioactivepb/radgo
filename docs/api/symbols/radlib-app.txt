@@ -566,7 +566,7 @@ func ICNS(pngs ...[]byte) ([]byte, error)
 func Universal(out string, thin ...string) error
 type App struct
 field App.Actions []DesktopAction
-field App.AdHocSign bool  (experimental)
+field App.AdHocSign bool
 field App.Agent bool
 func (a *App) AppDir(dir, exe string) (string, error)
 func (a *App) AppImage(out string, opt *AppImageOptions) error
@@ -710,10 +710,10 @@ var ErrManaged
 var ErrName = errors.New("update: manifest is for a different program")
 var ErrNoAsset
 var ErrNoPrevious = errors.New("update: no previous version to roll back to")
-var ErrNoRelease = errors.New("update: the server has no release")  (experimental)
+var ErrNoRelease = errors.New("update: the server has no release")
 var ErrRolledBack
 var ErrSignature = errors.New("update: manifest signature is not valid")
-var ErrUnavailable = errors.New("update: the server is unavailable")  (experimental)
+var ErrUnavailable = errors.New("update: the server is unavailable")
 func Compare(a, b string) int
 func HashFile(name string) (sum string, size int64, err error)
 func MakePatch(format string, old, new []byte) ([]byte, error)

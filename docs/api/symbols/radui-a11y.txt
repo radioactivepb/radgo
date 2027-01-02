@@ -179,7 +179,7 @@ field Text.Lines []TextLine
 field Text.Runs []TextRun  (experimental)
 field Text.SelEnd int
 field Text.SelStart int
-field Text.Typed TypedKeys  (experimental)
+field Text.Typed TypedKeys
 field Text.Value string
 type TextAttr uint16  (experimental)
 type TextBlock uint8  (experimental)
@@ -204,11 +204,11 @@ field Tree.Nodes map[uint64]*Node
 field Tree.Prev *Tree
 field Tree.Removed []uint64
 field Tree.Root uint64
-type TypedKeys struct  (experimental)
-func (t *TypedKeys) Enter()  (experimental)
-func (t *TypedKeys) Key()  (experimental)
-func (t *TypedKeys) Tab()  (experimental)
-func (t *TypedKeys) Text(s string)  (experimental)
+type TypedKeys struct
+func (t *TypedKeys) Enter()
+func (t *TypedKeys) Key()
+func (t *TypedKeys) Tab()
+func (t *TypedKeys) Text(s string)
 type Value struct
 field Value.Max float64
 field Value.Min float64

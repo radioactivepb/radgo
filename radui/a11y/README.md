@@ -786,8 +786,6 @@ type Text struct {
     // much of its text the user may have typed. With it, readers also say
     // what a program adds to a row that has text, such as a completed
     // name: see "Terminals" in the package documentation.
-    //
-    // Experimental: new in v0.7.
     Typed TypedKeys
 }
 ```
@@ -955,8 +953,6 @@ Clear [click focus]
 ## type TypedKeys
 
 TypedKeys counts what the user typed into a terminal, for Text.Typed: how many letters, and what kind of key came last. It does not hold the letters, which may be a password, only which of the last ones were a character that programs show in place of letters, such as \*. Keep one for each terminal, tell it of each key as that goes to the program, and copy it to the Text of every tree. The zero value is ready to use.
-
-Experimental: new in v0.7.
 
 ```go
 type TypedKeys struct {

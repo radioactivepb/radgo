@@ -142,8 +142,6 @@ What an AppRun script in the image sets, such as PATH or LD\_LIBRARY\_PATH entri
 
 Do not use it for a program that is part of the image and needs APPDIR.
 
-Experimental: new in 0.7.
-
 <details><summary>Example</summary>
 <p>
 

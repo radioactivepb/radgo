@@ -436,10 +436,10 @@ func (c *Conn) Close() error
 func (c *Conn) Cmd(ctx context.Context, line string) (r Reply, err error)
 func (c *Conn) CurrentDir(ctx context.Context) (dir string, err error)
 func (c *Conn) Delete(ctx context.Context, path string) error
-func (c *Conn) List(ctx context.Context, path string) ([]string, error)  (experimental)
+func (c *Conn) ListLines(ctx context.Context, path string) ([]string, error)
 func (c *Conn) MakeDir(ctx context.Context, dir string) error
 func (c *Conn) ModTime(ctx context.Context, path string) (t time.Time, err error)
-func (c *Conn) NameList(ctx context.Context, path string) ([]string, error)  (experimental)
+func (c *Conn) NameList(ctx context.Context, path string) ([]string, error)
 func (c *Conn) Quit(ctx context.Context) error
 func (c *Conn) RemoveDir(ctx context.Context, dir string) error
 func (c *Conn) Rename(ctx context.Context, from, to string) error
@@ -453,7 +453,7 @@ field Options.ActiveAddr string
 field Options.AllowInsecureAuth bool
 field Options.Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 field Options.DisableEPSV bool
-field Options.ListHidden bool  (experimental)
+field Options.ListHidden bool
 field Options.MaxListSize int64
 field Options.MaxReplySize int
 field Options.OnCommand func(line string)
@@ -1315,7 +1315,7 @@ field SendOptions.Size int64
 field SendOptions.UTF8 bool
 type TLSMode int
 
-== radlib/net/mdns (experimental)
+== radlib/net/mdns
 const MaxBrowseInstances = 1024
 const Port = 5353
 var ErrConflict = errors.New("mdns: no free service instance name")
@@ -1323,9 +1323,8 @@ var ErrNotFound = errors.New("mdns: name not found")
 var GroupIPv4 = netip.MustParseAddrPort("224.0.0.251:5353")
 var GroupIPv6 = netip.MustParseAddrPort("[ff02::fb]:5353")
 func Browse(ctx context.Context, service string, opt *Options) (<-chan BrowseEvent, error)
-func NewResponder() (*Responder, error)
-func NewResponderWith(opt *Options) (*Responder, error)
-func Resolve(ctx context.Context, name string) (netip.Addr, error)
+func NewResponder(opt *Options) (*Responder, error)
+func Resolve(ctx context.Context, name string, opt *Options) (netip.Addr, error)
 func ResolveService(ctx context.Context, instance, service string, opt *Options) (Service, error)
 type BrowseEvent struct
 field BrowseEvent.Domain string
@@ -1392,7 +1391,7 @@ field Param.Value string
 const DefaultMaxSize = 1 << 20
 var ErrSyntax = errors.New("netrc: unterminated quoted token")
 var ErrTooLarge = errors.New("netrc: file too large")
-func Find(data []byte, host string) (e Entry, ok bool)  (experimental)
+func Find(data []byte, host string) (e Entry, ok bool, err error)
 func Lookup(host string, opt *Options) (e Entry, ok bool, err error)
 type Entry struct
 field Entry.Account string
@@ -1400,7 +1399,7 @@ field Entry.Login string
 field Entry.Password string
 type Options struct
 field Options.MaxSize int64
-field Options.Path string  (experimental)
+field Options.Path string
 
 == radlib/net/ntlm
 const FlagAlwaysSign = 0x00008000
@@ -2435,9 +2434,9 @@ func (c *Client) URL(ref string) (*url.URL, error)
 func (c *Client) Unlock(ctx context.Context, l *Lock) error
 type Conditions struct
 field Conditions.IfMatch string
-field Conditions.IfNoneMatch bool  (experimental)
 field Conditions.LockPath string
 field Conditions.LockToken string
+field Conditions.MustNotExist bool
 type CopyOptions struct
 field CopyOptions.Cond Conditions
 field CopyOptions.NoOverwrite bool

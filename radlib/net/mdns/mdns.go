@@ -61,12 +61,14 @@
 //
 // # Status
 //
-// Experimental: one of the WebRTC building blocks, parked before the
-// stack was finished (there is no SCTP or peer connection yet), so the
-// API may change when it is. Multicast sockets work on Linux, the BSDs,
-// macOS (on a real Mac; GitHub's Macs block multicast) and Windows. On
-// Windows, Browse and ResolveService have been tested with a service on
-// another (virtual) computer, with the firewall on.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// RadMusic finds AirPlay speakers with Browse. net/ice uses Resolve and the
+// Responder, which fewer programs have tried. Multicast sockets work on
+// Linux, the BSDs, macOS (on a real Mac; GitHub's Macs block multicast) and
+// Windows. On Windows, Browse and ResolveService have been tested with a
+// service on another (virtual) computer, with the firewall on.
 package mdns
 
 import (

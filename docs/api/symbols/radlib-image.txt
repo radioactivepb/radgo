@@ -976,7 +976,7 @@ field Tag.Number uint8
 field Tag.Record uint8
 func (t Tag) String() string
 
-== radlib/image/jbig2 (experimental)
+== radlib/image/jbig2
 const DefaultMaxPixels = 1 << 26
 var ErrFormat = errors.New("jbig2: invalid data")
 var ErrTooLarge = errors.New("jbig2: too large")
@@ -1164,7 +1164,7 @@ type Options struct
 field Options.MaxPixels int
 field Options.MaxSide int
 
-== radlib/image/svg (experimental)
+== radlib/image/svg
 const FillMarkersStroke PaintOrder
 const FillStrokeMarkers PaintOrder
 const MarkersFillStroke PaintOrder
@@ -1180,68 +1180,68 @@ const XMLNS = "http://www.w3.org/XML/1998/namespace"
 var ErrEntityExpansion = errors.New("svg: entity expansion too large")
 var ErrNotSVG = errors.New("svg: root element is not <svg>")
 var ErrTooLarge = errors.New("svg: document too large")
-func Build(root *Element, opts *Options) (*Document, error)
-func FromHTML(n *html.Node, opts *Options) (*Document, error)
+func Build(root *Element, opts *Options) (*Document, error)  (experimental)
+func FromHTML(n *html.Node, opts *Options) (*Document, error)  (experimental)
 func NewFontSet(fonts []sysfont.Font, opts *FontSetOptions) *FontSet
 func Parse(r io.Reader, opts *Options) (*Document, error)
-func ParseElement(r io.Reader) (*Element, error)
+func ParseElement(r io.Reader) (*Element, error)  (experimental)
 func ParsePathData(d string) (p *gfx.Path, ok bool)
 func ParseString(s string, opts *Options) (*Document, error)
 func ParseTransform(v string) (gfx.Affine, bool)
-func RenderNode(cv gfx.Canvas, n Node)
+func RenderNode(cv gfx.Canvas, n Node)  (experimental)
 func SystemFonts() *FontSet
-type ClipPath struct
-field ClipPath.ClipPath *ClipPath
-field ClipPath.ID string
-field ClipPath.Root *Group
-field ClipPath.Transform gfx.Affine
-type Color struct
-embedded Color.Color gfx.Color
-type Content struct
-field Content.Child *Element
-field Content.Text string
+type ClipPath struct  (experimental)
+field ClipPath.ClipPath *ClipPath  (experimental)
+field ClipPath.ID string  (experimental)
+field ClipPath.Root *Group  (experimental)
+field ClipPath.Transform gfx.Affine  (experimental)
+type Color struct  (experimental)
+embedded Color.Color gfx.Color  (experimental)
+type Content struct  (experimental)
+field Content.Child *Element  (experimental)
+field Content.Text string  (experimental)
 type Document struct
 field Document.Height float64
 func (d *Document) Rasterize(w, h int) *gfx.Surface
 func (d *Document) Render(cv gfx.Canvas)
-field Document.Root *Group
-field Document.Source *Element
+field Document.Root *Group  (experimental)
+field Document.Source *Element  (experimental)
 field Document.Width float64
-type Element struct
-func (e *Element) All() iter.Seq[*Element]
-func (e *Element) AppendChild(c *Element)
-func (e *Element) AppendText(text string)
-func (e *Element) Attrib(space, name string) (string, bool)
-func (e *Element) Children() iter.Seq[*Element]
-func (e *Element) Clone() *Element
-func (e *Element) Content() iter.Seq[Content]
-func (e *Element) EachAttr(fn func(namespace, name, value string) bool)
-func (e *Element) FirstChild() selector.Element
-func (e *Element) ID() string
-func (e *Element) InsertBefore(c, ref *Element)
-func (e *Element) IsEmpty() bool
-func (e *Element) LocalName() string
-field Element.Name string
-func (e *Element) Namespace() string
-func (e *Element) NextSibling() selector.Element
-func (e *Element) Parent() selector.Element
-func (e *Element) ParentElement() *Element
-func (e *Element) PrevSibling() selector.Element
-func (e *Element) Remove()
-func (e *Element) RemoveAttrib(space, name string)
-func (e *Element) RemoveChild(c *Element)
-func (e *Element) SetAttrib(space, name, value string)
-func (e *Element) SetText(text string)
-field Element.Space string
-func (e *Element) TextContent() string
-type Fill struct
-field Fill.Opacity float64
-field Fill.Paint Paint
-field Fill.Rule gfx.FillRule
-type Filter struct
-field Filter.Graph *filtergraph.Graph
-field Filter.ID string
-field Filter.Rect gfx.Rect
+type Element struct  (experimental)
+func (e *Element) All() iter.Seq[*Element]  (experimental)
+func (e *Element) AppendChild(c *Element)  (experimental)
+func (e *Element) AppendText(text string)  (experimental)
+func (e *Element) Attrib(space, name string) (string, bool)  (experimental)
+func (e *Element) Children() iter.Seq[*Element]  (experimental)
+func (e *Element) Clone() *Element  (experimental)
+func (e *Element) Content() iter.Seq[Content]  (experimental)
+func (e *Element) EachAttr(fn func(namespace, name, value string) bool)  (experimental)
+func (e *Element) FirstChild() selector.Element  (experimental)
+func (e *Element) ID() string  (experimental)
+func (e *Element) InsertBefore(c, ref *Element)  (experimental)
+func (e *Element) IsEmpty() bool  (experimental)
+func (e *Element) LocalName() string  (experimental)
+field Element.Name string  (experimental)
+func (e *Element) Namespace() string  (experimental)
+func (e *Element) NextSibling() selector.Element  (experimental)
+func (e *Element) Parent() selector.Element  (experimental)
+func (e *Element) ParentElement() *Element  (experimental)
+func (e *Element) PrevSibling() selector.Element  (experimental)
+func (e *Element) Remove()  (experimental)
+func (e *Element) RemoveAttrib(space, name string)  (experimental)
+func (e *Element) RemoveChild(c *Element)  (experimental)
+func (e *Element) SetAttrib(space, name, value string)  (experimental)
+func (e *Element) SetText(text string)  (experimental)
+field Element.Space string  (experimental)
+func (e *Element) TextContent() string  (experimental)
+type Fill struct  (experimental)
+field Fill.Opacity float64  (experimental)
+field Fill.Paint Paint  (experimental)
+field Fill.Rule gfx.FillRule  (experimental)
+type Filter struct  (experimental)
+field Filter.Graph *filtergraph.Graph  (experimental)
+field Filter.ID string  (experimental)
+field Filter.Rect gfx.Rect  (experimental)
 type FontRequest struct
 field FontRequest.Families []string
 field FontRequest.Italic bool
@@ -1255,97 +1255,97 @@ field FontSetOptions.Generic map[string][]string
 field FontSetOptions.MaxOpen int
 type FontSource interface
 method FontSource.Face(req FontRequest, r rune) *sfnt.Font
-type Glyph struct
-field Glyph.Font *colorglyph.Font
-field Glyph.Foreground gfx.Color
-field Glyph.ID sfnt.GlyphID
-field Glyph.Opacity float64
-field Glyph.Size float64
-field Glyph.Transform gfx.Affine
-type Group struct
-field Group.BlendMode gfx.BlendMode
-field Group.Children []Node
-field Group.ClipPath *ClipPath
-field Group.Filters []*Filter
-field Group.ID string
-field Group.Isolate bool
-field Group.Mask *Mask
-field Group.Opacity float64
-field Group.Text string
-field Group.Transform gfx.Affine
-type Image struct
-field Image.Box gfx.Rect
-field Image.Clip gfx.Rect
-field Image.ID string
-field Image.Pixelated bool
-field Image.Raster image.Image
-field Image.SVG *Document
-field Image.View gfx.Rect
-type LinearGradient struct
-field LinearGradient.ID string
-field LinearGradient.LinearRGB bool
-field LinearGradient.Spread gfx.Spread
-field LinearGradient.Stops []Stop
-field LinearGradient.Transform gfx.Affine
-field LinearGradient.X1 float64
-field LinearGradient.X2 float64
-field LinearGradient.Y1 float64
-field LinearGradient.Y2 float64
-type Mask struct
-field Mask.Alpha bool
-field Mask.ID string
-field Mask.LinearRGB bool
-field Mask.Mask *Mask
-field Mask.Rect gfx.Rect
-field Mask.Root *Group
-type Node interface
+type Glyph struct  (experimental)
+field Glyph.Font *colorglyph.Font  (experimental)
+field Glyph.Foreground gfx.Color  (experimental)
+field Glyph.ID sfnt.GlyphID  (experimental)
+field Glyph.Opacity float64  (experimental)
+field Glyph.Size float64  (experimental)
+field Glyph.Transform gfx.Affine  (experimental)
+type Group struct  (experimental)
+field Group.BlendMode gfx.BlendMode  (experimental)
+field Group.Children []Node  (experimental)
+field Group.ClipPath *ClipPath  (experimental)
+field Group.Filters []*Filter  (experimental)
+field Group.ID string  (experimental)
+field Group.Isolate bool  (experimental)
+field Group.Mask *Mask  (experimental)
+field Group.Opacity float64  (experimental)
+field Group.Text string  (experimental)
+field Group.Transform gfx.Affine  (experimental)
+type Image struct  (experimental)
+field Image.Box gfx.Rect  (experimental)
+field Image.Clip gfx.Rect  (experimental)
+field Image.ID string  (experimental)
+field Image.Pixelated bool  (experimental)
+field Image.Raster image.Image  (experimental)
+field Image.SVG *Document  (experimental)
+field Image.View gfx.Rect  (experimental)
+type LinearGradient struct  (experimental)
+field LinearGradient.ID string  (experimental)
+field LinearGradient.LinearRGB bool  (experimental)
+field LinearGradient.Spread gfx.Spread  (experimental)
+field LinearGradient.Stops []Stop  (experimental)
+field LinearGradient.Transform gfx.Affine  (experimental)
+field LinearGradient.X1 float64  (experimental)
+field LinearGradient.X2 float64  (experimental)
+field LinearGradient.Y1 float64  (experimental)
+field LinearGradient.Y2 float64  (experimental)
+type Mask struct  (experimental)
+field Mask.Alpha bool  (experimental)
+field Mask.ID string  (experimental)
+field Mask.LinearRGB bool  (experimental)
+field Mask.Mask *Mask  (experimental)
+field Mask.Rect gfx.Rect  (experimental)
+field Mask.Root *Group  (experimental)
+type Node interface  (experimental)
 type Options struct
 field Options.BaseURL string
-field Options.ClassColors map[string]gfx.Color
+field Options.ClassColors map[string]gfx.Color  (experimental)
 field Options.Env *media.Env
 field Options.Fonts FontSource
 field Options.Languages []string
-field Options.Load func(url string) ([]byte, error)
+field Options.Load func(url string) ([]byte, error)  (experimental)
 field Options.MaxNodes int
 field Options.MaxTextChars int
-field Options.Parent *cascade.Style
+field Options.Parent *cascade.Style  (experimental)
 field Options.Sheets []*cascade.Sheet
-type Paint interface
-type PaintOrder uint8
-func (o PaintOrder) Parts() [3]PaintPart
-type PaintPart uint8
-type Path struct
-field Path.Aliased bool
-field Path.Data *gfx.Path
-field Path.Fill *Fill
-field Path.ID string
-field Path.Markers *Group
-field Path.Order PaintOrder
-field Path.Stroke *Stroke
-type Pattern struct
-field Pattern.ID string
-field Pattern.Rect gfx.Rect
-field Pattern.Root *Group
-field Pattern.Transform gfx.Affine
-type RadialGradient struct
-field RadialGradient.CX float64
-field RadialGradient.CY float64
-field RadialGradient.FR float64
-field RadialGradient.FX float64
-field RadialGradient.FY float64
-field RadialGradient.ID string
-field RadialGradient.LinearRGB bool
-field RadialGradient.R float64
-field RadialGradient.Spread gfx.Spread
-field RadialGradient.Stops []Stop
-field RadialGradient.Transform gfx.Affine
-type Stop struct
-field Stop.Color gfx.Color
-field Stop.Offset float64
-type Stroke struct
-field Stroke.Opacity float64
-field Stroke.Paint Paint
-embedded Stroke.StrokeStyle gfx.StrokeStyle
+type Paint interface  (experimental)
+type PaintOrder uint8  (experimental)
+func (o PaintOrder) Parts() [3]PaintPart  (experimental)
+type PaintPart uint8  (experimental)
+type Path struct  (experimental)
+field Path.Aliased bool  (experimental)
+field Path.Data *gfx.Path  (experimental)
+field Path.Fill *Fill  (experimental)
+field Path.ID string  (experimental)
+field Path.Markers *Group  (experimental)
+field Path.Order PaintOrder  (experimental)
+field Path.Stroke *Stroke  (experimental)
+type Pattern struct  (experimental)
+field Pattern.ID string  (experimental)
+field Pattern.Rect gfx.Rect  (experimental)
+field Pattern.Root *Group  (experimental)
+field Pattern.Transform gfx.Affine  (experimental)
+type RadialGradient struct  (experimental)
+field RadialGradient.CX float64  (experimental)
+field RadialGradient.CY float64  (experimental)
+field RadialGradient.FR float64  (experimental)
+field RadialGradient.FX float64  (experimental)
+field RadialGradient.FY float64  (experimental)
+field RadialGradient.ID string  (experimental)
+field RadialGradient.LinearRGB bool  (experimental)
+field RadialGradient.R float64  (experimental)
+field RadialGradient.Spread gfx.Spread  (experimental)
+field RadialGradient.Stops []Stop  (experimental)
+field RadialGradient.Transform gfx.Affine  (experimental)
+type Stop struct  (experimental)
+field Stop.Color gfx.Color  (experimental)
+field Stop.Offset float64  (experimental)
+type Stroke struct  (experimental)
+field Stroke.Opacity float64  (experimental)
+field Stroke.Paint Paint  (experimental)
+embedded Stroke.StrokeStyle gfx.StrokeStyle  (experimental)
 
 == radlib/image/tiff
 const AlphaAssociated Alpha

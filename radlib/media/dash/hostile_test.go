@@ -5,6 +5,7 @@ package dash
 import (
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/subtitle"
 )
 
 // Small manifests that would cost a lot are refused, or cost little.
@@ -39,6 +41,7 @@ func TestHostileManifest(t *testing.T) {
 		{"base", set(`<BaseURL>` + long(200<<10) + `</BaseURL>` + reps.String()), ErrTooLarge},
 		{"bases", set(`<BaseURL>` + long(8000) + `</BaseURL>` + reps.String()), ErrTooLarge},
 		{"list", set(`<BaseURL>` + long(8000) + `/</BaseURL><Representation><SegmentList duration="1">` + strings.Repeat(`<SegmentURL media="a"/>`, 50_000) + `</SegmentList></Representation>`), ErrTooLarge},
+		{"sets", set(`</AdaptationSet><BaseURL>` + long(8000) + `</BaseURL>` + strings.Repeat(`<AdaptationSet><BaseURL>a</BaseURL></AdaptationSet>`, 100_000) + `<AdaptationSet>` + `<SegmentTemplate duration="1" media="a"/><Representation/>`), nil},
 		{"codecs", strings.Replace(set(`<SegmentTemplate duration="1" media="a"/>`+reps.String()), "avc1", "avc1."+long(200<<10), 1), ErrTooLarge},
 		{"ids", set(`<SegmentTemplate duration="1" media="` + strings.Repeat("$RepresentationID$", 400) + `"/><Representation id="` + long(1000) + `"/>`), ErrTooLarge},
 		{"short", set(`<SegmentTemplate timescale="1000000000" duration="1" media="a"/><Representation/>`), ErrFormat},
@@ -80,7 +83,7 @@ func TestHostileClock(t *testing.T) {
 }
 
 func TestFindFar(t *testing.T) {
-	a := address{scale: 1, runs: []run{{0, 2, endless, 0}}, name: func(n, _ int64) (string, error) { return fmt.Sprint(n), nil }}
+	a := address{scale: 1, runs: []run{{0, 2, endless, 0}}, name: func(n, _ int64) (part, error) { return part{url: fmt.Sprint(n)}, nil }}
 	for _, at := range []time.Duration{3 * maxTime, maxTime, 1<<63 - 1, -maxTime} {
 		for _, exact := range []bool{false, true} {
 			if _, ok, err := a.find(at, exact); !ok || err != nil {
@@ -116,5 +119,35 @@ func TestHostileSubtitles(t *testing.T) {
 	}), "/m.mpd", Options{})
 	if _, err := r.Subtitles(t.Context(), 3); !errors.Is(err, ErrTooLarge) || asked > maxTexts {
 		t.Errorf("%v after %d", err, asked)
+	}
+}
+
+// A text that stays is in every cue of its time, in each of many documents.
+func TestHostileTexts(t *testing.T) {
+	gather := func() *texts {
+		return &texts{r: &Reader{}, out: &subtitle.Script{}, seen: map[seenCue]bool{}, seed: maphash.MakeSeed(), left: subtitle.DefaultMaxBytes}
+	}
+	var changes strings.Builder
+	for i := range 900 {
+		fmt.Fprintf(&changes, `<p begin="%dms" dur="1ms">a%d</p>`, i, i)
+	}
+	doc := `<tt><body end="2s"><div><p>` + strings.Repeat("x", 64000) + `</p>` + changes.String() + `</div></body></tt>`
+	x, n := gather(), 0
+	for ; n < 10; n++ {
+		if err := x.parse([]byte(doc), time.Duration(n)*10*time.Second, &period{dur: -1}); err != nil {
+			if !errors.Is(err, ErrTooLarge) {
+				t.Error(err)
+			}
+			break
+		}
+	}
+	if n > 2 {
+		t.Errorf("%d documents of 57 MB each were kept", n)
+	}
+	// A text without an end, in a period that begins later.
+	y := gather()
+	err := y.parse([]byte(`<tt><body><div><p>a</p></div></body></tt>`), 10*time.Second, &period{start: 10 * time.Second, dur: 10 * time.Second})
+	if c := y.out.Cues; err != nil || len(c) != 1 || c[0].Start != 10*time.Second || c[0].End != 20*time.Second {
+		t.Errorf("%+v, %v", c, err)
 	}
 }

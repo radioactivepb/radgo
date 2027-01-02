@@ -96,7 +96,8 @@ type PlayerView struct {
 	menu      *widget.Button
 	full      *widget.Button
 	busy      *widget.Spinner
-	chapters  int // how many are marked
+	chapters  int           // how many are marked
+	from      time.Duration // the moment at the left end of the seek bar
 
 	timer  func()    // cancels the next tick
 	quiet  int       // ticks since the user did something
@@ -342,14 +343,18 @@ func (w *PlayerView) sync(r *widget.Root) {
 	w.bar.SetDisabled(w.p == nil)
 	if p := w.p; p != nil {
 		playing = playing || p.State() == player.Playing
-		w.seek.SetDuration(p.Duration())
-		w.seek.SetDisabled(!p.CanSeek())
 		if !w.drag.on {
-			w.seek.SetPosition(p.Position())
+			// The bar is what can be played now: all of a file, and of a live
+			// stream what its server has.
+			from, to := p.Window()
+			w.from = from
+			w.seek.SetDuration(to - from)
+			w.seek.SetPosition(p.Position() - from)
 		}
+		w.seek.SetDisabled(!p.CanSeek())
 		// Of a file on this computer there is too little to show.
 		if at, to := p.Position(), p.Buffered(); to > at+5*time.Second {
-			w.seek.SetBuffered(at, to)
+			w.seek.SetBuffered(at-w.from, to-w.from)
 		} else {
 			w.seek.SetBuffered(0, 0)
 		}
@@ -443,6 +448,7 @@ func (w *PlayerView) sought(to time.Duration) {
 	if p == nil {
 		return
 	}
+	to += w.from
 	if !w.seek.Pressed() { // a key, or a press that may become a drag
 		p.Seek(to)
 		w.ShowControls()
@@ -701,7 +707,8 @@ func (w *PlayerView) key(e *widget.KeyEvent) bool {
 	case window.KeyHome:
 		w.seekKey(0)
 	case window.KeyEnd:
-		w.seekKey(p.Duration())
+		_, to := p.Window()
+		w.seekKey(to)
 	case window.KeyUp, window.KeyDown:
 		d := 0.05
 		if e.Key == window.KeyDown {

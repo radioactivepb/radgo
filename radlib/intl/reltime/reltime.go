@@ -34,7 +34,7 @@ import (
 //go:embed data/reltime.txt.gz
 var reltimeGz []byte
 
-var data = cldrdata.NewService(reltimeGz, cldrdata.AnyService)
+var data = cldrdata.NewService(&reltimeGz, cldrdata.AnyService)
 
 // Options mirror Intl.RelativeTimeFormat's.
 type Options struct {

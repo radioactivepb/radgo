@@ -131,7 +131,7 @@ func randomPicture(rng *rand.Rand, cols, rows int) string {
 // pictureRig is a grid of the given size in cells, with 1 device pixel to
 // the logical one.
 func pictureRig(t testing.TB, scheme widget.Scheme) (*gridW, *widgettest.Harness) {
-	g := newGridW(&Options{Pictures: PicturesShown})
+	g := newGridW(nil)
 	h := harness(t, g, 420, 260, scheme)
 	return g, h
 }
@@ -189,24 +189,24 @@ func TestPicturesShown(t *testing.T) {
 	}
 }
 
-// TestPicturesHidden checks that pictures are drawn unless the option says
+// TestNoPictures checks that pictures are drawn unless the option says
 // otherwise, and that programs are told so then.
-func TestPicturesHidden(t *testing.T) {
-	for _, m := range []PictureMode{PicturesDefault, PicturesHidden, PicturesShown} {
-		g := newGridW(&Options{Pictures: m})
+func TestNoPictures(t *testing.T) {
+	for _, no := range []bool{false, true} {
+		g := newGridW(&Options{NoPictures: no})
 		h := harness(t, g, 420, 260, widget.Dark)
 		send(t, h.Frame, g.c, "\x1b[2;3H"+kitty(gradient(40, 40, 90, 255), "a=T,i=1"))
 		h.Frame()
 		s := h.Image()
-		if got, bg := g.at(s, 3, 1, 0, 5), g.at(s, 20, 8, 0, 0); (m != PicturesHidden) != (got != bg) {
-			t.Errorf("mode %d: shows %v, the background is %v", m, got, bg)
+		if got, bg := g.at(s, 3, 1, 0, 5), g.at(s, 20, 8, 0, 0); !no != (got != bg) {
+			t.Errorf("NoPictures %v: shows %v, the background is %v", no, got, bg)
 		}
 		var reply strings.Builder
 		g = &gridW{}
-		g.c = newCore(g, &g.Base, &Options{Pictures: m}, &vt.Options{OnReply: func(b []byte) { reply.Write(b) }})
+		g.c = newCore(g, &g.Base, &Options{NoPictures: no}, &vt.Options{OnReply: func(b []byte) { reply.Write(b) }})
 		g.c.write([]byte("\x1b_Ga=q,i=1,f=24,s=1,v=1;AAAA\x1b\\"))
-		if got := reply.String(); m.shows() != (got == "\x1b_Gi=1;OK\x1b\\") || !m.shows() && got != "" {
-			t.Errorf("mode %d: a program that asks for pictures gets %q", m, got)
+		if got := reply.String(); !no != (got == "\x1b_Gi=1;OK\x1b\\") || no && got != "" {
+			t.Errorf("NoPictures %v: a program that asks for pictures gets %q", no, got)
 		}
 	}
 }
@@ -252,7 +252,7 @@ func TestPictureLayers(t *testing.T) {
 // TestPictureScroll scrolls a picture off at the top and back, by parts of
 // a row too.
 func TestPictureScroll(t *testing.T) {
-	v := NewView(&Options{Pictures: PicturesShown})
+	v := NewView(nil)
 	host := &bufHost{w: 300, h: 200, scale: 1, bufs: make([]*gfx.Surface, 2), keep: true}
 	r := newDirtyRig(t, v, v.c, host, widget.Dark)
 	c := v.c

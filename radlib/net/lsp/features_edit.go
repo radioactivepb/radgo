@@ -1,8 +1,10 @@
 package lsp
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp/internal/docsync"
 )
@@ -88,19 +90,39 @@ func (d *Document) decodeEdits(raw json.RawMessage, _ *docsync.Text, _ int32) ([
 	return es, nil
 }
 
+// CodeActionTriggerKind says why code actions were asked for.
+type CodeActionTriggerKind int
+
+// Code action trigger kinds.
+const (
+	CodeActionInvoked   CodeActionTriggerKind = 1 // the user asked
+	CodeActionAutomatic CodeActionTriggerKind = 2 // the program asked, as to show a mark where there are any
+)
+
+// CodeActionContext says what code actions are wanted for.
+type CodeActionContext struct {
+	// Diagnostics are those of the range, as OnDiagnostics gave them.
+	Diagnostics []Diagnostic
+	// Only, if not empty, limits the kinds, such as to "quickfix".
+	Only []string
+	// TriggerKind says why they are asked for. Zero means
+	// CodeActionInvoked.
+	TriggerKind CodeActionTriggerKind
+}
+
 // CodeActions asks for the fixes and refactorings for the text from byte
-// offset start to end (textDocument/codeAction). diags are the
-// diagnostics there, as OnDiagnostics gave them; only, if not empty,
-// limits the kinds (such as "quickfix"). Edits in the answer for this
-// document without a version refer to the text of the Pending's Version.
-func (d *Document) CodeActions(start, end int, diags []Diagnostic, only []string) *Pending[[]CodeAction] {
+// offset start to end (textDocument/codeAction). Edits in the answer for
+// this document without a version refer to the text of the Pending's
+// Version.
+func (d *Document) CodeActions(start, end int, cc CodeActionContext) *Pending[[]CodeAction] {
 	if !d.c.caps.CodeAction {
 		return unsupported[[]CodeAction](d, "code actions")
 	}
-	diags = append([]Diagnostic{}, diags...) // never null: the field is required
-	only = append([]string(nil), only...)
+	diags := append([]Diagnostic{}, cc.Diagnostics...) // never null: the field is required
+	only := slices.Clone(cc.Only)
+	why := cmp.Or(cc.TriggerKind, CodeActionInvoked)
 	params := func(at func(int) Position) any {
-		ctx := map[string]any{"diagnostics": diags, "triggerKind": 1}
+		ctx := map[string]any{"diagnostics": diags, "triggerKind": why}
 		if len(only) > 0 {
 			ctx["only"] = only
 		}

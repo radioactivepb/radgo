@@ -140,13 +140,11 @@ func main() {
 - [type Reader](<#Reader>)
   - [func NewReader(r io.Reader, opt \*Options) (\*Reader, error)](<#NewReader>)
   - [func NewTrackReader(d media.Demuxer, id int) (\*Reader, error)](<#NewTrackReader>)
-  - [func (d \*Reader) Decode(p []byte) (int, error)](<#Reader.Decode>)
   - [func (d \*Reader) Format() audio.Format](<#Reader.Format>)
   - [func (d \*Reader) Length() int64](<#Reader.Length>)
   - [func (d \*Reader) Lossy() bool](<#Reader.Lossy>)
   - [func (d \*Reader) ReadFloat32(dst []float32) (int, error)](<#Reader.ReadFloat32>)
   - [func (d \*Reader) ReadInt32(dst []int32) (int, error)](<#Reader.ReadInt32>)
-  - [func (d \*Reader) Reset(bool)](<#Reader.Reset>)
   - [func (d \*Reader) SeekFrame(frame int64) error](<#Reader.SeekFrame>)
 
 
@@ -339,15 +337,6 @@ func main() {
 </p>
 </details>
 
-<a name="Reader.Decode"></a>
-### func (\*Reader) Decode
-
-```go
-func (d *Reader) Decode(p []byte) (int, error)
-```
-
-Decode is pktdec.Codec's.
-
 <a name="Reader.Format"></a>
 ### func (\*Reader) Format
 
@@ -392,15 +381,6 @@ func (d *Reader) ReadInt32(dst []int32) (int, error)
 ```
 
 ReadInt32 implements audio.IntSource. 8\-bit samples come as \-128 to 127. For a floating\-point file it returns an error that matches ErrUnsupported.
-
-<a name="Reader.Reset"></a>
-### func (\*Reader) Reset
-
-```go
-func (d *Reader) Reset(bool)
-```
-
-Reset is pktdec.Codec's. Every packet stands on its own.
 
 <a name="Reader.SeekFrame"></a>
 ### func (\*Reader) SeekFrame

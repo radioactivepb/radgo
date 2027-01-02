@@ -97,7 +97,7 @@ func TestViewGopls(t *testing.T) {
 	var mu sync.Mutex
 	var messages []string
 	s := NewServers(h.Root(), []lsp.ServerConfig{{Command: "gopls", Languages: map[string]string{".go": "go"}, RootMarkers: []string{"go.mod"}}},
-		&ServersOptions{Configure: func(_, _ string, o *lsp.Options) {
+		&ServersOptions{Configure: func(_ *lsp.ServerConfig, _ string, o *lsp.Options) {
 			o.InitializationOptions = map[string]any{"pullDiagnostics": true}
 			o.Settings = func(lsp.URI, string) any {
 				return map[string]any{

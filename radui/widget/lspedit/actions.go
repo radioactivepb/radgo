@@ -187,7 +187,7 @@ func (b *Binding) quickFix() {
 	doc := b.doc
 	stayed := b.stayed()
 	asked := versions(b.c)
-	p := doc.CodeActions(s, e, b.diagnosticsAt(s, e), nil)
+	p := doc.CodeActions(s, e, lsp.CodeActionContext{Diagnostics: b.diagnosticsAt(s, e)})
 	wait(b, p, func(as []lsp.CodeAction, err error) {
 		if err != nil {
 			b.toast("Quick Fix: " + errText(err))

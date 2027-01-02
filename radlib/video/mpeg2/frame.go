@@ -74,6 +74,14 @@ func (d *Decoder) startPicture(tag int64) error {
 	return d.startFrame(tag)
 }
 
+// maxStarted is the number of frames that a packet may have whatever their size,
+// and maxStartedArea the area of all if there are more. Each takes its memory
+// until the call returns, however few bytes it has. Usually it is one.
+const (
+	maxStarted     = 4
+	maxStartedArea = 1 << 26
+)
+
 func (d *Decoder) startFrame(tag int64) error {
 	p := &d.parser
 	h := &p.pic
@@ -100,6 +108,10 @@ func (d *Decoder) startFrame(tag int64) error {
 		}
 	default:
 		w.refs[0] = d.last // for what is damaged
+	}
+	d.started++
+	if d.started > maxStarted && int64(d.started)*int64(s.width)*int64(s.height) > maxStartedArea {
+		return invalid("%d frames in a packet", d.started)
 	}
 	for _, r := range w.refs {
 		if r != nil {
@@ -362,8 +374,10 @@ func (d *Decoder) putSlice(s *slice) {
 }
 
 // ready returns the frames to output that are ready, up to the first that
-// isn't, or all that were pushed.
-func (d *Decoder) ready(all bool) ([]*Frame, error) {
+// isn't, or all that were pushed. It adds the first failure of them to err,
+// unless that is one already. None that is done stays: each may be a picture of
+// many megabytes, for a few bytes of a stream.
+func (d *Decoder) ready(all bool, err error) ([]*Frame, error) {
 	var frames []*Frame
 	for len(d.outputs) > 0 {
 		o := d.outputs[0]
@@ -374,19 +388,19 @@ func (d *Decoder) ready(all bool) ([]*Frame, error) {
 			select {
 			case <-o.done:
 			default:
-				return frames, nil
+				return frames, err
 			}
 		}
 		<-o.done
-		if o.err != nil && len(frames) > 0 {
-			break // the error comes with the next call
-		}
 		copy(d.outputs, d.outputs[1:])
 		d.outputs[len(d.outputs)-1] = nil
 		d.outputs = d.outputs[:len(d.outputs)-1]
 		if o.err != nil {
 			d.release(o)
-			return nil, asError(o.err)
+			if err == nil {
+				err = asError(o.err)
+			}
+			continue
 		}
 		f := new(Frame)
 		*f = o.frame
@@ -403,7 +417,7 @@ func (d *Decoder) ready(all bool) ([]*Frame, error) {
 		f.decoder, f.source = d, o
 		frames = append(frames, f)
 	}
-	return frames, nil
+	return frames, err
 }
 
 // Release gives the memory of the frame back to the decoder, for a later

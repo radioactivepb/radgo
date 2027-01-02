@@ -249,13 +249,13 @@ func newCalNames(tag locale.Tag) *calNames {
 	n := &calNames{tag: tag.String(), week: tag.WeekInfo(), weekNums: map[int]string{}}
 	mk := func(o datetime.Options) *datetime.Formatter {
 		o.TimeZone = "UTC"
-		f, err := datetime.New(n.tag, o)
+		f, err := plainDate(n.tag, o)
 		if err != nil {
-			f, _ = datetime.New("en", o)
+			f, _ = plainDate("en", o)
 		}
 		return f
 	}
-	n.num, _ = number.New(n.tag, number.Options{})
+	n.num, _ = plainNumber(n.tag, number.Options{})
 	n.title = mk(datetime.Options{Year: "numeric", Month: "long"})
 	n.full = mk(datetime.Options{DateStyle: "full"})
 	day := mk(datetime.Options{Day: "numeric"})

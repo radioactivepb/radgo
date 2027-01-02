@@ -27,6 +27,10 @@ type Stage interface {
 	ClearPicture(Picture)
 	// FillPicture gives a picture of the same size the pixels of t.
 	FillPicture(p Picture, t *Texture)
+	// Measure has the frame find out what Shop.Speed returns, as far as that is
+	// still to be done. It reports false until the speed is known, or can't be.
+	// A program with a ration waits for that, or it might get too little.
+	Measure() bool
 	// RunProgram draws all of a picture with a program that is ready. The textures
 	// and numbers are those of [Program.Samplers] and [Program.Block]; bit i
 	// of repeat is textures[i]'s Repeat. A pixel whose ration is used up

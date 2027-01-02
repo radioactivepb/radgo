@@ -17,7 +17,7 @@ Box drawing characters, block elements, Braille patterns (U\+2500 to U\+259F, U\
 
 With Options.TextSizing programs can draw text up to seven times as large or smaller than normal, such as headings and superscripts, with kitty's text sizing protocol (OSC 66). Such text is selected, copied and found like any other, a block of it always whole, and the cursor covers the block it is on. Text too wide for its block is made smaller.
 
-The widgets draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers (z), animations, Unicode placeholders and pictures placed relative to others, and they scroll with the text. With Options.Pictures set to PicturesHidden programs are told that there are no pictures, so that they can show text instead, and pictures that come all the same are ignored. After a change of the font or the scale they still cover the same cells. A large one is decoded and brought to its size on other goroutines, and what the program prints after it shows once it is decoded; the window goes on meanwhile. An animation stands still while it is scrolled off the screen.
+The widgets draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers (z), animations, Unicode placeholders and pictures placed relative to others, and they scroll with the text. With Options.NoPictures programs are told that there are no pictures, so that they can show text instead, and pictures that come all the same are ignored. After a change of the font or the scale they still cover the same cells. A large one is decoded and brought to its size on other goroutines, and what the program prints after it shows once it is decoded; the window goes on meanwhile. An animation stands still while it is scrolled off the screen.
 
 ### Shell integration
 
@@ -37,7 +37,7 @@ View.Start uses sys/pty: /dev/ptmx on Linux (tested) and macOS (tested on GitHub
 
 ### Status
 
-Experimental: the API may change. Keyboard encoding is checked on Linux only.
+Experimental: its API was read for the compatibility promise in 1.5, and what had to change has changed. It stays Experimental until programs have used that form for a release. Keyboard encoding is checked on Linux only.
 
 ## Index
 
@@ -66,7 +66,6 @@ Experimental: the API may change. Keyboard encoding is checked on Linux only.
   - [func (o \*Output) WriteString(s string) (int, error)](<#Output.WriteString>)
   - [func (o \*Output) Writer() io.WriteCloser](<#Output.Writer>)
 - [type Palette](<#Palette>)
-- [type PictureMode](<#PictureMode>)
 - [type View](<#View>)
   - [func NewView(opt \*Options) \*View](<#NewView>)
   - [func (v \*View) Access(ac \*widget.AccessContext)](<#View.Access>)
@@ -82,14 +81,14 @@ Experimental: the API may change. Keyboard encoding is checked on Linux only.
   - [func (v \*View) LineAt(y float64) int64](<#View.LineAt>)
   - [func (v \*View) Measure(c widget.Constraints) widget.Size](<#View.Measure>)
   - [func (v \*View) Paint(p \*widget.Painter)](<#View.Paint>)
-  - [func (v \*View) Paste(s string)](<#View.Paste>)
+  - [func (v \*View) Paste(s string) bool](<#View.Paste>)
   - [func (v \*View) PixelSize() (width, height int)](<#View.PixelSize>)
   - [func (v \*View) Screen() \*vt.Screen](<#View.Screen>)
   - [func (v \*View) ScrollToPrompt(dir int) bool](<#View.ScrollToPrompt>)
   - [func (v \*View) SelectLastOutput() bool](<#View.SelectLastOutput>)
   - [func (v \*View) SelectOutput(line int64) bool](<#View.SelectOutput>)
   - [func (v \*View) SelectedText() string](<#View.SelectedText>)
-  - [func (v \*View) Send(p []byte)](<#View.Send>)
+  - [func (v \*View) Send(p []byte) bool](<#View.Send>)
   - [func (v \*View) Size() (cols, rows int)](<#View.Size>)
   - [func (v \*View) Start(cmd \*exec.Cmd) error](<#View.Start>)
   - [func (v \*View) TextInputSpec() window.TextInputSpec](<#View.TextInputSpec>)
@@ -178,14 +177,11 @@ type Options struct {
     //
     // Experimental: new in 0.6.
     TextSizing bool
-    // Pictures says whether to draw the pictures that programs show with
-    // kitty's graphics protocol, sixel or iTerm2's inline images. They are
-    // drawn unless it is PicturesHidden. Programs that ask are told then
-    // that there are none, and pictures that come all the same are ignored:
-    // see vt.Options.NoPictures.
-    //
-    // Experimental: new in 0.7.
-    Pictures PictureMode
+    // NoPictures leaves out the pictures that programs show with kitty's
+    // graphics protocol, sixel or iTerm2's inline images. Programs that ask
+    // are told then that there are none, and pictures that come all the same
+    // are ignored: see vt.Options.NoPictures.
+    NoPictures bool
     // PromptMarks puts a mark in the scroll bar for each prompt in the
     // history, a red one if its command failed, when the shell has
     // integration (OSC 133).
@@ -465,33 +461,12 @@ type Palette struct {
 }
 ```
 
-<a name="PictureMode"></a>
-## type PictureMode
-
-PictureMode says whether pictures are drawn: see Options.Pictures.
-
-Experimental: new in 0.7.
-
-```go
-type PictureMode uint8
-```
-
-<a name="PicturesDefault"></a>
-
-```go
-const (
-    PicturesDefault PictureMode = iota // as the package has it: shown
-    PicturesShown
-    PicturesHidden
-)
-```
-
 <a name="View"></a>
 ## type View
 
 View is an interactive terminal: it draws a program's screen, sends it the keys, text, pastes and mouse input it receives, and answers its queries. Connect it to a program with Start (a new pseudo\-terminal) or Attach (any stream).
 
-Every key goes to the program except these: Ctrl\+Shift\+C and Ctrl\+Shift\+V copy and paste (Command\+C and Command\+V on macOS), Shift\+Page Up and Shift\+Page Down scroll the history, Ctrl\+Shift\+Page Up and Ctrl\+Shift\+Page Down (Command\+Up and Command\+Down on macOS) go from prompt to prompt if the shell has integration (OSC 133), Primary\+Shift\+F is left for a widget.FindBar around the View, and on macOS other Command shortcuts are left to the app. While the program takes the mouse, Shift\+drag still selects. The middle button pastes the primary selection where there is one. On macOS, Option types characters (as Terminal.app's default does); there is no "Option as Alt" setting.
+Every key goes to the program except these: Ctrl\+Shift\+C and Ctrl\+Shift\+V copy and paste (Command\+C and Command\+V on macOS), Shift\+Page Up and Shift\+Page Down scroll the history, Ctrl\+Shift\+Page Up and Ctrl\+Shift\+Page Down (Command\+Up and Command\+Down on macOS) go from prompt to prompt if the shell has integration (OSC 133), Primary\+Shift\+F is left for a widget.FindBar around the View, and on macOS other Command shortcuts are left to the app. While the program takes the mouse, Shift\+drag still selects. The middle button pastes the primary selection where there is one. On macOS, Option types characters, as in Terminal.app, unless the window has it act as Alt (window.Window.SetOptionAsAlt).
 
 Keys are encoded through package vt/keys from the logical key: a layout whose letters are not Latin may send nothing for Ctrl\+letter on macOS and Windows. Kitty's "report alternate keys" is not sent.
 
@@ -678,10 +653,10 @@ Paint draws the screen, the cursor and the input method's preedit.
 ### func (\*View) Paste
 
 ```go
-func (v *View) Paste(s string)
+func (v *View) Paste(s string) bool
 ```
 
-Paste sends s as a paste: line breaks become carriage returns, control characters other than tab are removed (so a paste cannot carry escape sequences or end bracketed paste early), and when the program asked for bracketed paste it is wrapped in ESC [200\~ and ESC [201\~.
+Paste sends s as a paste: line breaks become carriage returns, control characters other than tab are removed (so a paste cannot carry escape sequences or end bracketed paste early), and when the program asked for bracketed paste it is wrapped in ESC [200\~ and ESC [201\~. It reports whether it was taken, as Send does: a paste too long for what may wait is not sent at all. An empty s does nothing and gives true.
 
 <a name="View.PixelSize"></a>
 ### func (\*View) PixelSize
@@ -749,10 +724,10 @@ SelectedText returns the selected text, or "".
 ### func (\*View) Send
 
 ```go
-func (v *View) Send(p []byte)
+func (v *View) Send(p []byte) bool
 ```
 
-Send writes raw bytes to the program. It never blocks: a goroutine writes them, and past 4 MiB waiting, more is dropped. Nothing is sent before Start or Attach.
+Send writes raw bytes to the program. It never blocks: a goroutine writes them. It reports whether it took p: not before Start or Attach, not once the program has gone or after Close, and not when more than 4 MiB would then wait, in which case none of p is sent. It does not keep p.
 
 <a name="View.Size"></a>
 ### func (\*View) Size

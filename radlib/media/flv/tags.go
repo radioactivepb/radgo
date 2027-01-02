@@ -224,7 +224,7 @@ func (rd *Reader) audioTag(t tag, data []byte) {
 	case 7:
 		codec, rate = "alaw", 8000
 	case 8:
-		codec, rate = "mulaw", 8000
+		codec, rate = "ulaw", 8000 // as MOV, CAF and AVI name it
 	case 10:
 		codec = media.CodecAAC
 	case 11:

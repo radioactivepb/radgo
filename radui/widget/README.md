@@ -6737,7 +6737,7 @@ Inlay hints (SetInlayHints) show types and parameter names inside lines; they ar
 
 When a font change makes the lines taller or shorter, the line at the top of the view stays there, and the caret stays in view if it was.
 
-It can have several cursors at once, which type, delete, move and select together; an undo step takes back what all of them did and puts them back. Ctrl\+D (Command\+D on macOS) selects the word at the caret and then adds the next place with the same text, Ctrl\+Shift\+L adds all of them, Ctrl\+Alt\+Up and Ctrl\+Alt\+Down add a caret on the next line, Alt\+click adds one or takes it away, and dragging with Shift\+Alt selects a box, from the caret to the pointer. Escape or a plain click goes back to one. A shortcut of the program on one of these keys wins, and NoMultiCursor turns them off. Text copied from several cursors is pasted back one part for each when there are as many, as is text with as many lines. One cursor is the main one, the last added: Selection, OnSelect, completion, assistive technology and an input method's text while it is composed go by it, and there is no completion list while there are others. See SetSelections, SelectNextMatch, SelectAllMatches and SelectColumns.
+It can have several cursors at once, which type, delete, move and select together; an undo step takes back what all of them did and puts them back. Ctrl\+D (Command\+D on macOS) selects the word at the caret and then adds the next place with the same text, Ctrl\+Shift\+L adds all of them, Ctrl\+Alt\+Up and Ctrl\+Alt\+Down add a caret on the next line, as Shift\+Alt\+Up and Shift\+Alt\+Down do (Windows' Narrator takes Ctrl\+Alt with the arrows for its own table commands), Alt\+click adds one or takes it away, and dragging with Shift\+Alt selects a box, from the caret to the pointer. Escape or a plain click goes back to one. A shortcut of the program on one of these keys wins, and NoMultiCursor turns them off. Text copied from several cursors is pasted back one part for each when there are as many, as is text with as many lines. One cursor is the main one, the last added: Selection, OnSelect, completion, assistive technology and an input method's text while it is composed go by it, and there is no completion list while there are others. See SetSelections, SelectNextMatch, SelectAllMatches and SelectColumns.
 
 Not supported: a minimap, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
@@ -6930,7 +6930,7 @@ AccessRequest carries out an assistive technology request on part key of the Cod
 func (c *CodeEditor) AddCursorAbove()
 ```
 
-AddCursorAbove adds a caret on the line above each cursor, in its column, as Ctrl\+Alt\+Up (Command\+Option\+Up on macOS) does.
+AddCursorAbove adds a caret on the line above each cursor, in its column, as Ctrl\+Alt\+Up (Command\+Option\+Up on macOS) and Shift\+Alt\+Up do.
 
 Experimental: new in 1.4.
 
@@ -6941,7 +6941,7 @@ Experimental: new in 1.4.
 func (c *CodeEditor) AddCursorBelow()
 ```
 
-AddCursorBelow adds a caret on the line below each cursor, in its column, as Ctrl\+Alt\+Down (Command\+Option\+Down on macOS) does.
+AddCursorBelow adds a caret on the line below each cursor, in its column, as Ctrl\+Alt\+Down (Command\+Option\+Down on macOS) and Shift\+Alt\+Down do.
 
 Experimental: new in 1.4.
 
@@ -8822,7 +8822,7 @@ DateField is a field a date is typed into, with a button that opens a calendar: 
 
 The date is written in numbers, in the order of the locale (the Root's, or the calendar's Locale): 12/31/2027 in the United States, 31.12.2027 in Germany. The year first, as in 2027\-12\-31, is read everywhere, a two\-digit year is the one within 80 years back and 19 ahead, and a date without a year is in this year. The placeholder shows the order.
 
-The typed date counts when the user presses Enter or leaves the field. Text that is not a date, or a day the calendar does not allow (Calendar: Min, Max, DayDisabled), shows a message under the field, and Selected is then the zero time. ValidateAll checks it as it does a TextField.
+The typed date counts when the user presses Enter or leaves the field. Text that is not a date, or a day the calendar does not allow (Calendar: Min, Max, DayDisabled), shows a message under the field, and Selected is then the zero time, as it is for a day that Validate refuses. ValidateAll checks it as it does a TextField.
 
 Down or Alt\+Down opens the calendar. Make one with NewDateField; the zero DateField is not usable.
 
@@ -8831,9 +8831,11 @@ Experimental: new in 1.5, may change in a minor release.
 ```go
 type DateField struct {
     Base
-    // OnChange is called when the user changes the date: by typing one
-    // (the zero time for none, or for text that is not one) or by
-    // picking it in the calendar. SetSelected does not call it.
+    // OnChange is called when the user changes the date, by typing one
+    // or by picking it in the calendar. The day is the zero time when
+    // there is none: the field is empty, its text is not a date, or the
+    // calendar or Validate refuses the day. SetSelected does not call
+    // it.
     OnChange func(day time.Time)
     // Validate, if set, checks the day on top of the calendar's limits,
     // as TextField.Validate checks text: the zero time is an empty
@@ -22449,7 +22451,7 @@ Strings holds the text radui itself shows or gives to assistive technology: butt
 
 radui ships translations for a core set of languages (see StringsFor), and a Root shows the one for its Locale. Root.SetStrings overrides any part of it; a field left empty keeps the locale's text, or English where radui has no translation, so an app overrides only the entries it translates.
 
-The fields that show a number (FindPosition, FindMatches, FindReplaced, TasksRunning, SaturationBrightnessValue) are ICU MessageFormat patterns, formatted by intl/message in the Root's locale, so they can choose plural forms and show numbers in the locale's digits; each names its arguments. A pattern that does not parse or format falls back to English.
+The fields that show a number (FindPosition, FindMatches, FindReplaced, TasksRunning, SaturationBrightnessValue) are ICU MessageFormat patterns, formatted by intl/message in the Root's locale, so they can choose plural forms and show numbers in the locale's digits; each names its arguments. They hold no dates, amounts of money or units, so a pattern can't either. A pattern that does not parse or format falls back to English.
 
 Labels an app passes in (a Dialog button, a Toast action, a DatePicker Placeholder it sets) are the app's own and are shown as given. A default label (a Dialog button given "", a DatePicker's first Placeholder) follows the table until the app changes it; one the app set to the very text of the default counts as unchanged and is still relabelled.
 
@@ -22470,6 +22472,14 @@ type Strings struct {
     Minimize string // "Minimize"
     Maximize string // "Maximize"
     Restore  string // "Restore"
+
+    // What a screen reader is told when a key maximizes an InnerWindow or
+    // puts it back.
+    //
+    // Experimental: new in 1.5, may change in a minor release.
+    Maximized string // "Maximized"
+    // Experimental: new in 1.5, may change in a minor release.
+    Restored string // "Restored"
 
     // More is the accessible name of a Toolbar's overflow button and of
     // a Breadcrumb's more button (when its MoreLabel is empty).

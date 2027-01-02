@@ -56,6 +56,7 @@ func (s *Screen) rectangle(p *params, final byte) bool {
 			c = decGraphics[c-0x5f]
 		}
 		if r, ok := s.rectAt(p, 1); ok && c >= ' ' && !isControlRune(c) && uw.Rune(c) == 1 {
+			s.noteRTL(c)
 			s.fillRect(r, Cell{Rune: c, Width: 1, Style: s.cur.style})
 		}
 	case 'z': // DECERA

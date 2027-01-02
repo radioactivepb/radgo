@@ -113,9 +113,7 @@ func (s *Screen) print(r rune) {
 	// without asking; everything else may belong to the cell before it.
 	if r >= 0x7f || s.gb != segment.GraphemePlain {
 		if r >= 0x7f {
-			if mayBeRTL(r) {
-				s.bidi.any = true
-			}
+			s.noteRTL(r)
 			w = s.width(r)
 			if drawn && s.ambiguousWide {
 				w = min(w, uw.Rune(r)) // the program has sent an ASCII character

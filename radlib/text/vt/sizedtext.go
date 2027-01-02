@@ -246,9 +246,7 @@ func (s *Screen) printBlock(text string, size sizedKey, part sizedPart) {
 		part = sizedPart{cols: size.cols(), rows: int(size.scale)}
 	}
 	r, _ := utf8.DecodeRuneInString(text)
-	if mayBeRTL(r) {
-		s.bidi.any = true
-	}
+	s.noteRTL(r)
 	s.textBegins(r) // this can change the screen's size
 	if part.cols > s.cols || part.rows > s.rows {
 		return
@@ -503,6 +501,7 @@ func (s *Screen) plainCells(text string, c Cell) (out []Cell) {
 		if w == 0 {
 			continue
 		}
+		s.noteRTL(s.Base(r)) // a block is noted by its first character only
 		out = append(out, Cell{Rune: r, Width: uint8(w), Style: c.Style, Link: c.Link})
 		if w == 2 {
 			out = append(out, Cell{Style: c.Style, Link: c.Link})

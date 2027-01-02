@@ -108,7 +108,8 @@ func (s *Screen) SetBidi(on bool) {
 // separate the text on their two sides, so text stays in its pane or column.
 // The two cells of a wide character stay as they are, next to each other, and
 // so do the cells of sized text. A row with text of several rows in it is
-// drawn as it lies.
+// drawn as it lies. In a line of double width (see LineSize) only the first
+// half of the cells and of the columns changes places.
 //
 // Dirty also reports the rows that are drawn in another order than before
 // because another row of their paragraph has changed.
@@ -217,6 +218,14 @@ func (s *Screen) drawnOrders() {
 func mayBeRTL(r rune) bool {
 	return r >= 0x590 && (r <= 0x8ff || r >= 0xfb1d && r <= 0xfdff || r >= 0xfe70 && r <= 0xfeff ||
 		r >= 0x10800 && r <= 0x10fff || r >= 0x1e800 && r <= 0x1efff)
+}
+
+// noteRTL is told of every character that goes into a cell but those that
+// aloneWidth knows.
+func (s *Screen) noteRTL(r rune) {
+	if mayBeRTL(r) {
+		s.bidi.any = true
+	}
 }
 
 // paragraphOrders works out the order of line n, and of the others of its

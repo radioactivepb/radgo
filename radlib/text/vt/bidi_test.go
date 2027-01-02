@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/unicode/bidi"
 )
 
 func bidiScreen(cols, rows int) *Screen {
@@ -308,6 +310,63 @@ func BenchmarkOrder(b *testing.B) {
 					s.ClearDirty()
 				}
 			})
+		}
+	}
+}
+
+// Rows that SettleRedraw puts back into the history change the numbers of the
+// lines, without a Write.
+func TestOrderSettleRedraw(t *testing.T) {
+	s := NewScreen(20, 2, &Options{Scrollback: 100})
+	s.SetBidi(true)
+	s.PtySized(20)
+	s.SetShellEditing(true)
+	s.Write([]byte("older\r\n\x1b[?2004h$ \r\nאב ab\r\nabcdefghijklmnopqrs漢xyz\r\none\r\ntwo\r\n"))
+	s.ResizeAtRedraw(12, 2)
+	s.Write([]byte("\r\x1b[K\r\x1b[A\x1b[K\r$ ")) // the shell goes up a row
+	s.PtySized(12)
+	if len(s.prompt.held) == 0 {
+		t.Fatal("no rows are held")
+	}
+	order := func() (out []string) {
+		for n := s.FirstLine(); n <= s.LastLine(); n++ {
+			out = append(out, fmt.Sprint(s.Order(n)))
+		}
+		return out
+	}
+	order()
+	s.SettleRedraw()
+	got := order()
+	s.staleOrders()
+	if want := order(); !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+}
+
+// Every way into a cell notes that there is right-to-left text.
+func TestOrderNoted(t *testing.T) {
+	for r := rune(0); r <= 0x10ffff; r++ {
+		if c := bidi.LookupClass(r); (c == bidi.R || c == bidi.AL || c == bidi.AN) && !mayBeRTL(r) && r != '\u200f' {
+			t.Errorf("%U is %v", r, c)
+		}
+		if mayBeRTL(r) && aloneWidth(r) != 0 {
+			t.Errorf("%U is printed without a look at it", r)
+		}
+	}
+	for _, c := range []struct{ name, in string }{
+		{"printed", "א"},
+		{"repeated", "א\x1b[3b"},
+		{"DECFRA", "\x1b[1488;1;1;1;3$x"},
+		{"sized", sizedSeq("w=2", "א")},
+		{"sized, then resized", sizedSeq("w=7", "aאב")},
+	} {
+		s := bidiScreen(8, 2)
+		s.Write([]byte(c.in))
+		if strings.Contains(c.name, "resized") {
+			s.Resize(4, 2)
+		}
+		if s.Order(s.hist.total) == nil {
+			t.Errorf("%s: no order for %q", c.name, rowText(s, 0))
 		}
 	}
 }

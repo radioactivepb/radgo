@@ -267,10 +267,18 @@ func (d *CaptionDecoder) run(out []TextScreen, until time.Duration) []TextScreen
 	n := 0
 	for ; n < len(d.waiting); n++ {
 		t := d.waiting[n]
-		if t.at > until && len(d.waiting)-n <= maxWaiting {
-			break
+		// A channel gives one screen for a time, after the last pair of
+		// it: packets could ask for one at every pair, and a screen of
+		// CEA-708 takes far longer to make than the pair that asks.
+		if n == 0 || t.at != d.waiting[n-1].at {
+			if n > 0 {
+				out = d.emit(out, d.waiting[n-1].at)
+			}
+			if t.at > until && len(d.waiting)-n <= maxWaiting {
+				break
+			}
+			out = d.settle(out, t.at)
 		}
-		out = d.settle(out, t.at)
 		switch t.kind {
 		case 0, 1:
 			d.fields[t.kind].push(t.b1, t.b2, t.at)
@@ -282,7 +290,10 @@ func (d *CaptionDecoder) run(out []TextScreen, until time.Duration) []TextScreen
 		if t.kind >= 2 {
 			d.service(t.at)
 		}
-		out = d.emit(out, t.at)
+		d.words()
+	}
+	if n > 0 && n == len(d.waiting) {
+		out = d.emit(out, d.waiting[n-1].at)
 	}
 	d.waiting = d.waiting[:copy(d.waiting, d.waiting[n:])]
 	return out
@@ -300,12 +311,28 @@ func (d *CaptionDecoder) service(at time.Duration) {
 	})
 }
 
+// words marks the channels in which a space has ended a word, which is told
+// with the screen of this time even if more characters follow in it.
+func (d *CaptionDecoder) words() {
+	for f := range d.fields {
+		for k := range d.fields[f].chans {
+			c := &d.fields[f].chans[k]
+			c.now = c.now || c.pending && c.space
+		}
+	}
+	for _, s := range d.services {
+		if s != nil {
+			s.now = s.now || s.pending && s.space
+		}
+	}
+}
+
 // emit gives the screens of the channels whose changes are to be told.
 func (d *CaptionDecoder) emit(out []TextScreen, at time.Duration) []TextScreen {
 	for f := range d.fields {
 		for k := range d.fields[f].chans {
 			c := &d.fields[f].chans[k]
-			if !c.now && !(c.pending && c.space) {
+			if !c.now {
 				continue
 			}
 			c.now, c.pending = false, false
@@ -313,7 +340,7 @@ func (d *CaptionDecoder) emit(out []TextScreen, at time.Duration) []TextScreen {
 		}
 	}
 	for n, s := range d.services {
-		if s == nil || !s.now && !(s.pending && s.space) {
+		if s == nil || !s.now {
 			continue
 		}
 		s.now, s.pending = false, false

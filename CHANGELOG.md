@@ -51,6 +51,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - net/mdns: Browse asks at most once a second, whatever lifetimes the answers have. ResolveService drops the addresses of a host that another one replaced.
 - net/airplay: Browse finds speakers on Windows.
 - media/tags: writing tags keeps MP4's saio and iloc offsets and Ogg Skeleton's offsets right when data moves.
+- text/buffer: a string of 1 MB or more is used where it is, not copied. text/highlight: a Highlighter keeps the tokens of 4096 lines and makes the others again.
 - intl: only the languages that a program uses are read. text/highlight: grammars are parsed when first used.
 - sys/fswatch: Debounce reports a new file saved through a temporary name as Create, and keeps a swap of two files as Renames and Creates.
 - sys/launcher: several Entries with one DesktopID share the Unity launcher's icon; closing one keeps what the others set.
@@ -72,6 +73,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/videoview: without a graphics card a picture is drawn straight into the window.
 - widget/videoview: a film of 60 pictures a second no longer loses one in eight on X11.
 - widget/playerview: a screen reader hears the player's name and the film's title, what a key changed (position, volume, mute, subtitles) and why a film can't play, and no longer the seek bar's time again and again. Keyboard focus that moves into faded controls brings them back.
+- widget: lists, tables, trees, grids and CodeEditor draw only the rows and cells that scrolled into view. List.PaintRow is called only for rows in the part that is painted.
+- widget: CodeEditor opens a file of 200 MB in 0.25 s, where it took 2.5 s, with half the memory. Dragging its scroll bar no longer waits for syntax colours.
+- text: a label that is cut is laid out about three times as fast.
 - a11y: Orca says a table's name and size and can get its cells and column names, says "expanded" when a tree row opens, and a slider's parts of one (3.1).
 - widget: a screen reader hears "Maximized" or "Restored" when Enter is pressed on an inner window's frame (Strings.Maximized, Restored, Experimental). Shift+Alt+Up and Down add a cursor in CodeEditor too, since Narrator takes Ctrl+Alt with arrows.
 - a11y: Narrator reads a slider's own text, such as a seek bar's time, not a percentage. Value.Quiet (Experimental) is for a value that changes by itself.

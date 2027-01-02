@@ -66,6 +66,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/launcher: several Entries with one DesktopID share the Unity launcher's icon; closing one keeps what the others set.
 - sys/launcher: on Windows the count and progress bar come back when a hidden window is shown again or Explorer restarts.
 - sys/proc: on Windows an open Group keeps the head's process ID, so CTRL_BREAK can't reach another process.
+- net/dlna: All goes on correctly behind an entry without a usable ID, and Page.Next says where the next page starts.
 
 ### RadUI
 

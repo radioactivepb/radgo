@@ -55,7 +55,8 @@ func (s *Screen) selectiveEraseDisplay(mode int) {
 
 func (s *Screen) eraseUnprotected(y, from, to int) {
 	line := s.buf.lines[y]
-	for x := from; x < to && x < len(line); x++ {
+	to = min(to, s.rowCols(y))
+	for x := from; x < to; x++ {
 		if line[x].Style.Attr&AttrProtected == 0 {
 			s.setCell(x, y, blank(s.cur.style))
 		}

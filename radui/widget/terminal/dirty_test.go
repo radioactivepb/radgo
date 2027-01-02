@@ -227,11 +227,37 @@ func randomSized(rng *rand.Rand) string {
 	return b.String()
 }
 
+// randomLayout is output that changes where the cells of lines are drawn: the
+// size of a line, or the order of right-to-left text.
+func randomLayout(rng *rand.Rand, cols, rows int) string {
+	n := rng.IntN
+	var b strings.Builder
+	if n(2) == 0 {
+		fmt.Fprintf(&b, "\x1b[%d;%dH", 1+n(rows), 1+n(cols))
+	}
+	if n(2) == 0 {
+		fmt.Fprintf(&b, "\x1b#%d", 3+n(4))
+	}
+	if n(6) == 0 {
+		b.WriteString([]string{"\x1b[8l", "\x1b[8h", "\x1b[2 k", "\x1b[1 k", "\x1b[?2501h", "\x1b[?2501l"}[n(6)])
+	}
+	if n(3) == 0 {
+		fmt.Fprintf(&b, "\x1b[%sm", []string{"", "1", "4", "4:3", "7", "9", "41"}[n(7)])
+	}
+	words := []string{"שלום ", "עולם", "سلام ", "لا", "بَيْت", "(ab) ", "12", "[", "│", "日", "👩‍👩‍👧", "x", "  ", "שָׁלוֹם ", "W"}
+	for range n(12) {
+		b.WriteString(words[n(len(words))])
+	}
+	b.WriteString([]string{"", "\b", "\r\n"}[n(3)])
+	return b.String()
+}
+
 // TestDamageEqualsFullRepaint runs random output with scrolling,
 // selections, hovered links, find marks, the focus, blinking, an input
 // method, theme changes and resizes, and after each frame compares the
 // window, painted by damage, with a full repaint. Half of them have text of
-// other sizes too, and half of them pictures and marks in the scroll bar.
+// other sizes too, half of them pictures and marks in the scroll bar, and the
+// last ones lines of other sizes and right-to-left text.
 func TestDamageEqualsFullRepaint(t *testing.T) {
 	steps := 700
 	if testing.Short() || testutil.RaceEnabled {
@@ -241,11 +267,15 @@ func TestDamageEqualsFullRepaint(t *testing.T) {
 		scale   float64
 		buffers int
 		keep    bool
-	}{{1, 1, false}, {1.25, 3, true}, {1.5, 2, false}, {2, 2, true}, {1.1, 1, false}, {1.6, 2, true}, {1.15, 3, false}, {1.75, 1, false}} {
+	}{{1, 1, false}, {1.25, 3, true}, {1.5, 2, false}, {2, 2, true}, {1.1, 1, false}, {1.6, 2, true}, {1.15, 3, false}, {1.75, 1, false}, {1, 2, true}, {1.25, 1, false}, {1.5, 3, true}} {
 		t.Run(fmt.Sprintf("%v-%d", cfg.scale, cfg.buffers), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(63, uint64(i)))
-			sizes, pictures := i%2 == 1, i >= 4
-			v := NewView(&Options{Scrollback: 40, OnLink: func(string) {}, TextSizing: sizes, PromptMarks: pictures})
+			sizes, pictures, layouts := i%2 == 1, i >= 4 && i < 9, i >= 8
+			opt := &Options{Scrollback: 40, OnLink: func(string) {}, TextSizing: sizes, PromptMarks: pictures}
+			if layouts {
+				opt.Bidi, opt.Fonts = true, arabicFonts(t)
+			}
+			v := NewView(opt)
 			c := v.c
 			host := &bufHost{w: 330, h: 190, scale: cfg.scale, bufs: make([]*gfx.Surface, cfg.buffers), keep: cfg.keep}
 			// The widget lies at a fraction of a device pixel, beside
@@ -271,6 +301,9 @@ func TestDamageEqualsFullRepaint(t *testing.T) {
 					}
 					if pictures && rng.IntN(3) == 0 {
 						s = randomPicture(rng, c.cols, c.rows)
+					}
+					if layouts && rng.IntN(2) == 0 {
+						s = randomLayout(rng, c.cols, c.rows)
 					}
 					c.write([]byte(s))
 					return fmt.Sprintf("output %q", s)
@@ -559,7 +592,7 @@ func TestWideTextBounded(t *testing.T) {
 	g := newGridW(nil)
 	h := harness(t, g, 400, 100, widget.Dark)
 	c := g.c
-	c.runs[runKey{"\u00a4", false}] = textRun{c.face.Shape("WWWWWWWWWW", false), true}
+	c.runs[runKey{s: "\u00a4"}] = textRun{run: c.face.Shape("WWWWWWWWWW", false), spill: true}
 	c.write([]byte("     \u00a4"))
 	h.Frame()
 	img := h.Image()
@@ -729,7 +762,7 @@ func TestDamageHistoryEdits(t *testing.T) {
 	s.SetShell(vt.ShellZsh)
 	prompt := "\r\ntop of the prompt\r\nmiddle\r\nlower\r\n> "
 	c.write([]byte("one\r\ntwo\r\nthree\r\n\r\x1b[J" + prompt + "\x1b[?2004h"))
-	c.write([]byte("\r\x1b[Kjob says hello\r\nand more\r\n" + prompt))
+	c.write([]byte("\r\x1b[Kjob says hello\r\nand more\r\n\r\x1b[J" + prompt)) // zsh erases before it draws anew
 	redraw := "\r\nanother prompt\r\nin rows\r\nof its own\r\n> "
 	edits := 0
 	for _, p := range []string{"", "\r\r\x1b[A\x1b[A\x1b[J", redraw, "\r\nafter\r\n", "1\r\n2\r\n3\r\n"} {

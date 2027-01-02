@@ -18,12 +18,19 @@ func (v *View) reportsMouse(mods window.Mods) bool {
 }
 
 // mouseCell returns the screen cell (0-based column and row) under the
-// widget point p, clamped to the screen.
+// widget point p, clamped to the screen: the cell whose text is drawn there,
+// which is what the program knows. On a line of double width it is the column
+// of the screen all the same, as xterm has it.
 func (v *View) mouseCell(p widget.PointerEvent) (int, int) {
 	c := v.c
 	col := int(math.Floor((p.Pos.X - pad) / c.cw))
 	row := int(math.Floor((p.Pos.Y - pad) / c.ch))
-	return max(0, min(col, c.cols-1)), max(0, min(row, c.rows-1))
+	col, row = max(0, min(col, c.cols-1)), max(0, min(row, c.rows-1))
+	ln := c.scr.LastLine() - int64(c.rows) + 1 + int64(row)
+	if l := c.rowLayout(ln, c.scr.AbsLine(ln)); l.order != nil {
+		col = l.cell(col/l.wide)*l.wide + col%l.wide
+	}
+	return col, row
 }
 
 // report sends the mouse report r, for the cell under e and the modifiers

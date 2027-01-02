@@ -9,6 +9,7 @@ import (
 
 // dcs handles a DCS string: DECRQSS (DCS $ q) and sixel (final 'q').
 func (s *Screen) dcs(data []byte) {
+	s.settle()
 	if bytes.HasPrefix(data, []byte("$q")) {
 		s.decrqss(string(data[2:]))
 		return

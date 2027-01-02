@@ -14,7 +14,7 @@ import (
 )
 
 func sizedScreen(cols, rows int) *Screen {
-	return NewScreen(cols, rows, &Options{TextSizing: true, Scrollback: 1000})
+	return NewScreen(cols, rows, &Options{TextSizing: true, LineSizes: true, Scrollback: 1000})
 }
 
 func sizedSeq(meta, text string) string { return "\x1b]66;" + meta + ";" + text + "\a" }
@@ -46,6 +46,7 @@ func sizedText(s *Screen) string {
 // one is.
 func checkSized(t *testing.T, s *Screen, what string, resized ...bool) (cut bool) {
 	t.Helper()
+	checkLineSizes(t, s, what)
 	for y := range s.rows {
 		for x, c := range s.Line(y) {
 			z, ok := s.SizedText(c)
@@ -364,6 +365,7 @@ var sizedPieces = []string{
 	"\x1bD", "\x1bE", "\x1bM", "\x1b[2;3H", "\x1b[H", "\x1b[9;99H", "\x1b[3G", "\x1b[2A", "\x1b[2;5r", "\x1b[r", "\x1b[?1049h", "\x1b[?1049l", "\x1b7", "\x1b8",
 	"\x1b[?69h\x1b[2;7s", "\x1b[?69h\x1b[4;9s", "\x1b[?69l", "\x1b[2'}", "\x1b[2'~", "\x1b[ @", "\x1b[ A", "\x1b[6G", "\x1b6", "\x1b9",
 	"\x1b]133;A\a$ ", "\x1b]133;B\a", "\x1b]133;C\a", "\x1b[3J", "\x1b#8", "\x1bc", "\x1b[?2027h", "👍🏽",
+	"\x1b#3", "\x1b#4", "\x1b#5", "\x1b#6", "\x1b#6", "\x1b[2;3;3;99$z", "\x1b[1;1;2;9;1;2;3$v", "\x1b[2;2;3;9;7$r",
 	sizedSeq("s=2", "AB"), sizedSeq("s=3", "C"), sizedSeq("s=2:w=2", "DE"), sizedSeq("w=3", "FG"), sizedSeq("s=2", "日"), sizedSeq("s=2", "AB"), sizedSeq("s=3:w=2:n=1:d=3", "HIJ"),
 }
 
@@ -472,7 +474,9 @@ func TestSizedLazy(t *testing.T) {
 	for round := range 400 {
 		var in strings.Builder
 		for range 10 + rng.Intn(60) {
-			switch rng.Intn(9) {
+			switch rng.Intn(10) {
+			case 9:
+				in.WriteString("\x1b#" + string(rune('3'+rng.Intn(4))))
 			case 0:
 				in.WriteString(sizedSeq(fmt.Sprintf("s=%d", 1+rng.Intn(4)), "Head"[:1+rng.Intn(4)]) + strings.Repeat("\r\n", rng.Intn(4)))
 			case 1:
@@ -502,7 +506,7 @@ func TestSizedLazy(t *testing.T) {
 		var at [2][]Pos
 		for i := range s {
 			reflowAll = i == 0
-			s[i] = NewScreen(cols, 4, &Options{TextSizing: true, Scrollback: 1000})
+			s[i] = sizedScreen(cols, 4)
 			s[i].SetRepaintsOnResize(share)
 			feed(s[i], in.String())
 			at[i] = make([]Pos, 20)
@@ -524,6 +528,9 @@ func TestSizedLazy(t *testing.T) {
 		}
 		for n := s[0].FirstLine(); n <= s[0].LastLine(); n++ {
 			a, b := s[0].AbsLine(n), s[1].AbsLine(n)
+			if s[0].LineSize(a) != s[1].LineSize(b) {
+				t.Fatalf("%s: line %d has size %d, want %d", what, n, s[1].LineSize(b), s[0].LineSize(a))
+			}
 			for x := range a {
 				za, _ := s[0].SizedText(a[x])
 				zb, _ := s[1].SizedText(b[x])

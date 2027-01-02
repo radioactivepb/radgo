@@ -362,6 +362,7 @@ const ClusterMonotoneGraphemes = 0
 const LTR Direction
 const RTL Direction
 const TTB Direction
+func Joins(a, b string) bool  (experimental)
 func NewFont(f *sfnt.Font) *Font
 func ParseFeature(s string) (Feature, error)
 func ScriptDirection(script string) Direction

@@ -513,6 +513,11 @@ func (k *oldLine) unwrapSized(s *Screen, enc *history, plan map[int]sizedRows, a
 			}
 			l = p
 		}
+		if how == rowsKeep && lineSize(l) != LineNormal {
+			if out, ok := resizeWide(l, cols); ok {
+				l = out
+			}
+		}
 		ends := i == len(rows)-1 || how == rowsKeep || plan[at+i+1] == rowsKeep
 		if ends && wrappedLine(l) {
 			if l = l[:textEnd(l)]; len(l) > 0 {

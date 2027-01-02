@@ -48,7 +48,7 @@ func (s *Screen) ClusterText(r rune) string {
 		return string(r)
 	}
 	if isSized(r) {
-		if r%sizedIndex != 0 || r == sizedPad {
+		if r%sizedIndex != 0 || isPad(r) {
 			return ""
 		}
 		return s.sizedKey(r).text
@@ -65,7 +65,7 @@ func (s *Screen) Base(r rune) rune {
 	if !IsCluster(r) {
 		return r
 	}
-	if r == sizedPad {
+	if isPad(r) {
 		return ' '
 	}
 	if isSized(r) {
@@ -83,7 +83,7 @@ func (s *Screen) CellText(c Cell) string {
 	if c.Width == 0 && c.Rune == 0 {
 		return ""
 	}
-	if c.Rune == 0 && c.Width == 1 || c.Rune == sizedPad {
+	if c.Rune == 0 && c.Width == 1 || isPad(c.Rune) {
 		return " "
 	}
 	return s.ClusterText(c.Rune)
@@ -91,9 +91,9 @@ func (s *Screen) CellText(c Cell) string {
 
 // Spacer reports whether c is the blank left at the end of a row when a
 // wide character didn't fit there and wrapped to the next, or one of those
-// left by a block of sized text (see Options.TextSizing): it is not part of
-// the text.
-func (c Cell) Spacer() bool { return isSpacer(c) || c.Rune == sizedPad }
+// left by a block of sized text (see Options.TextSizing), or the last cell of
+// a line of double width (see Screen.LineSize): it is not part of the text.
+func (c Cell) Spacer() bool { return isSpacer(c) || isPad(c.Rune) }
 
 // combine returns what a cell holding r becomes with mark appended. A pair
 // that has a precomposed form (e + U+0301 = é, Hangul jamo and the syllable

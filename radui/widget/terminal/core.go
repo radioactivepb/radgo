@@ -149,6 +149,7 @@ type resumes struct {
 type runKey struct {
 	s    string
 	bold bool
+	form uint8 // see drawRTL
 }
 
 // newCore makes the shared part for self, whose Base is base.
@@ -171,10 +172,12 @@ func newCore(self widget.Widget, base *widget.Base, opt *Options, vopt *vt.Optio
 	}
 	o.FileMedia = false
 	o.TextSizing = c.opt.TextSizing
+	o.LineSizes = !c.opt.NoLineSizes
 	o.NoPictures = c.opt.NoPictures
 	o.OnResume = c.resumeDue
 	c.scr = vt.NewScreen(c.cols, c.rows, &o)
 	c.scr.SetWordSeparators(c.opt.WordSeparators)
+	c.scr.SetBidi(c.opt.Bidi)
 	c.bar = termhook.NewScrollBar(base)
 	c.bar.OnScroll(c.userScrolled)
 	c.bar.OnRepaint(func() {
@@ -678,35 +681,47 @@ func (c *core) attached() {
 }
 
 // cellAt returns the cell position (its stable line and column) under
-// the widget point p, and the column boundary nearest to it. For sized text
-// that is the first cell of its block and the nearer side of the block, as
-// its text can only be selected whole.
-func (c *core) cellAt(p gfx.Point) (cell vt.Pos, edge int) {
+// the widget point p, and the column boundary nearest to it, both in the order
+// of the text. across is that boundary on the grid, where blocks are selected.
+// For sized text they are the first cell of its block and the nearer side of
+// the block, as its text can only be selected whole.
+func (c *core) cellAt(p gfx.Point) (cell vt.Pos, edge, across int) {
 	y := p.Y - pad + c.frac
 	row := int(math.Floor(y / c.ch))
 	ln := c.firstShown() + int64(row)
 	ln = max(c.scr.FirstLine(), min(ln, c.scr.LastLine()))
-	x := (p.X - pad) / c.cw
-	col := max(0, min(int(math.Floor(x)), c.cols-1))
-	edge = max(0, min(int(math.Round(x)), c.cols))
-	cell = vt.Pos{Line: ln, Col: col}
+	line := c.scr.AbsLine(ln)
+	l := c.rowLayout(ln, line)
+	x := (p.X - pad) / (c.cw * float64(l.wide))
+	cell = vt.Pos{Line: ln, Col: l.cell(max(0, min(int(math.Floor(x)), l.n-1)))}
+	edge = max(0, min(int(math.Round(x)), l.n))
+	across = edge * l.wide
+	if l.order != nil {
+		edge = l.edgeAt(line, cell.Col, x)
+	}
 	if t, ok := c.scr.SizedText(c.cellAtPos(cell)); ok {
 		if at, ok := c.blockAt(cell, t); ok {
-			w := t.Scale * t.Width
-			if edge = at.Col; x-float64(at.Col) >= float64(w)/2 {
-				edge = min(at.Col+w, c.cols)
+			w, v := t.Scale*t.Width, l.col(at.Col)
+			right := x-float64(v) >= float64(w)/2
+			if edge = at.Col; right != l.rtl(at.Col) {
+				edge = min(at.Col+w, l.n)
+			}
+			if across = v * l.wide; right {
+				across = min(v+w, l.n) * l.wide
 			}
 			cell = at
 		}
 	}
-	return cell, edge
+	return cell, edge, across
 }
 
 // cellRect is the widget rectangle of the cell at stable line ln and
-// column col.
+// column col, where it is drawn.
 func (c *core) cellRect(ln int64, col int) gfx.Rect {
 	row := float64(ln - c.firstShown())
-	return gfx.Rect{X: pad + float64(col)*c.cw, Y: pad + row*c.ch - c.frac, W: c.cw, H: c.ch}
+	l := c.rowLayout(ln, c.scr.AbsLine(ln))
+	w := c.cw * float64(l.wide)
+	return gfx.Rect{X: pad + float64(l.col(col))*w, Y: pad + row*c.ch - c.frac, W: w, H: c.ch}
 }
 
 // cellAtPos returns the cell of the screen at p, a blank one when p is
@@ -724,7 +739,7 @@ func (c *core) linkAt(p gfx.Point) uint16 {
 	if c.cw <= 0 || p.X < pad || p.Y < pad {
 		return 0
 	}
-	pos, _ := c.cellAt(p)
+	pos, _, _ := c.cellAt(p)
 	cell := c.cellAtPos(pos)
 	if cell.Width == 0 && pos.Col > 0 {
 		cell = c.cellAtPos(vt.Pos{Line: pos.Line, Col: pos.Col - 1})

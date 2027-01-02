@@ -228,7 +228,7 @@ func (rd *Reader) audioTag(t tag, data []byte) {
 	case 10:
 		codec = media.CodecAAC
 	case 11:
-		codec, rate, channels = "speex", 16000, 1
+		codec, rate, channels = media.CodecSpeex, 16000, 1
 	default:
 		return
 	}

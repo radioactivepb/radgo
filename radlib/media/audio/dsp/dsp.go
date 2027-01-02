@@ -14,6 +14,7 @@
 //   - Gain changes the volume and keeps the result within full scale.
 //   - Tempo plays faster or slower without a change of pitch.
 //   - Mixer adds several sources into one.
+//   - PCM16 gives a source as bytes of 16 bit samples, for what takes those.
 //   - Tap changes nothing and keeps the latest samples to look at.
 //
 // What a Tap keeps, or any other slice of samples, can be measured: Levels

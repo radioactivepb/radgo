@@ -7,6 +7,7 @@
 //
 //	go run ./examples/terminal
 //	go run ./examples/terminal -gpu   # drawn by the graphics card, where that works
+//	go run ./examples/terminal -bidi  # right-to-left text in the order it is read in
 //
 // It is the program the 0.3 smoke items for radgo #43 run.
 package main
@@ -41,6 +42,7 @@ func shell() *exec.Cmd {
 
 func main() {
 	useCard := flag.Bool("gpu", false, "draw with the graphics card, where that works")
+	bidi := flag.Bool("bidi", false, "draw right-to-left text in the order it is read in")
 	flag.Parse()
 	var card *gpu.Renderer // nil: the CPU draws
 	if *useCard {
@@ -50,8 +52,8 @@ func main() {
 		Window: window.Options{Title: "Terminal", Width: 900, Height: 640, Renderer: card},
 	}, func(r *widget.Root) widget.Widget {
 		onLink := func(uri string) { log.Printf("link clicked: %q", uri) }
-		view := terminal.NewView(&terminal.Options{OnLink: onLink})
-		out := terminal.NewOutput(&terminal.Options{OnLink: onLink})
+		view := terminal.NewView(&terminal.Options{OnLink: onLink, Bidi: *bidi})
+		out := terminal.NewOutput(&terminal.Options{OnLink: onLink, Bidi: *bidi})
 		status := widget.NewLabel("")
 
 		view.OnTitle = func(t string) { r.Window().SetTitle(t) }

@@ -655,6 +655,7 @@ func (h *history) memory() int {
 func (s *Screen) SetScrollback(lines int) {
 	s.repaintDrop()
 	s.hist.setCap(max(lines, 0))
+	s.staleOrders() // a paragraph can have lost its start
 }
 
 // HistoryLen returns how many lines of history the main screen has, also while
@@ -810,7 +811,7 @@ func (s *Screen) MainText(rows int) string {
 // blankText reports whether l has no text but spaces.
 func blankText(l []Cell) bool {
 	for i := range l {
-		if r := l[i].Rune; r != 0 && r != ' ' {
+		if r := l[i].Rune; r != 0 && r != ' ' && !isPad(r) {
 			return false
 		}
 	}

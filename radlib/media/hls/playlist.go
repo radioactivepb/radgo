@@ -54,6 +54,7 @@ type playlist struct {
 	segments []segment
 	target   time.Duration
 	ended    bool
+	keeps    bool // an EVENT playlist, which only grows
 }
 
 type segment struct {
@@ -234,6 +235,8 @@ func parsePlaylist(r io.Reader, base *url.URL) (*playlist, error) {
 			seq = n
 		case "#EXT-X-DISCONTINUITY":
 			disc++
+		case "#EXT-X-PLAYLIST-TYPE":
+			p.keeps = value == "EVENT"
 		case "#EXT-X-ENDLIST":
 			p.ended = true
 		case "#EXT-X-BYTERANGE":

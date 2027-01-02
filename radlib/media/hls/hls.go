@@ -14,12 +14,15 @@
 // MP4 and transport stream readers do. From a master playlist it takes one
 // variant (the best within Options' limits) and, where the sound is kept
 // apart, one of its audio renditions; the packets of both come in the order
-// of their times. Live streams are followed as they grow. Segments that are
+// of their times. Live streams are followed as they grow, and Seek goes back
+// within what the server still lists (see Window). Segments that are
 // encrypted with AES-128 and a key that the playlist names are decrypted.
 // Streams protected by DRM (SAMPLE-AES, FairPlay, Widevine) are refused.
 // There is no change of variant while playing: to change, open again.
 //
-// Times start at 0 at the first segment that is played.
+// Times start at 0 at the first segment that is played. Those of a live
+// stream count from the oldest segment that the server listed when it was
+// opened, as media/dash's do: it begins to play at Begin, near the newest.
 //
 // # Status
 //
@@ -35,6 +38,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
@@ -102,8 +106,8 @@ type Options struct {
 	IdleTimeout time.Duration
 }
 
-// Reader plays one stream. Its methods, Close aside, must not be called
-// concurrently.
+// Reader plays one stream. Its methods must not be called concurrently, except
+// Close, Interrupt, Window and Begin.
 type Reader struct {
 	c          client
 	maxSegment int64
@@ -117,6 +121,20 @@ type Reader struct {
 	streams []*stream // the variant, then the sound kept apart
 	tracks  []media.Track
 	keys    map[string][]byte
+
+	live  bool          // it was still growing when it was opened
+	begin time.Duration // see Begin
+	nudge chan struct{} // has a token after Interrupt
+	mu    sync.Mutex    // of span
+	span  span
+}
+
+// span is what Window needs of the variant's playlist.
+type span struct {
+	first, edge, end time.Duration // of the oldest segment, of where to play, and of the newest's end
+	margin, target   time.Duration // the oldest segment's length, and the playlist's target
+	ended, keeps     bool          // it grows no more; it drops no segments
+	seen             time.Time     // when the server last showed it
 }
 
 var (
@@ -142,6 +160,7 @@ func Open(ctx context.Context, rawURL string, opt *Options) (*Reader, error) {
 		maxSegment: o.MaxSegment,
 		chosen:     -1,
 		keys:       map[string][]byte{},
+		nudge:      make(chan struct{}, 1),
 	}
 	r.life, r.cancel = context.WithCancel(context.Background())
 	// Until Open returns, ctx can end the Reader's requests.
@@ -195,8 +214,9 @@ func (r *Reader) open(rawURL string, o *Options) error {
 	if len(main.segments) == 0 {
 		return fmt.Errorf("%w: a playlist without segments", ErrFormat)
 	}
-	video := &stream{r: r, url: rawURL, list: main}
-	video.begin()
+	video := &stream{r: r, url: rawURL, list: main, loaded: time.Now()}
+	r.live = !main.ended
+	r.begin = video.begin()
 	r.streams = []*stream{video}
 	if sound != nil && sound.URL != "" {
 		list, err := r.load(r.life, sound.URL)
@@ -206,10 +226,11 @@ func (r *Reader) open(rawURL string, o *Options) error {
 		if len(list.segments) == 0 {
 			return fmt.Errorf("%w: a playlist without segments", ErrFormat)
 		}
-		s := &stream{r: r, url: sound.URL, list: list, rendition: sound}
+		s := &stream{r: r, url: sound.URL, list: list, rendition: sound, loaded: time.Now()}
 		s.begin()
 		r.streams = append(r.streams, s)
 	}
+	video.note()
 	for _, s := range r.streams {
 		if err := s.fill(); err != nil {
 			if err == io.EOF {
@@ -287,8 +308,8 @@ func (r *Reader) Chosen() int { return r.chosen }
 // playlist offers.
 func (r *Reader) Renditions() []Rendition { return r.renditions }
 
-// Live reports whether the stream is still growing: it has no Duration and
-// cannot Seek.
+// Live reports whether the stream is still growing: it has no Duration, and
+// Seek goes only within Window.
 func (r *Reader) Live() bool { return !r.streams[0].list.ended }
 
 // Duration returns how long the stream plays by its playlist, or 0 for a
@@ -328,12 +349,61 @@ func (r *Reader) ReadPacket() (media.Packet, error) {
 	return p, nil
 }
 
+// Window returns from when to when Seek can go: the whole of a stream that had
+// ended when it was opened. For a live one it is what the server lists, up to
+// where a player begins, three target durations before the end; while nobody
+// reads packets it moves on with time, as the server does.
+//
+// Experimental: new in 1.6.
+func (r *Reader) Window() (from, to time.Duration) {
+	r.mu.Lock()
+	s := r.span
+	r.mu.Unlock()
+	if s.ended {
+		return s.first, s.end
+	}
+	stale := max(time.Since(s.seen)-s.target, 0)
+	from, to = s.first, s.edge+stale
+	if !s.keeps {
+		from += stale + s.margin // the oldest may be gone before it is asked for
+	}
+	return min(from, to), to
+}
+
+// Begin returns where the stream begins to play: 0, but for a live one.
+//
+// Experimental: new in 1.6.
+func (r *Reader) Begin() time.Duration { return r.begin }
+
+// Interrupt makes a ReadPacket that waits for the server return an error that
+// matches media.ErrInterrupted, or else the next one that has to wait, if no
+// Seek comes before it. Nothing is lost: the one after it goes on waiting. So a
+// program can Seek at once in a live stream, whose ReadPacket waits most of the
+// time.
+//
+// Experimental: new in 1.6.
+func (r *Reader) Interrupt() {
+	select {
+	case r.nudge <- struct{}{}:
+	default:
+	}
+}
+
 // Seek moves to the start of the segment that holds t: segments begin with a
-// picture that decoding can begin with. track is not looked at. Live streams
-// cannot seek.
+// picture that decoding can begin with. track is not looked at. In a live
+// stream t is brought within Window.
 func (r *Reader) Seek(track int, t time.Duration) error {
-	if r.Live() {
-		return fmt.Errorf("%w: a live stream cannot seek", ErrUnsupported)
+	select {
+	case <-r.nudge: // this is what it was for
+	default:
+	}
+	if r.live {
+		// What the server has now, after a pause.
+		for _, s := range r.streams {
+			s.refresh()
+		}
+		from, to := r.Window()
+		t = max(min(t, to), from)
 	}
 	main := r.streams[0]
 	i := main.index(t)

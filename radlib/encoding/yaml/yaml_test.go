@@ -602,3 +602,25 @@ func TestRecursiveAlias(t *testing.T) {
 		}
 	}
 }
+
+// A long key in a flow mapping is written so that it reads back.
+func TestLongKeyInFlowMapping(t *testing.T) {
+	long := strings.Repeat("l", 1500)
+	for _, in := range []string{"{" + long + ", b: 2}", "{? " + long + ": 1}", "{? [" + long + "]: 1}"} {
+		docs, err := Parse([]byte(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := NewEncoder(&out).Encode(docs[0]); err != nil {
+			t.Fatal(err)
+		}
+		again, err := Parse(out.Bytes())
+		if err != nil {
+			t.Fatalf("re-parse: %v", err)
+		}
+		if err := sameNode(docs[0], again[0], "doc"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -115,16 +115,33 @@ func FuzzScreen(f *testing.F) {
 	f.Add([]byte("\x1b]66;s=3:w=2:n=1:d=2;abc\a\x1b]66;s=2;de\a\x1b[2;2Hx\x1b[L\x1b]66;w=3;f\a\x1b[P"), uint8(20), uint8(4))
 	f.Add([]byte("\x1b[?69h\x1b[3;9s日本語 wide text\x1b[2;6r\x1b[?6h\x1b[S\x1b[2'}\x1b[3'~\x1b[ @\x1b[2 A\x1b6\x1b9\x1b[4hx\x1b[2;4H\x1bM"), uint8(12), uint8(8))
 	f.Add([]byte("\x1b_Ga=T,f=24,s=1,v=1,i=1,p=1,U=1;AAAA\x1b\\\x1b_Ga=p,i=1,p=2,P=1,H=-1\x1b\\\x1b_Ga=p,i=1,p=3,P=1,Q=2,V=2000000000\x1b\\\x1b[38;5;1m\U0010eeee\u0305\x1b[2;4r\x1b[S"), uint8(5), uint8(5))
+	f.Add([]byte("abc\x1b#3\r\nabc\x1b#4\x1b[@\x1b[2P日本語\x1b[1;9Hx\x1b#6\n\n\x1b[2L\x1b[J"), uint8(12), uint8(5))
+	f.Add([]byte("ab אב (גד) 12│ج\x1b[2 kאב\x1b#6漢א\x1b[?2501h\x1b]66;w=3;ab\aאבגדהוזחט\x1b[8l\x1b[1488;1;1;3;9$xא"), uint8(7), uint8(4))
 	// Each over the fuzz targets' image budget (B1 of the v2-219-vt review).
 	f.Add([]byte("\x1bPq\"1;1;300;300#1!300~-!300~\x1b\\"), uint8(20), uint8(10))
 	f.Add([]byte("\x1b_Ga=T,f=32,s=200,v=200,o=z;eNrtwYEAAAAAw6D5U1/hAFUBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHwGcR4AAQ==\x1b\\"), uint8(20), uint8(10))
 	f.Fuzz(func(t *testing.T, data []byte, cols, rows uint8) {
-		s := NewScreen(int(cols)%200+1, int(rows)%100+1, &Options{OnReply: func([]byte) {}, Scrollback: 100, MaxImageBytes: fuzzImageBytes, TextSizing: true})
+		s := NewScreen(int(cols)%200+1, int(rows)%100+1, &Options{OnReply: func([]byte) {}, Scrollback: 100, MaxImageBytes: fuzzImageBytes, TextSizing: true, LineSizes: true})
 		s.SetCellPixels(int(cols)%20, int(rows)%40)
+		s.SetBidi(true)
+		orders := func() {
+			for y := range s.rows {
+				s.Dirty(y)
+			}
+			for n := s.FirstLine() - 1; n <= s.LastLine()+1; n++ {
+				if o := s.Order(n); o != nil && len(o.Cell) != s.cols {
+					t.Fatalf("an order of %d cells in %d columns", len(o.Cell), s.cols)
+				}
+			}
+			s.ClearDirty()
+		}
 		half := len(data) / 2
 		s.Write(data[:half])
+		orders()
 		s.Resize(int(rows)%150+1, int(cols)%60+1)
+		orders()
 		s.Write(data[half:])
+		orders()
 		if n := len(s.parser.inter); n > maxInter {
 			t.Fatalf("%d intermediates", n)
 		}

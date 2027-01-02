@@ -1,0 +1,83 @@
+write "\x1b[?2004halice@linux:~/some/long/directory/name/for/wrapping $ seq 10 29 | sed 's/.*/line & of the output/'\r\n\x1b[?2004l\rline 10 of the output\r\nline 11 of the output\r\nline 12 of the output\r\nline 13 of the output\r\nline 14 of the output\r\nline 15 of the output\r\nline 16 of the output\r\nline 17 of the output\r\nline 18 of the output\r\nline 19 of the output\r\nline 20 of the output\r\nline 21 of the output\r\nline 22 of the output\r\nline 23 of the output\r\nline 24 of the output\r\nline 25 of the output\r\nline 26 of the output\r\nline 27 of the output\r\nline 28 of the output\r\nline 29 of the output\r\n\x1b[?2004halice@linux:~/some/long/directory/name/for/wrapping $ (for i in $(seq 101 120); do sleep 0.1; echo JOB$i; done) &\r\n\x1b[?2004l\r[1] 18373\r\n\x1b[?2004halice@linux:~/some/long/directory/name/for/wrapping $ "
+resize 62 5
+write "echo some typed words that wrap"
+resize 62 5
+resize 62 6
+write "JOB101\r\n"
+pty 62 6
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 62 7
+write "JOB102\r\n"
+pty 62 7
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 62 8
+resize 62 9
+write "JOB103\r\n"
+pty 62 9
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 62 10
+pty 62 10
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 62 11
+write "JOB104\r\n"
+pty 62 11
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 62 12
+write "JOB105\r\n"
+resize 62 12
+pty 62 12
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+pty 62 12
+resize 62 12
+resize 62 11
+resize 62 11
+resize 62 10
+write "JOB106\r\n"
+pty 62 10
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 62 10
+write "JOB107\r\n"
+resize 61 9
+resize 64 9
+pty 64 9
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 67 9
+write "JOB108\r\n"
+pty 67 9
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 70 10
+write "JOB109\r\n"
+pty 70 10
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 74 10
+pty 74 10
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 77 11
+write "JOB110\r\n"
+pty 77 11
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 80 11
+resize 83 11
+write "JOB111\r\n"
+pty 83 11
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 87 12
+write "JOB112\r\n"
+pty 87 12
+write "\r\x1b[K\r\x1b[A\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 90 12
+resize 93 13
+write "JOB113\r\n"
+pty 93 13
+write "\r\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+resize 96 13
+resize 100 14
+write "JOB114\r\n"
+pty 100 14
+write "\r\x1b[K\ralice@linux:~/some/long/directory/name/for/wrapping $ echo some typed words that wrap"
+write "JOB115\r\n"
+write "JOB116\r\n"
+write "JOB117\r\n"
+write "JOB118\r\n"
+write "JOB119\r\n"
+write "JOB120\r\n"

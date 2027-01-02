@@ -20,6 +20,13 @@ func TestPDFText(t *testing.T) {
 	if s, want := pdfText(t, &Options{TextSizing: true}, "\x1b]66;s=3;Big\x1b\\\r\n\n\n\x1b]66;s=2:w=6;in one block\x1b\\\r\n\nend"), "Big\n\nin one block\nend"; s != want {
 		t.Errorf("text %q, want %q", s, want)
 	}
+	// Twice as wide, and joined letters without what joins them. (A narrow
+	// letter in its cell reads as if a blank were beside it.)
+	opt := &Options{Bidi: true, Fonts: arabicFonts(t)}
+	s, want := strings.ReplaceAll(pdfText(t, opt, "\x1b#6wide─\r\nسلام"), " ", ""), "wide─\nسلام"
+	if s != want {
+		t.Errorf("text %q, want %q", s, want)
+	}
 }
 
 // pdfText draws a terminal that shows out into a PDF and returns the PDF's

@@ -71,6 +71,27 @@
 // 130,000 short ones. Those that no cell refers to are reclaimed, and if
 // that does not make room, new text is shown at the normal size.
 //
+// # Lines of double width and height
+//
+// With Options.LineSizes a program can give lines twice the width, or twice the
+// width and height (DECDWL, DECDHL), and Screen.LineSize tells the front end
+// which are so. Their text wraps in the middle of the screen. Resize keeps such
+// a line while its text has room in half of the new width; if it has not, the
+// line becomes normal text.
+//
+// # Right-to-left text
+//
+// The cells lie in the order of the text, in which programs send it. With
+// Screen.SetBidi the front end draws Hebrew and Arabic in the order that
+// Screen.Order gives, which follows the Unicode bidirectional algorithm and
+// the freedesktop specification for terminals
+// (https://terminal-wg.pages.freedesktop.org/bidi/). Programs can turn that off
+// (CSI 8 l), make paragraphs go from right to left (CSI 2 SP k) or let their
+// first letters decide (CSI ? 2501 h). These hold for all lines of the screen,
+// the main or the alternate one, and not for each paragraph as in the
+// specification: a program can't mix them. The modes to mirror line drawing
+// (2500) and to swap the arrow keys (1243) are not supported, nor is SPD.
+//
 // # Differences from xterm and kitty
 //
 // What the public test suites esctest and vttest (for xterm) and kitty's own
@@ -83,7 +104,6 @@
 //	CSI ? 45 h, CSI ? 41 h      reverse wraparound, the more fix
 //	CSI ? 2 l, ESC Z            VT52 mode, DECID
 //	CSI ... " p                 operating levels (DECSCL); ESC SP G and 8-bit controls
-//	ESC # 3 to ESC # 6          lines of double width and height
 //	ESC ( ) * + and a letter    character sets but ASCII (B) and line drawing (0)
 //	ESC V, ESC W                guarded areas (SPA, EPA); DECSCA is supported
 //	OSC 5, 105, 4 from 256 on   special colours; also colours given as CIE or TekHVC
@@ -100,6 +120,8 @@
 //	CSI c, CSI > c              DA1 and DA2 say VT220, with what a Screen has
 //	CSI n b                     REP repeats the last character also after a control
 //	OSC 4;n;rgbi:...            is taken as it is, without X11's gamma
+//	ESC # 3 to ESC # 6          cells right of the middle are erased, and the cursor never goes
+//	                            there; ED from the first column on makes its line normal too
 //	F3 with Shift, Alt, Ctrl    CSI 1;n R as in xterm; kitty sends CSI 13;n ~
 //	a full row                  CUB, BS and IND after it work as in xterm, not as in kitty
 //	letters and their accents   are composed (NFC); a cell keeps 16 combining characters

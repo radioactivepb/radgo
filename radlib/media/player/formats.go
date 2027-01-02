@@ -106,6 +106,10 @@ func openSoundFile(head []byte, r io.Reader) (audio.Decoder, error) {
 	return d, err
 }
 
+func wavpackTrack(d media.Demuxer, id int) (audio.Decoder, error) {
+	return decoder(wavpack.NewTrackReader(d, id, nil))
+}
+
 // soundTracks has the decoder of each codec that a sound track can have.
 var soundTracks = map[string]func(d media.Demuxer, id int) (audio.Decoder, error){
 	media.CodecOpus: func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(opus.NewTrackReader(d, id, nil)) },
@@ -132,12 +136,11 @@ var soundTracks = map[string]func(d media.Demuxer, id int) (audio.Decoder, error
 	"wave:0x0002": waveTrack,
 	"wave:0x0011": waveTrack,
 	"A_MS/ACM":    waveTrack,
-	"speex": func(d media.Demuxer, id int) (audio.Decoder, error) {
+	media.CodecSpeex: func(d media.Demuxer, id int) (audio.Decoder, error) {
 		return decoder(speex.NewTrackReader(d, id, nil))
 	},
-	"A_WAVPACK4": func(d media.Demuxer, id int) (audio.Decoder, error) {
-		return decoder(wavpack.NewTrackReader(d, id, nil))
-	},
+	media.CodecWavPack: wavpackTrack,
+	"A_WAVPACK4":       wavpackTrack, // as a program's own demuxer may name it
 }
 
 // waveTrack opens a track of sound that media/wav reads.

@@ -11,8 +11,7 @@
 //
 // A file is read in parts, as it is played, and can seek if the server gives
 // parts (most do); otherwise it is read once from its start to its end. A live
-// MPEG-DASH stream can go back as far as its server lets it, see the Player's
-// Window; one of HTTP Live Streaming can't seek.
+// stream can go back as far as its server lets it: see the Player's Window.
 //
 // The picture of an MPEG-DASH stream changes its quality with the speed of the
 // connection, and where a manifest offers several codecs, one is taken that this
@@ -155,10 +154,18 @@ func openStream(ctx context.Context, rawURL string, o *Options, po *player.Optio
 		return nil, err
 	}
 	var d media.Demuxer = r
-	if r.Live() {
-		d = struct{ media.Demuxer }{r} // it can't seek
+	if !r.Live() {
+		// A stream that is whole plays as a file does.
+		d = struct{ file }{r}
 	}
 	return finish(ctx, r, po, func() (*player.Player, error) { return player.New(d, po) })
+}
+
+// file is what a stream that has ended is, to the player.
+type file interface {
+	media.Demuxer
+	media.Seeker
+	Duration() time.Duration
 }
 
 // openOnce plays the answer to one request as it comes.

@@ -655,7 +655,7 @@ func (rd *Reader) identify(s *stream, p []byte) error {
 		s.oldTheora = p[7] < 3 || p[7] == 3 && (p[8] < 2 || p[8] == 2 && p[9] < 1)
 		s.nheaders = 3
 	case isSpeex(p):
-		t.Kind, t.Codec = media.KindAudio, codecSpeex
+		t.Kind, t.Codec = media.KindAudio, media.CodecSpeex
 		field := func(at int) int { return int(int32(binary.LittleEndian.Uint32(p[at:]))) }
 		mode := field(40)
 		t.SampleRate, t.Channels = field(36), min(max(field(48), 1), 2)
@@ -681,10 +681,6 @@ func (rd *Reader) identify(s *stream, p []byte) error {
 	return nil
 }
 
-// codecSpeex is the Codec of a Speex track. Its CodecPrivate is the header
-// packet.
-const codecSpeex = "speex"
-
 // isSpeex reports whether p is the header packet of a Speex stream that can
 // be timed.
 func isSpeex(p []byte) bool {
@@ -701,7 +697,7 @@ func (rd *Reader) finishHeaders(s *stream) {
 	rd.unready--
 	t := rd.track(s)
 	switch s.codec {
-	case codecSpeex:
+	case media.CodecSpeex:
 		t.CodecPrivate = s.headers[0]
 		parseTags(t, vorbisComments(s.headers[1], ""))
 	case media.CodecOpus:
@@ -784,7 +780,7 @@ func Comments(t media.Track, commentHeader []byte) []string {
 		return vorbisComments(commentHeader, "OpusTags")
 	case media.CodecVorbis:
 		return vorbisComments(commentHeader, "\x03vorbis")
-	case codecSpeex:
+	case media.CodecSpeex:
 		return vorbisComments(commentHeader, "")
 	}
 	return nil
@@ -804,7 +800,7 @@ func (s *stream) packetSamples(p []byte) int64 {
 		return pktdur.FLAC(p, s.flacBlock)
 	case media.CodecTheora:
 		return 1
-	case codecSpeex:
+	case media.CodecSpeex:
 		return s.speexPacket
 	}
 	return -1
@@ -847,7 +843,7 @@ func (rd *Reader) timePage(s *stream, pg *Page) {
 		start = max(start, s.gran)
 	case s.gran != noGran:
 		start = s.gran // the previous page's granule is authoritative
-	case s.codec == codecSpeex && start < -s.speexAhead && (s.begin || s.onlyPage) && pg.Flags&FlagEOS != 0:
+	case s.codec == media.CodecSpeex && start < -s.speexAhead && (s.begin || s.onlyPage) && pg.Flags&FlagEOS != 0:
 		// The only page: the granule position cuts the last packet, and the
 		// first begins where it always does.
 		start = -s.speexAhead
@@ -869,7 +865,7 @@ func (rd *Reader) timePage(s *stream, pg *Page) {
 		d := durs[i]
 		last := pg.Flags&FlagEOS != 0 && i == len(s.pending)-1 && known
 		switch {
-		case last && s.codec == codecSpeex:
+		case last && s.codec == media.CodecSpeex:
 			// The sound goes on past the granule position by as much as the
 			// decoder is late. An encoder that did not send that much leaves
 			// the packet longer than what it decodes to.

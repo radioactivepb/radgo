@@ -186,6 +186,12 @@ func (w *reflower) limitCol(p *Pos, x int) int {
 // positions on this row; they are changed to where they are now, with Col
 // equal to cols for one just past a full row.
 func (w *reflower) line(l []Cell, wrapped bool, need int, pts []*Pos) {
+	if lineSize(l) != LineNormal {
+		if w.wide(l, pts) {
+			return
+		}
+		l, wrapped = plainLine(l), false
+	}
 	L, cols := len(l), w.cols
 	fill := blank(Style{})
 	end := L
@@ -288,6 +294,27 @@ func (w *reflower) line(l []Cell, wrapped bool, need int, pts []*Pos) {
 	w.release(l)
 }
 
+// wide lays out a line of double width, which is never joined with others. It
+// reports whether the line's text has room; if not, it has done nothing but
+// end the line before.
+func (w *reflower) wide(l []Cell, pts []*Pos) bool {
+	if w.row != nil {
+		w.endLine(blank(Style{}))
+	}
+	out, ok := resizeWide(l, w.cols)
+	if !ok {
+		return false
+	}
+	for _, p := range pts {
+		// (Just past the text that fills it is where a cursor waits to wrap.)
+		*p = Pos{w.next, min(p.Col, w.cols/2)}
+	}
+	w.next++
+	w.emit(out)
+	w.release(l)
+	return true
+}
+
 // editStash is the line being edited as the shell last wrote it, kept
 // while resizes cut it down so that it can come back whole: the shell
 // isn't always told of a size it never settled on (see SetShellEditing),
@@ -386,7 +413,14 @@ func (w *reflower) keep(rows [][]Cell, cy, cx int, from int64, pts []*Pos, cur *
 	cols := w.cols
 	first := w.next
 	for k, l := range rows {
-		L, wrapped := len(l), k < len(rows)-1 && wrappedLine(l)
+		if lineSize(l) != LineNormal {
+			if out, ok := resizeWide(l, cols); ok {
+				l = out
+			} else {
+				l = plainLine(l)
+			}
+		}
+		L, wrapped := len(l), k < len(rows)-1 && wrappedLine(l) && lineSize(rows[k+1]) == LineNormal
 		out := w.alloc()
 		fill := blank(Style{})
 		if L > 0 && !wrapped && isFill(l[L-1]) {
@@ -1239,6 +1273,10 @@ func cutLoses(l []Cell, k int) bool {
 	end := len(l)
 	if end == 0 {
 		return false
+	}
+	if lineSize(l) != LineNormal {
+		n, _ := wideText(l)
+		return k < minWideCols || n > k/2
 	}
 	last := l[end-1]
 	if last.Rune == sizedPad && last.Wrapped {

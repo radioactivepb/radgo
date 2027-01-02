@@ -26,6 +26,7 @@ New to RadUI: take [the tour](tour/README.md). Building an app: [apps.md](apps.m
 | Draw your own shapes, canvas, custom drawing | [widget](../radui/widget) | `NewDrawing`, `Painter` | [ExampleNewDrawing](../radui/widget/drawing_example_test.go) |
 | Tabs at the bottom or at a side, side tabs | [widget](../radui/widget) | `NewTabs`, `Tabs.Side` | [ExampleTabs_side](../radui/widget/containers_example_test.go) |
 | Type a date, date entry, birthday, expiry | [widget](../radui/widget) | `NewDateField`, `DateField.Calendar` | [ExampleNewDateField](../radui/widget/containers_example_test.go) |
+| Terminal, run a shell or a command, coloured output of a program | [terminal](../radui/widget/terminal) | `NewView`, `View.Start`, `NewOutput` | [ExampleNewOutput](../radui/widget/terminal/example_test.go) |
 | Card, titled box, panel that follows dark mode | [widget](../radui/widget) | `NewCard` | [ExampleNewCard](../radui/widget/containers_example_test.go) |
 | Document tabs with pages and a + button | [widget](../radui/widget) | `NewDocTabs`, `TabBar.OnNew` | [ExampleNewDocTabs](../radui/widget/containers_example_test.go) |
 | Windows inside a window, MDI, palettes | [widget](../radui/widget) | `NewDesk`, `Desk.Open`, `InnerWindow` | [ExampleNewDesk](../radui/widget/containers_example_test.go) |
@@ -98,6 +99,7 @@ New to RadUI: take [the tour](tour/README.md). Building an app: [apps.md](apps.m
 | Decode WavPack, play a .wv file | [media/wavpack](../radlib/media/wavpack) | `NewReader`, `Options.Correction` | [Example](../radlib/media/wavpack/example_test.go) |
 | Play sound on a HomePod, AirPlay speaker | [net/airplay](../radlib/net/airplay) | `Browse`, `NewSender`, `Sender.Connect` | [Example](../radlib/net/airplay/example_test.go) |
 | Send another program's sound to an AirPlay speaker | [net/airplay](../radlib/net/airplay) | `Options.Live`, `Sender.Write`, `SampleRate` | [ExampleSender_Write](../radlib/net/airplay/example_test.go) |
+| Turn decoded or captured sound into 16 bit bytes | [media/audio/dsp](../radlib/media/audio/dsp) | `NewPCM16` | [ExampleNewPCM16](../radlib/media/audio/dsp/example_test.go) |
 | Play films from a media server (NAS, MiniDLNA), or on a TV | [net/dlna](../radlib/net/dlna) | `Find`, `Server.Browse`, `Renderer.Load` | [Example](../radlib/net/dlna/example_test.go) |
 | Record the sound of one program, capture | [sys/sound](../radlib/sys/sound) | `CaptureProgram`, `CaptureOptions` | [ExampleCaptureProgram](../radlib/sys/sound/example_test.go) |
 | Interlaced video, TV and DVD recordings, deinterlace | [video](../radlib/video) | `Frame.Split`, `Frame.Interlaced` | [ExampleFrame_Split](../radlib/video/example_test.go) |

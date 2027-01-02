@@ -276,3 +276,17 @@ func ExampleSpectrum() {
 	// peak 0.0 dB, RMS -3.0 dB
 	// loudest: 632 to 1262 Hz, at full scale: true
 }
+
+// Send sound as 16 bit samples at 44.1 kHz, as net/airplay's Sender takes it.
+func ExampleNewPCM16() {
+	// A decoder or a sys/sound Capture, here a second of silence at 48 kHz.
+	src := &samples{f: audio.Format{SampleRate: 48000, Channels: 2, Layout: audio.Stereo}, all: make([]float32, 96000), most: 960}
+	pcm, err := dsp.NewPCM16(src, 44100, 2)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	n, err := io.Copy(io.Discard, pcm)
+	fmt.Println(n, err)
+	// Output: 176400 <nil>
+}

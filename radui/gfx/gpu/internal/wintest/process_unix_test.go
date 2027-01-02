@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestHelpers(t *testing.T) {
@@ -20,7 +21,13 @@ func TestHelpers(t *testing.T) {
 	if got := helpers(); !slices.Contains(got, cmd.Process.Pid) {
 		t.Errorf("%v lacks the child %d", got, cmd.Process.Pid)
 	}
-	if m := memory(cmd.Process.Pid); m == "?" {
+	// Linux counts a new process's memory in batches, so that at first it can
+	// read as 0.
+	m := memory(cmd.Process.Pid)
+	for end := time.Now().Add(10 * time.Second); m == "?" && time.Now().Before(end); m = memory(cmd.Process.Pid) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if m == "?" {
 		t.Error("the child's memory is unknown")
 	}
 }

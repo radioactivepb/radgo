@@ -98,6 +98,7 @@ func (s *Screen) print(r rune) {
 	if fastPath && s.printAlone(r) {
 		return
 	}
+	s.settle()
 	cs := s.cur.charset[s.cur.gl]
 	if s.cur.ss != 0 {
 		cs, s.cur.ss = s.cur.charset[s.cur.ss], 0
@@ -112,6 +113,7 @@ func (s *Screen) print(r rune) {
 	// without asking; everything else may belong to the cell before it.
 	if r >= 0x7f || s.gb != segment.GraphemePlain {
 		if r >= 0x7f {
+			s.noteRTL(r)
 			w = s.width(r)
 			if drawn && s.ambiguousWide {
 				w = min(w, uw.Rune(r)) // the program has sent an ASCII character
@@ -230,6 +232,7 @@ func (s *Screen) printASCII(run []byte) {
 	if s.prompt.first && len(run) > 0 {
 		s.drawingBegins(rune(run[0]))
 	}
+	s.settle()
 	graphics := s.cur.charset[s.cur.gl] == charsetDECGraphics || s.cur.ss != 0
 	for len(run) > 0 {
 		edge := s.edge()
@@ -364,7 +367,7 @@ func (s *Screen) cluster(r rune, w int) bool {
 // autowrap off, has stayed on the last column. It is -1 when there is none.
 func (s *Screen) prevCell() int {
 	x := s.cur.x - 1
-	if s.cur.wrapNext || s.lastAtEdge && (s.cur.x == s.right || s.cur.x == s.cols-1) {
+	if s.cur.wrapNext || s.lastAtEdge && s.cur.x == s.edge() {
 		x = s.cur.x
 	}
 	line := s.buf.lines[s.cur.y]
@@ -435,7 +438,7 @@ func (s *Screen) attachMark(r rune) {
 		return
 	}
 	line := s.buf.lines[s.cur.y]
-	if line[x].Rune == sizedPad {
+	if isPad(line[x].Rune) {
 		return
 	}
 	if isSized(line[x].Rune) {
@@ -451,9 +454,10 @@ func (s *Screen) attachMark(r rune) {
 }
 
 // edgeSpacer is what a wide character that does not fit at the edge leaves
-// there. At a margin that is an ordinary blank, as no line goes on from it.
+// there. At a margin and in a wide line that is an ordinary blank, as no line
+// goes on from it.
 func (s *Screen) edgeSpacer() Cell {
-	if s.margined() {
+	if s.margined() || s.rowCols(s.cur.y) < s.cols {
 		return blank(s.cur.style)
 	}
 	return spacer(s.cur.style)

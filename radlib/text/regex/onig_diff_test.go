@@ -190,7 +190,9 @@ func FuzzOniguruma(f *testing.F) {
 		if err != nil {
 			return
 		}
-		re.BacktrackLimit = 10000
+		// Both limits, so that one long input can't take the fuzzer past
+		// its time for a run and look like a hang.
+		re.BacktrackLimit, re.SearchLimit = 10000, 100000
 		u := utf16.Encode([]rune(in))
 		for start := 0; start <= len(u); start += 1 + len(u)/4 {
 			m, err := re.ExecUTF16(u, start)

@@ -34,8 +34,9 @@ const (
 
 // sizedID keys the cache of laid-out blocks. Its text's Col and Row are 0.
 type sizedID struct {
-	t    vt.SizedText
-	bold bool
+	t      vt.SizedText
+	bold   bool
+	rx, ry uint8 // paintState's, for masks
 }
 
 // sizedRun is a block laid out. Positions are from the block's top left
@@ -44,7 +45,8 @@ type sizedRun struct {
 	runs []text.Run
 	text string  // what runs shows
 	x, y float64 // of the start of the baseline, in logical units
-	// A box character has a mask instead, at (mx, my) in device pixels.
+	// A box character has a mask instead, at (mx, my) in device pixels, as
+	// large as the row's size has it.
 	mask   *gfx.Mask
 	mx, my int
 	deco   decoLook
@@ -83,7 +85,7 @@ func (c *core) trimSized() {
 func (c *core) layoutSized(ps *paintState, t vt.SizedText, bold bool) *sizedRun {
 	t.Col, t.Row = 0, 0
 	bold = bold && c.bold != c.face
-	k := sizedID{t, bold}
+	k := sizedID{t, bold, uint8(ps.rx), uint8(ps.ry)}
 	if r, ok := c.blocks[k]; ok && (r.mask == nil || ps.device) {
 		return r
 	}
@@ -95,9 +97,9 @@ func (c *core) layoutSized(ps *paintState, t vt.SizedText, bold bool) *sizedRun 
 	bytes := 256 + len(t.Text)
 	if b, n := utf8.DecodeRuneInString(t.Text); n == len(t.Text) && drawsBox(b) && ps.device && !c.opt.FontBoxDrawing {
 		tw := max(1, int(math.Round(s*float64(ps.w))))
-		r.mask = drawBox(b, tw, th, r.deco.thick)
-		r.mx = int(math.Round(sizedPlace(t.HAlign, float64(w-tw))))
-		r.my = r.dy
+		r.mask = drawBox(b, tw*ps.rx, th*ps.ry, r.deco.thick*ps.ry)
+		r.mx = int(math.Round(sizedPlace(t.HAlign, float64(w-tw)))) * ps.rx
+		r.my = r.dy * ps.ry
 		bytes += len(r.mask.Pix)
 	} else {
 		var tw float64
@@ -167,7 +169,7 @@ func (c *core) shapeSized(s string, bold bool, size, maxW float64) ([]text.Run, 
 }
 
 // drawSized draws the columns from a to b of the row at y, all of the
-// block that t, the cell at a, belongs to. The canvas has the px transform.
+// block that t, the cell at a, belongs to. The canvas has the rpx transform.
 func (c *core) drawSized(p *widget.Painter, ps *paintState, t vt.SizedText, cell vt.Cell, a, b, y int, bold bool, fg gfx.Color) {
 	deco := c.decorated(&cell)
 	shows := cell.Style.Attr&vt.AttrInvisible == 0 && t.Text != "" && t.Text != " "
@@ -182,9 +184,9 @@ func (c *core) drawSized(p *widget.Painter, ps *paintState, t vt.SizedText, cell
 	switch {
 	case !shows:
 	case r.mask != nil:
-		p.Canvas.DrawMask(r.mask, ps.ox+x+r.mx, ps.oy+y+r.my, fg)
+		p.Canvas.DrawMask(r.mask, ps.ox+x*ps.rx+r.mx, ps.oy+y*ps.ry+ps.rdy+r.my, fg)
 	default:
-		p.Canvas.SetTransform(ps.lg)
+		p.Canvas.SetTransform(ps.rlg)
 		s := r.text
 		if _, ok := p.Canvas.(text.GlyphDrawer); ok && (t.Row > 0 || t.Col > 0) {
 			// The other parts of the block must not repeat its text.
@@ -193,7 +195,7 @@ func (c *core) drawSized(p *widget.Painter, ps *paintState, t vt.SizedText, cell
 		for _, run := range r.runs {
 			drawRun(p, run, s, float64(x)/c.mScale+r.x+run.X, float64(y)/c.mScale+r.y, fg)
 		}
-		p.Canvas.SetTransform(ps.px)
+		p.Canvas.SetTransform(ps.rpx)
 	}
 	if deco {
 		w := t.Scale * ps.w
@@ -274,7 +276,7 @@ func (c *core) blocksKey(ln int64) uint64 {
 		}
 		if at, ok := c.blockAt(vt.Pos{Line: ln, Col: col}, t); ok && t.Row > 0 {
 			v := uint64(c.findMark.markAt(at)) << 1
-			if c.sel.contains(at.Line, at.Col) {
+			if c.selected(at, &rowLayout{wide: 1}) { // such rows have no other layout
 				v |= 1
 			}
 			h = (h ^ (v + uint64(col)<<3 + 8)) * 0x100000001b3

@@ -12,7 +12,7 @@ import (
 )
 
 // codecID is what media/matroska calls a WavPack track.
-const codecID = "A_WAVPACK4"
+const codecID = "A_WAVPACK4" // Matroska's name, which a program's demuxer may give
 
 // maxOwed is how many frames a track may have decoded beyond twice those
 // that were given out, silence for lost sound included. A few bytes decode
@@ -36,7 +36,10 @@ var errShortPacket = errors.New("packets hold far more sound than their times sa
 //
 // opt may be nil. Both of its options are for files and do nothing here.
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
-	t := pktdec.Track(d, id, codecID)
+	t := pktdec.Track(d, id, media.CodecWavPack)
+	if t == nil {
+		t = pktdec.Track(d, id, codecID)
+	}
 	if t == nil {
 		return nil, fmt.Errorf("%w: no WavPack track", ErrFormat)
 	}

@@ -14,6 +14,30 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 1.6.0 (2027-01-02)
+
+See the [release notes](release/v1.6.0-notes.md).
+
+### RadLib
+
+- text/vt (Experimental): lines of double width and height (DECDWL, DECDHL), with Options.LineSizes and Screen.LineSize (#832).
+- text/vt (Experimental): Screen.SetBidi and Screen.Order give the order in which right-to-left text is drawn, and programs can set it (BDSM, SCP, mode 2501) (#834).
+- text/vt: lines that a background job prints while the window is dragged stay when bash or zsh is at its prompt. Most were lost (#839).
+- text/vt (Experimental): RowOrder.FromRight says that a row's paragraph goes from right to left.
+- font/shape (Experimental): Joins says whether two letters are joined side by side, as Arabic ones are.
+- media/hls (Experimental, breaking): live streams seek within what the server still lists (Reader.Window, Begin), and Interrupt ends a wait. The times of a live stream count from the oldest segment listed when it was opened.
+- media/audio/dsp (Experimental): NewPCM16 gives a source as 16 bit samples, as net/airplay takes them.
+- media (Experimental): CodecSpeex and CodecWavPack. media/matroska calls WavPack tracks "wavpack"; 1.5.0 said "A_WAVPACK4".
+- media/matroska: MPEG-4 video from AVI files is written with the times of showing. The Writer holds a picture until it knows its time.
+- encoding/yaml: a key of over 1000 characters in a flow mapping is written with "? ", so that it reads back.
+
+### RadUI
+
+- widget/terminal (Experimental): lines of double width and height are drawn large and sharp; Options.NoLineSizes turns that off. Options.Bidi draws right-to-left text in the order it is read in, with Arabic letters joined; pointer, selection, links, find and cursor follow. A selection by block takes what is drawn in it (#841).
+- widget (Experimental): InnerWindow.NoClose reads what SetNoClose set.
+- text: text stretched one way is as sharp as other text. A full repaint of a terminal takes about 20 percent less time.
+- gfx/pdfcanvas: stretched text stays text in the PDF.
+
 ## 1.5.0 (2027-01-02)
 
 ### RadLib

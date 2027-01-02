@@ -133,7 +133,14 @@ func (r *Renderer) adjustment(fg gfx.Color, solid, hinted bool) uint8 {
 	if !solid {
 		return 0
 	}
-	lv := gammaLevel(fg, true)
+	if !r.level.ok || r.level.fg != fg { // text comes in one colour after the other, and powers are slow
+		r.level.fg, r.level.ok = fg, true
+		r.level.gamma, r.level.mac = gammaLevel(fg, true), 0
+		if systemLook == lookMac {
+			r.level.mac = macLevel(fg)
+		}
+	}
+	lv := r.level.gamma
 	if !r.NoGamma && !r.NoStemDarkening {
 		switch {
 		case systemLook == lookLinux && (hinted || lightLevel(lv)):
@@ -141,7 +148,7 @@ func (r *Renderer) adjustment(fg gfx.Color, solid, hinted bool) uint8 {
 		case systemLook == lookWindows:
 			return lv | adjWindows
 		case systemLook == lookMac:
-			return adjMac | macLevel(fg)
+			return adjMac | r.level.mac
 		}
 	}
 	var adj uint8

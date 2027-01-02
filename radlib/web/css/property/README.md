@@ -118,7 +118,7 @@ type Capture struct {
 <a name="Expander"></a>
 ## type Expander
 
-An Expander splits a shorthand value into values for its longhands, in [Property.Longhands] order. A nil entry means the longhand is reset to its initial value. It reports false if it cannot expand the value.
+An Expander splits a shorthand value into values for its longhands, in [Property.Longhands](<#Property>) order. A nil entry means the longhand is reset to its initial value. It reports false if it cannot expand the value.
 
 ```go
 type Expander func(r *Registry, p *Property, vs []css.Value) ([][]css.Value, bool)
@@ -282,7 +282,7 @@ Captures matches like [Registry.Match](<#Registry.Match>) and also reports which
 func (r *Registry) Expand(name string, vs []css.Value) ([][]css.Value, bool)
 ```
 
-Expand returns the values a shorthand declaration gives its longhands, in [Property.Longhands] order. Longhands the value leaves out get the keyword initial, or the value the shorthand defines for them (flex: 1 sets flex\-basis to 0%). A CSS\-wide keyword applies to every longhand. Values containing var() must be substituted first. Expand reports false for invalid values and for shorthands it cannot split.
+Expand returns the values a shorthand declaration gives its longhands, in [Property.Longhands](<#Property>) order. Longhands the value leaves out get the keyword initial, or the value the shorthand defines for them (flex: 1 sets flex\-basis to 0%). A CSS\-wide keyword applies to every longhand. Values containing var() must be substituted first. Expand reports false for invalid values and for shorthands it cannot split.
 
 <a name="Registry.Lookup"></a>
 ### func (\*Registry) Lookup

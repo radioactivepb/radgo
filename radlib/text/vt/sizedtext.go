@@ -112,7 +112,7 @@ func (s *Screen) sizedKey(r rune) *sizedKey {
 // It is false for a cell of normal text, and always so when
 // Options.TextSizing is not set.
 func (s *Screen) SizedText(c Cell) (SizedText, bool) {
-	if !isSized(c.Rune) || c.Rune == sizedPad {
+	if !isSized(c.Rune) || isPad(c.Rune) {
 		return SizedText{}, false
 	}
 	k := s.sizedKey(c.Rune)
@@ -246,9 +246,16 @@ func (s *Screen) printBlock(text string, size sizedKey, part sizedPart) {
 		part = sizedPart{cols: size.cols(), rows: int(size.scale)}
 	}
 	r, _ := utf8.DecodeRuneInString(text)
+	s.noteRTL(r)
 	s.textBegins(r) // this can change the screen's size
 	if part.cols > s.cols || part.rows > s.rows {
 		return
+	}
+	if s.sized.any {
+		s.settleX()
+		if part.rows > 1 {
+			s.sizeLine(s.cur.y, LineNormal) // it has one size for all of its lines
+		}
 	}
 	edge := s.edge()
 	if part.cols > edge+1-s.left { // too wide for the margins
@@ -298,11 +305,15 @@ func (s *Screen) printBlock(text string, size sizedKey, part sizedPart) {
 		s.openGap(c.x, part.cols)
 	}
 	for j := range part.rows {
+		if part.rows > 1 {
+			s.sizeLine(c.y+j, LineNormal)
+		}
 		for i := range part.cols {
 			s.setCell(c.x+i, c.y+j, Cell{Rune: sizedRune(id, part.x+i, part.y+j), Width: 1, Style: c.style, Link: c.link})
 		}
 	}
 	s.lastRune, s.lastCell = 0, -1
+	edge = s.edge()
 	s.lastAtEdge = c.x+part.cols > edge
 	if s.lastAtEdge {
 		c.x, c.wrapNext = edge, s.autowrap
@@ -316,7 +327,7 @@ func (s *Screen) printBlock(text string, size sizedKey, part sizedPart) {
 func (s *Screen) wrapLine() {
 	c := &s.cur
 	line := s.buf.lines[c.y]
-	if !s.margined() && !(c.wrapNext && c.x < s.cols-1) {
+	if !s.margined() && !(c.wrapNext && c.x < s.cols-1) && s.rowCols(c.y) == s.cols {
 		if rest := line[c.x:]; !c.wrapNext && !slices.ContainsFunc(rest, func(c Cell) bool { return !isFill(c) }) {
 			padSized(rest, rest[0].Style)
 		}
@@ -490,6 +501,7 @@ func (s *Screen) plainCells(text string, c Cell) (out []Cell) {
 		if w == 0 {
 			continue
 		}
+		s.noteRTL(s.Base(r)) // a block is noted by its first character only
 		out = append(out, Cell{Rune: r, Width: uint8(w), Style: c.Style, Link: c.Link})
 		if w == 2 {
 			out = append(out, Cell{Style: c.Style, Link: c.Link})
@@ -506,6 +518,9 @@ func (s *Screen) plainRow(l []Cell) (out []Cell, to []int) {
 	for x := 0; x < len(l); x++ {
 		c := l[x]
 		to[x] = len(out)
+		if c.Rune > lineMark && c.Rune != sizedPad {
+			c = blank(c.Style) // the line has the normal size from now on
+		}
 		if !isSized(c.Rune) || c.Rune == sizedPad {
 			out = append(out, c)
 			continue
@@ -573,6 +588,14 @@ func (s *Screen) planSized(start, n, cols int, row func(int) []Cell) map[int]siz
 	}
 	for i := start; i < n; i++ {
 		l := row(i)
+		if lineSize(l) != LineNormal {
+			end(i)
+			plan[i] = rowsPlain
+			if !cutLoses(l, cols) {
+				plan[i] = rowsKeep
+			}
+			continue
+		}
 		tall, below, wide := false, false, false
 		for _, c := range l {
 			if isSized(c.Rune) {
@@ -601,8 +624,13 @@ func (s *Screen) planSized(start, n, cols int, row func(int) []Cell) map[int]siz
 	return plan
 }
 
-// keepRow lays out a row with tall blocks in its place, cut or longer.
+// keepRow lays out a row with tall blocks, or a wide line, in its place, cut
+// or longer.
 func (w *reflower) keepRow(l []Cell, pts []*Pos) {
+	if lineSize(l) != LineNormal {
+		w.line(l, false, 0, pts)
+		return
+	}
 	if w.row != nil {
 		w.endLine(blank(Style{}))
 	}

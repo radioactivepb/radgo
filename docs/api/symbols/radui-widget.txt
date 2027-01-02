@@ -1375,6 +1375,7 @@ func (w *InnerWindow) Event(e Event) bool  (experimental)
 func (w *InnerWindow) FocusWithinChanged(within bool)  (experimental)
 func (w *InnerWindow) Intercepts(p gfx.Point) bool  (experimental)
 func (w *InnerWindow) Maximized() bool  (experimental)
+func (w *InnerWindow) NoClose() bool  (experimental)
 field InnerWindow.OnClose func() bool  (experimental)
 field InnerWindow.OnClosed func()  (experimental)
 func (w *InnerWindow) Overflows() bool  (experimental)
@@ -3580,11 +3581,13 @@ var LightPalette
 func NewOutput(opt *Options) *Output
 func NewView(opt *Options) *View
 type Options struct
+field Options.Bidi bool
 field Options.BoldFonts []*text.Font
 field Options.FontBoxDrawing bool
 field Options.FontSize float64
 field Options.Fonts []*text.Font
 field Options.MaxPending int
+field Options.NoLineSizes bool
 field Options.NoPictures bool
 field Options.OnLink func(uri string)
 field Options.Palette *Palette

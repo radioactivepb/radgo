@@ -14,6 +14,7 @@ import (
 // scrolling, erasing and SGR.
 
 func (s *Screen) execute(b byte) {
+	s.settle()
 	s.gb = segment.GraphemePlain // a control ends the cluster before it
 	if b == '\r' {
 		s.rowTurns()
@@ -182,6 +183,10 @@ func (s *Screen) scrollRows(top, bot, n int) {
 	n = min(n, bot-top+1)
 	lines := s.buf.lines
 	if s.sized.any {
+		defer func() {
+			s.unjoinWide(top)
+			s.unjoinWide(bot + 1)
+		}()
 		s.splitSized(bot+1, 0, s.cols-1)
 		if top > 0 || s.buf != s.primary {
 			s.splitSized(top, 0, s.cols-1)
@@ -247,6 +252,7 @@ func (s *Screen) scrollRows(top, bot, n int) {
 func (s *Screen) scrollDown(top, bot, n int) {
 	n = min(n, bot-top+1)
 	if s.sized.any {
+		defer s.unjoinWide(bot + 1)
 		s.splitSized(top, 0, s.cols-1)
 		if bot < s.rows-1 { // over the edge of the screen they can go in part
 			s.splitSized(bot+1-n, 0, s.cols-1)
@@ -265,6 +271,7 @@ func (s *Screen) scrollDown(top, bot, n int) {
 }
 
 func (s *Screen) esc(inter []byte, final byte) {
+	s.settle()
 	if len(inter) == 0 { // not a choice of character set, which is style
 		s.edit.step, s.edit.start, s.edit.back, s.edit.erased, s.edit.home = 0, false, false, false, false
 	}
@@ -291,6 +298,8 @@ func (s *Screen) esc(inter []byte, final byte) {
 			s.resetColumns()
 			s.cur.x, s.cur.y, s.cur.wrapNext = 0, 0, false
 			s.markAllDirty()
+		case len(inter) == 1 && inter[0] == '#' && final >= '3' && final <= '6':
+			s.setLineSize([...]LineSize{LineTallTop, LineTallBottom, LineNormal, LineWide}[final-'3'])
 		case len(inter) == 1 && (inter[0] == ' ' && final == 'F' || inter[0] == '%' && final == 'G'):
 			// 7-bit controls and UTF-8: as it is anyway.
 		default: // 96-character sets and so on
@@ -385,6 +394,7 @@ func cleanTitle(b []byte) string {
 }
 
 func (s *Screen) osc(data []byte) {
+	s.settle()
 	// OSC Ps ; Pt
 	i := 0
 	for i < len(data) && data[i] != ';' {
@@ -468,7 +478,8 @@ func (s *Screen) moveTo(x, y int) {
 }
 
 func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
-	afterCRLF := s.edit.step == 2
+	s.settle()
+	afterCRLF, afterBreak := s.edit.step == 2, s.edit.step == 3
 	if final != 'm' {
 		s.edit.step, s.edit.start = 0, false
 		s.edit.back = s.edit.back && (final == 'A' || final == 'J' || final == 'K')
@@ -598,6 +609,14 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			s.scrollSideways(s.left, -p.get(0, 1))
 		case 'A': // SR
 			s.scrollSideways(s.left, p.get(0, 1))
+		case 'k': // SCP
+			if v := p.get(0, 0); s.bidi.on && v <= 2 {
+				m := *s.bidiMode()
+				m.rtl = v == 2
+				s.setBidiMode(m)
+				return
+			}
+			s.unknown()
 		default:
 			s.unknown()
 		}
@@ -690,6 +709,9 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		}
 	case 'K':
 		if s.edit.back && p.get(0, 0) == 0 {
+			if afterBreak {
+				s.notBreak()
+			}
 			s.bashErases()
 		}
 		s.eraseLine(p.get(0, 0))
@@ -719,7 +741,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	case 'T': // SD
 		s.scrollDownColumns(s.top, s.bot, p.get(0, 1))
 	case 'X': // ECH
-		n := min(p.get(0, 1), s.cols-s.cur.x)
+		n := min(p.get(0, 1), s.rowCols(s.cur.y)-s.cur.x)
 		for i := 0; i < n; i++ {
 			s.setCell(s.cur.x+i, s.cur.y, blank(s.cur.style))
 		}
@@ -785,6 +807,14 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			switch p.vals[i] {
 			case 4:
 				s.insert = final == 'h'
+			case 8: // BDSM
+				if !s.bidi.on {
+					other++
+					continue
+				}
+				m := *s.bidiMode()
+				m.explicit = final == 'l'
+				s.setBidiMode(m)
 			case 20: // LNM
 				s.modes.Newline = final == 'h'
 			default:
@@ -899,9 +929,20 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 			s.moveTo(0, 0)
 		case 69: // DECLRMM
 			s.leftRight = on
+			if on {
+				s.normalLines()
+			}
 			if !on {
 				s.resetColumns()
 			}
+		case 2501:
+			if !s.bidi.on {
+				other++
+				continue
+			}
+			m := *s.bidiMode()
+			m.auto = on
+			s.setBidiMode(m)
 		case 7:
 			s.autowrap = on
 			if !on {
@@ -1040,6 +1081,7 @@ func (s *Screen) switchScreen(alt, saveCursor, clear bool) {
 		for y := range s.alt.lines {
 			s.alt.lines[y] = reuseLine(s.alt.lines[y], s.cols, Style{})
 		}
+		s.bidi.set[1] = bidiMode{}
 		s.deletePlacements(func(p *Placement) bool { return p.alt })
 		s.freeUnplaced(true)
 	}
@@ -1096,6 +1138,7 @@ func (s *Screen) eraseDisplay(mode int) {
 			s.dropUnreached()
 			s.backToEndMark()
 			s.backToPrompt()
+			s.belowJob()
 			s.zshAgain()
 			s.redrawStarts(redrawErasesScreen)
 			s.redrawStarts(redrawErases)
@@ -1128,6 +1171,9 @@ func (s *Screen) eraseDisplay(mode int) {
 		s.inErase = true
 		s.eraseLine(0)
 		s.inErase = false
+		if s.cur.x == 0 && s.sized.any {
+			s.sizeLine(s.cur.y, LineNormal) // all of it is erased
+		}
 		for y := s.cur.y + 1; y < s.rows; y++ {
 			s.clearLine(y)
 		}
@@ -1139,6 +1185,9 @@ func (s *Screen) eraseDisplay(mode int) {
 		}
 	case 1:
 		s.eraseLine(1)
+		if s.sized.any && s.cur.x == s.edge() {
+			s.sizeLine(s.cur.y, LineNormal)
+		}
 		for y := 0; y < s.cur.y; y++ {
 			s.clearLine(y)
 		}
@@ -1212,7 +1261,7 @@ func (s *Screen) keepCleared() {
 	n := 0
 	for y := s.rows - 1; y >= 0 && n == 0; y-- {
 		for _, c := range s.buf.lines[y] {
-			if c.Rune != 0 && c.Rune != ' ' {
+			if c.Rune != 0 && c.Rune != ' ' && !isPad(c.Rune) {
 				n = y + 1
 				break
 			}
@@ -1238,7 +1287,7 @@ func (s *Screen) eraseLine(mode int) {
 		s.unknown()
 		return
 	}
-	from, to := 0, s.cols
+	from, to := 0, s.rowCols(s.cur.y)
 	switch mode {
 	case 0:
 		from = s.cur.x
@@ -1247,7 +1296,8 @@ func (s *Screen) eraseLine(mode int) {
 		}
 		if s.repaints && s.pend.set && s.pend.home && s.cur.y == 0 && s.buf == s.primary && !s.inErase {
 			s.repaintFirstRow()
-			from, to = min(from, s.cols), s.cols
+			to = s.rowCols(s.cur.y)
+			from = min(from, to)
 		} else if from == 0 && !s.inErase {
 			s.redrawStarts(redrawErases)
 		}

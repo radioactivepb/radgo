@@ -82,7 +82,12 @@ func FuzzSerialize(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, in string) {
-		checkRoundTrip(t, in)
+		// Past MaxNesting an opening token stays plain, and the text that
+		// is written does not read back the same. Shorter input can't nest
+		// that deep.
+		if len(in) <= MaxNesting {
+			checkRoundTrip(t, in)
+		}
 		ParseStylesheet(in)
 		ParseBlockContents(in)
 		ParseDeclarations(in)

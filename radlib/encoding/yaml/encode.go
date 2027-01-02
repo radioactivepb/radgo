@@ -934,8 +934,17 @@ func (e *emitter) flow(n *Node, props bool) {
 			if i > 0 {
 				e.buf.WriteString(", ")
 			}
+			start := e.buf.Len()
 			e.flow(n.Content[i], true)
 			if n.Kind == MappingNode {
+				// A key this long is read back only behind "? ", as
+				// implicit keys are limited to 1024 characters.
+				if key := e.buf.Bytes()[start:]; utf8.RuneCount(key) >= 1000 {
+					key = bytes.Clone(key)
+					e.buf.Truncate(start)
+					e.buf.WriteString("? ")
+					e.buf.Write(key)
+				}
 				if n.Content[i].Kind == AliasNode {
 					e.buf.WriteByte(' ') // "*a:" would read as an alias named "a:"
 				}

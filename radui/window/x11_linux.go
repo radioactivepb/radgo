@@ -63,7 +63,7 @@ type x11Backend struct {
 
 	// Keyboard.
 	keys       x11Keymap
-	compose    composing
+	compose    composer
 	detectable bool // XKB sends repeats without fake releases
 	kbFocus    *x11Window
 	keysDown   []uint8 // keycodes pressed while focused

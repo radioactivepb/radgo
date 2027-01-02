@@ -9,9 +9,9 @@ import (
 	"git.radon.win/radon/radgo/radui/platform/wayland/xkb/compose"
 )
 
-// TestComposing: the table is read beside the program, once, and a key that
+// TestComposer: the table is read beside the program, once, and a key that
 // comes before it is there waits for it, so no sequence is lost.
-func TestComposing(t *testing.T) {
+func TestComposer(t *testing.T) {
 	old := loadCompose
 	defer func() { loadCompose = old }()
 	start, loads := make(chan bool), 0
@@ -21,7 +21,7 @@ func TestComposing(t *testing.T) {
 		var tab compose.Table
 		return &tab, tab.Parse(strings.NewReader(`<dead_acute> <e> : "é"`))
 	}
-	var c composing
+	var c composer
 	c.Reset()
 	if res, _ := c.Feed('e'); res != compose.Ignored || c.Active() {
 		t.Error("a key does something without a table")
@@ -43,7 +43,7 @@ func TestComposing(t *testing.T) {
 	}
 
 	loadCompose = func() (*compose.Table, error) { return nil, errors.New("none") }
-	c = composing{}
+	c = composer{}
 	c.load()
 	for range 2 {
 		if res, _ := c.Feed('e'); res != compose.Ignored {

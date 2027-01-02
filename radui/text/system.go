@@ -62,6 +62,7 @@ type Catalog struct {
 // below the baseline. Loaded with Family as the first font, it keeps its own
 // lines. No other font macOS downloaded is taken.
 func ScanFonts() *Catalog {
+	go deskfont.Warm() // UI and Monospace ask for it next
 	c := &Catalog{all: sysfont.Scan(), opened: map[string]*Font{},
 		parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
 	c.addPingFang(macAssetsDir)

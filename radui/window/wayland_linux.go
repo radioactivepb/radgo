@@ -70,7 +70,7 @@ type wlBackend struct {
 
 	// Keyboard.
 	keymap      *xkb.Keymap
-	compose     composing
+	compose     composer
 	xmods       uint32 // real modifiers from wl_keyboard.modifiers
 	xgroup      uint32
 	kbFocus     *wlWindow
